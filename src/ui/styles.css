@@ -148,8 +148,10 @@ button:focus-visible {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 80% 24% at 15% 42%, rgba(255, 255, 255, 0.62), transparent 72%),
-    radial-gradient(ellipse 75% 22% at 88% 66%, rgba(255, 255, 255, 0.56), transparent 72%);
+    radial-gradient(ellipse 84% 26% at 14% 38%, rgba(255, 255, 255, 0.7), transparent 72%),
+    radial-gradient(ellipse 80% 24% at 88% 64%, rgba(255, 255, 255, 0.62), transparent 72%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 760' preserveAspectRatio='none'%3E%3Cpath d='M0 320 L55 215 L122 290 L190 190 L268 285 L345 170 L420 260 L420 760 L0 760 Z' fill='%238cb5a6' fill-opacity='0.14'/%3E%3Cpath d='M0 440 L78 320 L155 410 L248 300 L335 395 L420 330 L420 760 L0 760 Z' fill='%235d9381' fill-opacity='0.11'/%3E%3Cellipse cx='90' cy='295' rx='110' ry='26' fill='%23ffffff' fill-opacity='0.48'/%3E%3Cellipse cx='330' cy='410' rx='125' ry='28' fill='%23ffffff' fill-opacity='0.44'/%3E%3C/svg%3E")
+      center / cover no-repeat;
   z-index: 0;
 }
 
@@ -288,6 +290,7 @@ button:focus-visible {
 .path-road-svg {
   position: absolute;
   inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -323,6 +326,7 @@ button:focus-visible {
 
 .path-node-wrap {
   position: absolute;
+  z-index: 2;
   transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
@@ -370,9 +374,10 @@ button:focus-visible {
 }
 
 .path-disc.is-locked {
-  background: linear-gradient(180deg, #f8faf8 0%, #e4ebe6 100%);
-  border-color: #cfd9d3;
-  color: var(--ink-muted);
+  opacity: 1;
+  background: linear-gradient(180deg, #f6f9f7 0%, #dde6e0 100%);
+  border-color: #c7d4cd;
+  color: #6b817b;
 }
 
 .path-node-label {
