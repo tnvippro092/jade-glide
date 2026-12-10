@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Linh Tiễn Đột Phá — Thiết Kế Game & Chiến Lược CH Play</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 16px 40px;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+    background: var(--background, #0b1120);
+    color: var(--foreground, #e2e8f0);
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+
+  /* Theme-safe local surface tokens */
+  .surface-card {
+    background: var(--card, #111a2e);
+    color: var(--card-foreground, #e2e8f0);
+    border: 1px solid var(--border, #22304d);
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .muted { color: var(--muted-foreground, #94a3b8); }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--secondary, #1b2845); color: var(--secondary-foreground, #cbd5e1);
+    border: 1px solid var(--border, #2a3b5c);
+  }
+  .pill.highlight {
+    background: rgba(16, 185, 129, 0.16); color: #10b981; border-color: rgba(16, 185, 129, 0.45);
+  }
+  .pill.gold {
+    background: rgba(245, 158, 11, 0.16); color: #f59e0b; border-color: rgba(245, 158, 11, 0.45);
+  }
+
+  /* Hero */
+  .hero {
+    background: linear-gradient(135deg, #0d1f2d 0%, #13293d 55%, #1d1b3a 100%);
+    color: #f8fafc;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; color: #ffffff; }
+  .hero .sub { margin: 0; color: #bae6fd; font-size: 14px; max-width: 760px; }
+  .hero .pill { background: rgba(15, 23, 42, 0.65); color: #e2e8f0; border-color: rgba(148, 163, 184, 0.28); }
+  .hero .pill.highlight { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.5); }
+  .hero .pill.gold { background: rgba(245, 158, 11, 0.22); color: #fcd34d; border-color: rgba(245, 158, 11, 0.5); }
+
+  /* Sticky Jump Nav */
+  .nav-bar {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px;
+    padding: 8px; border-radius: 12px;
+    background: var(--card, #111a2e); border: 1px solid var(--border, #22304d);
+  }
+  .nav-bar a {
+    text-decoration: none; font-size: 12px; font-weight: 600;
+    padding: 6px 10px; border-radius: 8px;
+    color: var(--foreground, #cbd5e1);
+    transition: background .15s, color .15s;
+  }
+  .nav-bar a:hover {
+    background: var(--accent, #1e293b); color: var(--accent-foreground, #ffffff);
+  }
+
+  h2 {
+    margin: 0 0 14px; font-size: 18px; display: flex; align-items: center; gap: 10px;
+  }
+  .sec-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 8px; font-size: 13px; font-weight: 700;
+    background: rgba(16, 185, 129, 0.16); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4);
+    flex-shrink: 0;
+  }
+
+  /* Grid helpers */
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+
+  /* Option cards */
+  .opt-card {
+    border: 1px solid var(--border, #24324d);
+    border-radius: 12px; padding: 16px;
+    background: var(--secondary, #162238);
+    color: var(--secondary-foreground, #e2e8f0);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .opt-card.picked {
+    border: 2px solid #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
+  }
+  .opt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .opt-title { font-weight: 700; font-size: 15px; }
+  .badge-tag {
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+  }
+  .badge-win { background: #10b981; color: #042f2e; }
+  .badge-alt { background: rgba(148, 163, 184, 0.2); color: var(--muted-foreground, #94a3b8); }
+  .bar-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .bar-label { width: 92px; flex-shrink: 0; color: var(--muted-foreground, #94a3b8); }
+  .bar-track { flex: 1; height: 7px; border-radius: 99px; background: rgba(148, 163, 184, 0.22); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #10b981, #38bdf8); }
+  .bar-fill.mid { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+  .bar-fill.low { background: #94a3b8; }
+
+  /* Interactive Phone Mockup (scoped fixed dark mystical palette so game looks true-to-life) */
+  .mockup-layout {
+    display: grid;
+    grid-template-columns: minmax(300px, 355px) 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 780px) {
+    .mockup-layout { grid-template-columns: 1fr; }
+  }
+  .phone-frame {
+    width: 100%; max-width: 355px; margin: 0 auto;
+    border-radius: 30px; padding: 12px;
+    background: #090d16;
+    border: 3px solid #2b3a55;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    color: #f8fafc;
+  }
+  .phone-screen {
+    border-radius: 20px;
+    padding: 12px 12px 10px;
+    background: radial-gradient(circle at 50% 18%, var(--m-bg-top, #113537) 0%, var(--m-bg-bot, #08121e) 75%);
+    transition: background .3s ease;
+    position: relative;
+    overflow: hidden;
+  }
+  .hud-top {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    margin-bottom: 8px;
+  }
+  .realm-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    background: rgba(15, 23, 42, 0.72); border: 1px solid var(--m-accent, #2dd4bf);
+    color: var(--m-accent, #5eead4);
+  }
+  .lvl-chip { font-size: 12px; font-weight: 700; color: #e2e8f0; }
+  .qi-bar-wrap {
+    margin-bottom: 8px;
+  }
+  .qi-meta { display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; margin-bottom: 3px; }
+  .qi-track { height: 8px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .qi-fill {
+    height: 100%; width: 64%; border-radius: 99px;
+    background: linear-gradient(90deg, var(--m-accent, #14b8a6), #fbbf24);
+    transition: width .3s ease;
+  }
+  .status-strip {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px; min-height: 28px;
+  }
+  .hearts { font-size: 15px; letter-spacing: 3px; color: #fb7185; }
+  .combo-box { text-align: right; }
+  .combo-txt { font-size: 12px; font-weight: 800; color: #fcd34d; }
+  .combo-decay { height: 4px; width: 82px; border-radius: 99px; background: rgba(255,255,255,0.15); margin-top: 2px; overflow: hidden; }
+  .combo-decay-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #f59e0b, #fef08a); transition: width .12s linear; }
+
+  .board-stage {
+    position: relative;
+    background: rgba(6, 12, 22, 0.55);
+    border: 1.5px solid rgba(255,255,255,0.12);
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .board-stage.aura {
+    border-color: #fbbf24;
+    box-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+  }
+  .board-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  .tile {
+    aspect-ratio: 1; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 20px; cursor: pointer; user-select: none;
+    position: relative;
+    border: 1.5px solid rgba(255,255,255,0.22);
+    transition: transform .18s ease, opacity .25s ease, box-shadow .18s ease;
+  }
+  .tile:hover { transform: scale(1.05); }
+  .tile.jade { background: linear-gradient(145deg, #10b981, #047857); color: #ecfdf5; box-shadow: 0 4px 10px rgba(16,185,129,0.28); }
+  .tile.azure { background: linear-gradient(145deg, #38bdf8, #0369a1); color: #f0f9ff; box-shadow: 0 4px 10px rgba(56,189,248,0.28); }
+  .tile.gold { background: linear-gradient(145deg, #f59e0b, #b45309); color: #fffbeb; box-shadow: 0 4px 10px rgba(245,158,11,0.3); }
+  .tile.violet { background: linear-gradient(145deg, #a855f7, #6d28d9); color: #faf5ff; box-shadow: 0 4px 10px rgba(168,85,247,0.28); }
+  .tile.frozen {
+    background: linear-gradient(145deg, #93c5fd, #3b82f6); color: #eff6ff;
+    border-color: #e0f2fe; box-shadow: inset 0 0 10px rgba(255,255,255,0.55);
+  }
+  .tile.seal {
+    background: linear-gradient(145deg, #475569, #1e293b); color: #cbd5e1;
+    border-color: #94a3b8; cursor: not-allowed;
+  }
+  .tile.cleared { opacity: 0; transform: scale(0.3); pointer-events: none; }
+  .tile.shake { animation: shakeAnim .28s ease; }
+  .tile.hint-glow { box-shadow: 0 0 0 3px #fde047, 0 0 18px #facc15 !important; }
+  .tile-sub {
+    position: absolute; top: 3px; right: 5px; font-size: 10px; font-weight: 800;
+    background: rgba(0,0,0,0.45); padding: 1px 4px; border-radius: 5px;
+  }
+  @keyframes shakeAnim {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-5px); }
+    75% { transform: translateX(5px); }
+  }
+  .praise-float {
+    position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+    font-size: 13px; font-weight: 800; padding: 4px 12px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88); color: #fde047; border: 1px solid #f59e0b;
+    opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+    white-space: nowrap; z-index: 5;
+  }
+  .praise-float.show { opacity: 1; transform: translate(-50%, -4px); }
+
+  .tools-row {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    margin-bottom: 16px; /* Explicit >= 16dp safe zone above banner */
+  }
+  .tool-btn {
+    background: rgba(30, 41, 59, 0.88); color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 10px;
+    padding: 7px 6px; font-size: 11px; font-weight: 700; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .tool-btn:hover { background: rgba(51, 65, 85, 0.95); }
+  .ad-mini { font-size: 9px; padding: 1px 5px; border-radius: 4px; background: #f59e0b; color: #1c1917; font-weight: 800; }
+  .safe-zone-note {
+    border-top: 1px dashed rgba(56, 189, 248, 0.45);
+    padding-top: 6px; margin-bottom: 6px;
+    text-align: center; font-size: 10px; color: #7dd3fc;
+  }
+  .ad-banner-mock {
+    height: 44px; border-radius: 8px;
+    background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.3);
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 11px; color: #94a3b8;
+  }
+
+  /* Theme Switcher & Demo Controls */
+  .theme-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+  .t-btn {
+    border: 1px solid var(--border, #334155); border-radius: 8px; padding: 6px 10px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    background: var(--secondary, #1e293b); color: var(--secondary-foreground, #e2e8f0);
+  }
+  .t-btn.active { border-color: #10b981; background: rgba(16, 185, 129, 0.18); color: #10b981; }
+  .demo-log {
+    padding: 12px; border-radius: 10px; font-size: 13px;
+    background: var(--secondary, #162238); border: 1px solid var(--border, #253552);
+  }
+
+  /* Mechanic Cards */
+  .mech-card {
+    background: var(--secondary, #162238);
+    border: 1px solid var(--border, #24324d);
+    border-radius: 12px; padding: 14px;
+    display: flex; gap: 12px; align-items: flex-start;
+  }
+  .mech-icon { flex-shrink: 0; width: 48px; height: 48px; }
+  .mech-card h3 { margin: 0 0 4px; font-size: 14px; }
+  .mech-card p { margin: 0; font-size: 12.5px; color: var(--muted-foreground, #94a3b8); }
+
+  /* Realms / Badges Grid */
+  .realm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
+  .realm-card {
+    background: var(--secondary, #162238); border: 1px solid var(--border, #24324d);
+    border-radius: 12px; padding: 12px 8px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .realm-card .r-name { font-size: 13px; font-weight: 700; }
+  .realm-card .r-en { font-size: 11px; color: var(--muted-foreground, #94a3b8); }
+
+  /* Armory Tabs */
+  .tab-bar { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tab-btn {
+    padding: 7px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    border: 1px solid var(--border, #334155);
+    background: var(--secondary, #1e293b); color: var(--secondary-foreground, #cbd5e1);
+  }
+  .tab-btn.active { background: #10b981; color: #042f2e; border-color: #10b981; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* AdMob & Timeline */
+  .ad-card {
+    background: var(--secondary, #162238); border: 1px solid var(--border, #24324d);
+    border-radius: 12px; padding: 14px;
+  }
+  .ad-card h3 { margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between; gap: 6px; }
+  .timeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .step-box {
+    background: var(--secondary, #162238); border: 1px solid var(--border, #24324d);
+    border-top: 3px solid #10b981; border-radius: 10px; padding: 12px;
+  }
+  .step-box .st-num { font-size: 11px; font-weight: 800; color: #10b981; text-transform: uppercase; }
+  .step-box h4 { margin: 4px 0 6px; font-size: 13.5px; }
+  .step-box p { margin: 0; font-size: 12px; color: var(--muted-foreground, #94a3b8); }
+
+  /* Decision Checklist */
+  .check-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .check-list li {
+    background: var(--secondary, #162238); border: 1px solid var(--border, #24324d);
+    border-radius: 10px; padding: 10px 14px; font-size: 13px;
+    display: flex; gap: 10px; align-items: flex-start;
+  }
+  .ck-dot {
+    width: 20px; height: 20px; border-radius: 6px; flex-shrink: 0; margin-top: 1px;
+    background: rgba(16, 185, 129, 0.2); color: #10b981; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 1. HEADER & EXECUTIVE SUMMARY -->
+  <section class="hero" id="summary">
+    <h1>Linh Tiễn Đột Phá <span style="font-weight:400;color:#7dd3fc;">(Spirit Arrow: Ascension)</span></h1>
+    <p class="sub">Bản thiết kế trực quan cho game đầu tiên & bộ khung "nhà máy game" tái sử dụng trên CH Play: chơi ngắn 30–60 giây/màn, tiến trình <strong>Tu Tiên + Huy Hiệu Đột Phá</strong>, hiệu ứng <strong>Combo ngũ cung sướng tay</strong>, 100% an toàn bản quyền và tối ưu quảng cáo AdMob.</p>
+    <div class="pill-row">
+      <span class="pill highlight">✓ Đã chọn: Arrow Flow + Tu Tiên</span>
+      <span class="pill gold">★ 8 Đại Cảnh Giới · 24 Bậc · 12 Huy Hiệu</span>
+      <span class="pill">⏱ 30–60 giây / màn</span>
+      <span class="pill">🛡 100% Đồ họa & Âm thanh tự sinh</span>
+      <span class="pill">🌍 Khán giả 13+ · Việt & Anh</span>
+      <span class="pill">⚙ TypeScript + Canvas 2D + Capacitor</span>
+    </div>
+  </section>
+
+  <nav class="nav-bar">
+    <a href="#options">1. Nghiên cứu & 3 Phương án</a>
+    <a href="#mockup">2. Thử Bàn Chơi Tương Tác</a>
+    <a href="#mechanics">3. Khối Đặc Biệt & Hiệu Ứng</a>
+    <a href="#cultivation">4. Hệ Thống Tu Tiên & Huy Hiệu</a>
+    <a href="#admob">5. Chiến Lược AdMob</a>
+    <a href="#roadmap">6. Quy Trình CH Play & Duyệt</a>
+  </nav>
+
+  <!-- 2. MARKET RESEARCH & OPTION CARDS -->
+  <section class="surface-card" id="options">
+    <h2><span class="sec-num">1</span>Nghiên Cứu CH Play & So Sánh 3 Hướng Game</h2>
+    <p class="muted" style="margin-top:0;font-size:13.5px;">Xu hướng thắng lớn trên Google Play 2025–2026 là <strong>Hybrid-Casual Puzzle</strong> (chơi ngắn, dễ hiểu trong 3 giây, có tiến trình thăng cấp dài hạn). Luật bản quyền không bảo vệ cơ chế chơi—chỉ cần đồ họa gốc + dấu ấn riêng.</p>
+    <div class="grid-3">
+      <div class="opt-card picked">
+        <div class="opt-head">
+          <div class="opt-title">A. Linh Tiễn Đột Phá (Arrow Flow + Tu Tiên)</div>
+          <span class="badge-tag badge-win">ĐÃ CHỌN</span>
+        </div>
+        <div style="font-size:12.5px;">Trượt khối mũi tên thoát lưới + Băng Phong, Xoay Trận, Ấn Khóa + hệ thống Cảnh Giới Tu Tiên, Độ Kiếp & âm thanh ngũ cung.</div>
+        <div class="bar-row"><span class="bar-label">Độ dễ nghiện</span><div class="bar-track"><div class="bar-fill" style="width:95%"></div></div><span>9.5/10</span></div>
+        <div class="bar-row"><span class="bar-label">1 người làm nhanh</span><div class="bar-track"><div class="bar-fill" style="width:92%"></div></div><span>9.2/10</span></div>
+        <div class="bar-row"><span class="bar-label">Tiềm năng AdMob</span><div class="bar-track"><div class="bar-fill" style="width:90%"></div></div><span>9.0/10</span></div>
+        <div class="bar-row"><span class="bar-label">An toàn bản quyền</span><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span>10/10</span></div>
+        <div class="muted" style="font-size:11.5px;"><strong>Đánh đổi:</strong> Cần đầu tư kỹ độ mượt animation, hạt sáng & đường cong độ khó (không có cốt truyện dài).</div>
+      </div>
+
+      <div class="opt-card">
+        <div class="opt-head">
+          <div class="opt-title">B. One-Word Bridge (Đố Chữ 10 Ngôn Ngữ)</div>
+          <span class="badge-tag badge-alt">Game #2 tiềm năng</span>
+        </div>
+        <div style="font-size:12.5px;">Ghép 1 từ khóa chung liên kết theo chủ đề qua bản đồ 10 ngôn ngữ. eCPM thị trường US/EU cao, giữ chân người lớn tuổi tốt.</div>
+        <div class="bar-row"><span class="bar-label">Độ dễ nghiện</span><div class="bar-track"><div class="bar-fill mid" style="width:78%"></div></div><span>7.8/10</span></div>
+        <div class="bar-row"><span class="bar-label">1 người làm nhanh</span><div class="bar-track"><div class="bar-fill mid" style="width:65%"></div></div><span>6.5/10</span></div>
+        <div class="bar-row"><span class="bar-label">Tiềm năng AdMob</span><div class="bar-track"><div class="bar-fill" style="width:85%"></div></div><span>8.5/10</span></div>
+        <div class="bar-row"><span class="bar-label">An toàn bản quyền</span><div class="bar-track"><div class="bar-fill" style="width:95%"></div></div><span>9.5/10</span></div>
+        <div class="muted" style="font-size:11.5px;"><strong>Đánh đổi:</strong> Tốn công kiểm duyệt từ vựng chuẩn xác nhiều ngôn ngữ; chậm viral đại trà hơn game không rào cản chữ.</div>
+      </div>
+
+      <div class="opt-card">
+        <div class="opt-head">
+          <div class="opt-title">C. 60s Pulse Orbit (Mini Arcade 1 Chạm)</div>
+          <span class="badge-tag badge-alt">Dự phòng</span>
+        </div>
+        <div style="font-size:12.5px;">Né & phá đợt vật cản hình học trong 60 giây, chọn nâng cấp kỹ năng cuối màn và đánh Boss mỗi 5 màn.</div>
+        <div class="bar-row"><span class="bar-label">Độ dễ nghiện</span><div class="bar-track"><div class="bar-fill mid" style="width:82%"></div></div><span>8.2/10</span></div>
+        <div class="bar-row"><span class="bar-label">1 người làm nhanh</span><div class="bar-track"><div class="bar-fill mid" style="width:74%"></div></div><span>7.4/10</span></div>
+        <div class="bar-row"><span class="bar-label">Tiềm năng AdMob</span><div class="bar-track"><div class="bar-fill mid" style="width:80%"></div></div><span>8.0/10</span></div>
+        <div class="bar-row"><span class="bar-label">An toàn bản quyền</span><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span>10/10</span></div>
+        <div class="muted" style="font-size:11.5px;"><strong>Đánh đổi:</strong> Khó cân bằng độ khó ở màn cao, tỉ lệ giữ chân ngày 7 thường thấp hơn dòng Puzzle.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. INTERACTIVE MOBILE SCREEN MOCKUP -->
+  <section class="surface-card" id="mockup">
+    <h2><span class="sec-num">2</span>Mô Phỏng Màn Hình Game (Bấm Thử Trực Tiếp!)</h2>
+    <div class="mockup-layout">
+      <div class="phone-frame">
+        <div class="phone-screen" id="phoneScreen">
+          <div class="hud-top">
+            <span class="realm-chip" id="realmChip">✦ Trúc Cơ Sơ Kỳ</span>
+            <span class="lvl-chip">Màn 14 · ⚙</span>
+          </div>
+          <div class="qi-bar-wrap">
+            <div class="qi-meta"><span>Thanh Tụ Linh</span><span id="qiText">64% Linh Khí</span></div>
+            <div class="qi-track"><div class="qi-fill" id="qiFill"></div></div>
+          </div>
+          <div class="status-strip">
+            <div class="hearts" id="heartsEl">♥ ♥ ♥</div>
+            <div class="combo-box">
+              <div class="combo-txt" id="comboTxt">Combo x1</div>
+              <div class="combo-decay"><div class="combo-decay-fill" id="comboBar" style="width:0%"></div></div>
+            </div>
+          </div>
+
+          <div class="board-stage" id="boardStage">
+            <div class="praise-float" id="praiseEl">Chuẩn Xác!</div>
+            <div class="board-grid" id="demoBoard"></div>
+          </div>
+
+          <div class="tools-row">
+            <button class="tool-btn" id="btnUndo"><span>↺ Hoàn Tác</span><span style="font-size:10px;color:#6ee7b7;">Free (1)</span></button>
+            <button class="tool-btn" id="btnHint"><span>👁 Thiên Nhãn</span><span class="ad-mini">Free (3)</span></button>
+            <button class="tool-btn" id="btnReset"><span>⟳ Chơi Lại</span><span style="font-size:10px;color:#94a3b8;">Miễn phí</span></button>
+          </div>
+
+          <div class="safe-zone-note">↕ Vùng đệm an toàn ≥ 16dp (chống bấm nhầm AdMob)</div>
+          <div class="ad-banner-mock">
+            <span style="padding:2px 6px;border-radius:4px;background:#334155;color:#e2e8f0;font-weight:700;font-size:10px;">AD</span>
+            <span>AdMob Adaptive Banner (50dp)</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h3 style="margin:0 0 8px;font-size:15px;">Tương tác thử cảm giác chơi ngay tại đây:</h3>
+        <p class="muted" style="margin:0 0 10px;font-size:13px;">
+          Hãy bấm vào các khối có <strong>đường thoát trống</strong> ở mép ngoài (hoặc bấm <strong>👁 Thiên Nhãn</strong> để máy tự soi khối chuẩn). Quan sát cách <strong>Khối Băng ❄</strong> giảm đếm về 0, <strong>🔑 Chìa Khóa</strong> phá <strong>🔒 Phong Ấn</strong>, <strong>Combo 3.5s</strong> tăng và <strong>Thanh Tụ Linh</strong> đầy lên!
+        </p>
+
+        <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">Xem trước 4 Theme Cảnh Giới:</div>
+        <div class="theme-btns" id="themeBtns">
+          <button class="t-btn active" data-theme="jade">1. Luyện Khí (Ngọc)</button>
+          <button class="t-btn" data-theme="azure">2. Trúc Cơ (Lam)</button>
+          <button class="t-btn" data-theme="gold">3. Kim Đan (Kim)</button>
+          <button class="t-btn" data-theme="violet">4. Nguyên Anh (Tử)</button>
+        </div>
+
+        <div class="demo-log" id="demoLog">
+          <strong>Nhật ký mô phỏng:</strong> Bấm 1 khối mũi tên trên bảng bên trái để thử luật chơi. Nếu bấm khối bị chắn đường, khối sẽ rung bật lại và trừ 1 ♥; bấm khối đang đóng băng ❄ sẽ không trừ tim!
+        </div>
+
+        <div style="margin-top:14px;display:grid;gap:8px;font-size:12.5px;">
+          <div>✦ <strong>Phản hồi tức thì (&lt;16ms):</strong> Khối co nhẹ 40ms rồi phóng tăng tốc kèm vệt hạt sáng + rung Haptic nhẹ.</div>
+          <div>✦ <strong>Âm thanh Ngũ Cung (Web Audio):</strong> Mỗi bước Combo liên tiếp phát nốt <em>C → D → E → G → A</em> tăng cao độ, bấm nhanh tạo thành giai điệu cực êm tai.</div>
+          <div>✦ <strong>Chữ khen động:</strong> Combo x3 (<em>Chuẩn Xác!</em>), Combo x5 (<em>Mượt Mà!</em>), Combo x8+ (<em>Vô Song! +50% Linh Khí</em>), mở ≥3 khối cùng lúc (<em>Khai Thông!</em>).</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. MECHANICS & SPECIAL ELEMENTS GRID -->
+  <section class="surface-card" id="mechanics">
+    <h2><span class="sec-num">3</span>Lộ Trình Cơ Chế Mới Theo Màn & Xử Lý Biên</h2>
+    <div class="grid-2">
+      <div class="mech-card">
+        <svg class="mech-icon" viewBox="0 0 48 48">
+          <rect x="4" y="4" width="40" height="40" rx="10" fill="#059669" stroke="#6ee7b7" stroke-width="2"/>
+          <path d="M14 24h20M26 16l8 8-8 8" stroke="#ecfdf5" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>
+        <div>
+          <h3>Màn 1–10: Mũi Tên Cơ Bản & Onboarding</h3>
+          <p>Lưới 4×4 → 5×5. 5 màn đầu thiết kế thủ công (màn 1 có vòng sáng chỉ trực tiếp). Đường trống = phóng thoát; bị chắn = bật lại & mất 1 tim (3 tim/màn).</p>
+        </div>
+      </div>
+
+      <div class="mech-card">
+        <svg class="mech-icon" viewBox="0 0 48 48">
+          <rect x="4" y="4" width="40" height="40" rx="10" fill="#2563eb" stroke="#bae6fd" stroke-width="2"/>
+          <path d="M24 11v26M13 17l22 14M35 17L13 31" stroke="#e0f2fe" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="37" cy="11" r="7" fill="#0f172a" stroke="#7dd3fc" stroke-width="1.5"/>
+          <text x="37" y="14.5" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="800">2</text>
+        </svg>
+        <div>
+          <h3>Màn 11–25: Khối Băng Phong (Frozen ❄)</h3>
+          <p>Có số đếm băng (1 hoặc 2). Phóng thành công <strong>bất kỳ khối nào</strong> sẽ giảm đếm đi 1; về 0 là vỡ băng. Chạm khi chưa tan chỉ rung nhẹ, <strong>không trừ tim</strong>.</p>
+        </div>
+      </div>
+
+      <div class="mech-card">
+        <svg class="mech-icon" viewBox="0 0 48 48">
+          <rect x="4" y="4" width="40" height="40" rx="10" fill="#7c3aed" stroke="#ddd6fe" stroke-width="2"/>
+          <path d="M33 24a9 9 0 1 1-2.6-6.4" stroke="#f5f3ff" stroke-width="3" stroke-linecap="round" fill="none"/>
+          <path d="M31 12v6h-6" stroke="#f5f3ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>
+        <div>
+          <h3>Màn 26–45: Khối Xoay Trận (Spinner ⟳)</h3>
+          <p>Tự xoay 90° theo chiều kim đồng hồ sau mỗi nước đi thành công (tối đa 3–5 khối/màn). Có cơ chế <strong>tự phát hiện Bế Tắc</strong> → tặng ngay 1 Hoàn Tác miễn phí nếu 0 nước đi.</p>
+        </div>
+      </div>
+
+      <div class="mech-card">
+        <svg class="mech-icon" viewBox="0 0 48 48">
+          <rect x="4" y="4" width="40" height="40" rx="10" fill="#b45309" stroke="#fde68a" stroke-width="2"/>
+          <circle cx="19" cy="24" r="6" stroke="#fef3c7" stroke-width="3" fill="none"/>
+          <path d="M25 24h12M33 24v5M37 24v4" stroke="#fef3c7" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+        <div>
+          <h3>Màn 46–70: Chìa Khóa & Phong Ấn (🔑 🔒)</h3>
+          <p>Phong Ấn là khối đá không mũi tên chắn đường. Khi khối Chìa Khóa cùng màu thoát bảng, toàn bộ Phong Ấn liên kết nổ tan đồng loạt (1–2 cặp/màn).</p>
+        </div>
+      </div>
+
+      <div class="mech-card">
+        <svg class="mech-icon" viewBox="0 0 48 48">
+          <rect x="4" y="4" width="40" height="40" rx="10" fill="#be123c" stroke="#fda4af" stroke-width="2"/>
+          <path d="M26 10L15 26h9l-2 12 11-16h-9l2-12z" fill="#fef08a" stroke="#fde047" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+        <div>
+          <h3>Combo Nhịp Chảy 3.5 Giây</h3>
+          <p>Bấm liên tiếp trong 3.5s để đẩy Combo lên x3 → x5 → x8+ (nhận <strong>x1.5 Linh Khí</strong>). Dừng suy nghĩ quá 3.5s chỉ reset hệ số Combo, không mất tim.</p>
+        </div>
+      </div>
+
+      <div class="mech-card">
+        <svg class="mech-icon" viewBox="0 0 48 48">
+          <rect x="4" y="4" width="40" height="40" rx="10" fill="#0f766e" stroke="#5eead4" stroke-width="2"/>
+          <circle cx="24" cy="24" r="10" stroke="#ccfbf1" stroke-width="2.5" fill="none"/>
+          <path d="M19 24l3.5 3.5L30 20" stroke="#5eead4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>
+        <div>
+          <h3>Sinh Màn Kiểm Chứng 100% Giải Được</h3>
+          <p>Dùng Seeded PRNG + State-Space Solver (BFS/DFS &lt;10ms) kiểm chứng 100% màn từ 6 → 200+ đều có lời giải hợp lệ, đồng thời cung cấp trực tiếp cho nút Thiên Nhãn.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. CULTIVATION PROGRESSION & 8 REALM EMBLEMS -->
+  <section class="surface-card" id="cultivation">
+    <h2><span class="sec-num">4</span>Hệ Thống Thăng Cấp Tu Tiên & 8 Huy Hiệu Cảnh Giới</h2>
+    <p class="muted" style="margin-top:0;font-size:13px;">
+      <strong>Cảnh Giới tăng bằng Linh Khí (Qi/XP)</strong> (tách rời số Màn mở cơ chế mới) để Combo, Toàn Mỹ (+50%), Daily Challenge và quảng cáo <em>Tụ Linh x2</em> thực sự tăng tốc thăng cấp. Đầy 100% Hậu Kỳ → kích hoạt <strong>Màn Độ Kiếp / Đột Phá</strong> (viền sét vàng) → mở Huy Hiệu & Theme mới!
+    </p>
+
+    <div class="realm-grid" style="margin-bottom:16px;">
+      <!-- 8 custom inline SVG badges -->
+      <div class="realm-card">
+        <svg width="52" height="52" viewBox="0 0 56 56"><polygon points="28,4 48,16 48,40 28,52 8,40 8,16" fill="#064e3b" stroke="#34d399" stroke-width="2.5"/><circle cx="28" cy="28" r="9" fill="#10b981"/><path d="M28 14v28" stroke="#a7f3d0" stroke-width="2"/></svg>
+        <div class="r-name">1. Luyện Khí</div><div class="r-en">Qi Gathering · Ngọc</div>
+      </div>
+      <div class="realm-card">
+        <svg width="52" height="52" viewBox="0 0 56 56"><polygon points="28,4 48,16 48,40 28,52 8,40 8,16" fill="#0c4a6e" stroke="#38bdf8" stroke-width="2.5"/><rect x="19" y="19" width="18" height="18" rx="3" transform="rotate(45 28 28)" fill="#0284c7" stroke="#bae6fd" stroke-width="2"/></svg>
+        <div class="r-name">2. Trúc Cơ</div><div class="r-en">Foundation · Lam</div>
+      </div>
+      <div class="realm-card">
+        <svg width="52" height="52" viewBox="0 0 56 56"><polygon points="28,4 48,16 48,40 28,52 8,40 8,16" fill="#78350f" stroke="#fbbf24" stroke-width="2.5"/><circle cx="28" cy="28" r="11" fill="#f59e0b" stroke="#fef08a" stroke-width="2.5"/><circle cx="28" cy="28" r="4" fill="#fffbeb"/></svg>
+        <div class="r-name">3. Kim Đan</div><div class="r-en">Golden Core · Kim</div>
+      </div>
+      <div class="realm-card">
+        <svg width="52" height="52" viewBox="0 0 56 56"><polygon points="28,4 48,16 48,40 28,52 8,40 8,16" fill="#4c1d95" stroke="#c084fc" stroke-width="2.5"/><path d="M28 13l11 15-11 15-11-15z" fill="#9333ea" stroke="#f3e8ff" stroke-width="2"/></svg>
+        <div class="r-name">4. Nguyên Anh</div><div class="r-en">Nascent Soul · Tử</div>
+      </div>
+      <div class="realm-card">
+        <svg width="52" height="52" viewBox="0 0 56 56"><polygon points="28,4 48,16 48,40 28,52 8,40 8,16" fill="#7f1d1d" stroke="#fb7185" stroke-width="2.5"/><path d="M28 12c6 8 10 12 10 18a10 10 0 1 1-20 0c0-6 4-10 10-18z" fill="#e11d48" stroke="#fecdd3" stroke-width="2"/></svg>
+        <div class="r-name">5. Hóa Thần</div><div class="r-en">Spirit Severing · Hỏa</div>
+      </div>
+      <div class="realm-card">
+        <svg width="52" height="52" viewBox="0 0 56 56"><polygon points="28,4 48,16 48,40 28,52 8,40 8,16" fill="#1e1b4b" stroke="#818cf8" stroke-width="2.5"/><circle cx="28" cy="28" r="12" fill="none" stroke="#a5b4fc" stroke-width="2" stroke-dasharray="4 3"/><circle cx="28" cy="28" r="6" fill="#6366f1"/></svg>
+        <div class="r-name">6. Luyện Hư</div><div class="r-en">Void Refining · Tinh</div>
+      </div>
+      <div class="realm-card">
+        <svg width="52" height="52" viewBox="0 0 56 56"><polygon points="28,4 48,16 48,40 28,52 8,40 8,16" fill="#334155" stroke="#f8fafc" stroke-width="2.5"/><polygon points="28,12 32,23 44,23 34,30 38,42 28,35 18,42 22,30 12,23 24,23" fill="#e2e8f0" stroke="#ffffff" stroke-width="1.5"/></svg>
+        <div class="r-name">7. Đại Thừa</div><div class="r-en">Mahayana · Bạch Ngọc</div>
+      </div>
+      <div class="realm-card" style="border-color:rgba(251,191,36,0.65);">
+        <svg width="52" height="52" viewBox="0 0 56 56"><defs><linearGradient id="gAsc" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fde047"/><stop offset="50%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#c084fc"/></linearGradient></defs><polygon points="28,3 49,15 49,41 28,53 7,41 7,15" fill="#1e1b4b" stroke="url(#gAsc)" stroke-width="3"/><polygon points="28,11 33,22 45,28 33,34 28,45 23,34 11,28 23,22" fill="url(#gAsc)"/></svg>
+        <div class="r-name">8. Phi Thăng</div><div class="r-en">Immortal · Cửu Sắc ∞</div>
+      </div>
+    </div>
+
+    <!-- Armory 3-tab preview -->
+    <div style="border-top:1px solid var(--border, #22304d);padding-top:14px;">
+      <div style="font-size:13.5px;font-weight:700;margin-bottom:8px;">Tủ Bảo Vật (Armory Modal — 3 Tab gọn nhẹ trong v1.0):</div>
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="tab-badges">12 Huy Hiệu Thành Tựu</button>
+        <button class="tab-btn" data-tab="tab-themes">8 Theme Cảnh Giới (Mở tự động)</button>
+        <button class="tab-btn" data-tab="tab-trails">6 Vệt Sáng (Mua bằng Linh Thạch)</button>
+      </div>
+      <div class="tab-panel active" id="tab-badges">
+        <div class="pill-row" style="margin-top:0;">
+          <span class="pill gold">🏆 Bách Phát Bách Trúng (5 màn Toàn Mỹ liên tiếp)</span>
+          <span class="pill gold">⚡ Liên Kích Vô Song (Combo x10)</span>
+          <span class="pill">⏱ Tốc Chiến (&lt;12 giây)</span>
+          <span class="pill">🔥 Kiên Trì Tu Luyện (Streak 3 / 7 / 14 ngày)</span>
+          <span class="pill">❄ Phá Băng Sư</span>
+          <span class="pill">⟳ Định Trận Sư</span>
+          <span class="pill">🔑 Phá Ấn Sư</span>
+        </div>
+      </div>
+      <div class="tab-panel" id="tab-themes">
+        <div class="muted" style="font-size:13px;">Mỗi khi vượt <strong>Màn Độ Kiếp</strong> lên 1 Đại Cảnh Giới mới, người chơi tự động mở khóa vĩnh viễn Theme nền + màu khối tương ứng (tổng 8 Theme, đổi qua lại tự do không tốn tiền).</div>
+      </div>
+      <div class="tab-panel" id="tab-trails">
+        <div class="pill-row" style="margin-top:0;">
+          <span class="pill highlight">Thanh Long (Mặc định)</span>
+          <span class="pill">⚡ Kim Lôi (150 Linh Thạch)</span>
+          <span class="pill">🌸 Hồng Liên (250 Linh Thạch)</span>
+          <span class="pill">✨ Tinh Tú (400 Linh Thạch)</span>
+          <span class="pill">❄ Băng Phách (600 Linh Thạch)</span>
+          <span class="pill gold">🌈 Cửu Sắc (1000 Linh Thạch)</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. ADMOB MONETIZATION & RETENTION -->
+  <section class="surface-card" id="admob">
+    <h2><span class="sec-num">5</span>Chiến Lược Kiếm Tiền Quảng Cáo AdMob (Không Spam)</h2>
+    <div class="grid-3" style="margin-bottom:14px;">
+      <div class="ad-card" style="border-left:4px solid #10b981;">
+        <h3>Rewarded Video (Trụ cột doanh thu) <span class="badge-tag badge-win">eCPM Cao nhất</span></h3>
+        <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;">
+          <li><strong>👁 Thiên Nhãn:</strong> 3 lượt free ban đầu (+1 khi lên cấp), hết lượt xem AD để soi nước đi chuẩn.</li>
+          <li><strong>↺ Hoàn Tác:</strong> 1 lượt free/màn (chỉ lùi nước đi, không hồi tim), lượt 2+ xem AD.</li>
+          <li><strong>💊 Hoàn Đan (+2 Tim):</strong> Hiện khi hết 3 tim để cứu màn sắp thắng.</li>
+          <li><strong>✨ Tụ Linh x2:</strong> Nhân đôi Linh Khí & Linh Thạch cuối màn.</li>
+        </ul>
+      </div>
+
+      <div class="ad-card" style="border-left:4px solid #f59e0b;">
+        <h3>Interstitial (Giới hạn thông minh) <span class="badge-tag" style="background:rgba(245,158,11,0.2);color:#f59e0b;">Chống tụt D1</span></h3>
+        <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;">
+          <li><strong>Màn 1–4:</strong> <strong>0%</strong> quảng cáo chen ngang để giữ người chơi mới.</li>
+          <li><strong>Màn 5+:</strong> Tối đa <strong>1 lần / 3 màn</strong> VÀ giãn cách <strong>≥ 90 giây</strong>.</li>
+          <li><strong>Vùng cấm:</strong> Tuyệt đối KHÔNG hiện ngay trước lễ ăn mừng Đột Phá Cảnh Giới.</li>
+        </ul>
+      </div>
+
+      <div class="ad-card" style="border-left:4px solid #38bdf8;">
+        <h3>Banner & Chính sách Google Play <span class="badge-tag" style="background:rgba(56,189,248,0.2);color:#38bdf8;">An toàn TK</span></h3>
+        <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;">
+          <li>Adaptive Banner 50dp cố định đáy, cách thanh nút <strong>≥ 16dp</strong> chống click nhầm.</li>
+          <li>Dùng <strong>Google Test Ad Unit ID</strong> 100% lúc dev/test.</li>
+          <li>Khán giả phổ thông <strong>13+</strong> + hộp thoại UMP Consent (EU/UK) + <code>app-ads.txt</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Visual Interstitial Pacing Bar -->
+    <div style="background:var(--secondary,#162238);border:1px solid var(--border,#24324d);border-radius:10px;padding:12px;">
+      <div style="font-size:12px;font-weight:700;margin-bottom:8px;">Nhịp xuất hiện Interstitial theo Màn (bảo vệ dòng dopamine):</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;font-size:11px;font-weight:700;">
+        <span class="pill highlight">M1–M4: Không AD</span>
+        <span class="pill">M5: Chơi</span>
+        <span class="pill">M6: Chơi</span>
+        <span class="pill gold">M7: Interstitial (nếu ≥90s)</span>
+        <span class="pill">M8–M9: Chơi</span>
+        <span class="pill highlight">M10 Độ Kiếp: CẤM AD!</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. CH PLAY PUBLISHING ROADMAP & APPROVAL CHECKLIST -->
+  <section class="surface-card" id="roadmap">
+    <h2><span class="sec-num">6</span>Quy Trình Setup CH Play (12 Tester × 14 Ngày) & Chốt Duyệt</h2>
+    <div class="timeline" style="margin-bottom:18px;">
+      <div class="step-box">
+        <div class="st-num">Bước 1 · Dev & Test</div>
+        <h4>Code & Chơi Thử Web</h4>
+        <p>Build bằng Vite + TypeScript + Canvas 2D + Vitest (test 100% màn giải được & cap quảng cáo) ngay trên trình duyệt Windows.</p>
+      </div>
+      <div class="step-box">
+        <div class="st-num">Bước 2 · Android Build</div>
+        <h4>Capacitor & Ký .aab</h4>
+        <p>Cài JDK 17 + Android SDK, gắn <code>@capacitor-community/admob</code>, tạo Keystore <code>.jks</code> và xuất file <code>app-release.aab</code>.</p>
+      </div>
+      <div class="step-box">
+        <div class="st-num">Bước 3 · Store & AdMob</div>
+        <h4>ASO & Chính Sách</h4>
+        <p>Icon 512×512, Feature 1024×500, ảnh chụp màn Đột Phá, Privacy Policy (GitHub Pages), đổi sang Production Ad Unit ID.</p>
+      </div>
+      <div class="step-box" style="border-top-color:#f59e0b;">
+        <div class="st-num" style="color:#f59e0b;">Bước 4 · Vòng Bắt Buộc</div>
+        <h4>Closed Testing 12×14</h4>
+        <p>Tuyển <strong>15–20 tester</strong> (dự phòng rớt dưới 12) cài liên tục <strong>14 ngày</strong> + đẩy 1–2 bản cập nhật nhỏ trước khi nộp duyệt Production.</p>
+      </div>
+      <div class="step-box" style="border-top-color:#38bdf8;">
+        <div class="st-num" style="color:#38bdf8;">Bước 5 · Nhân Bản</div>
+        <h4>Tối Ưu & Game #2</h4>
+        <p>Theo dõi crash-free (&gt;99%), tỉ lệ xem Rewarded Ad; giữ nguyên <code>src/core/</code> làm template nhân bản game tiếp theo.</p>
+      </div>
+    </div>
+
+    <h3 style="margin:0 0 10px;font-size:15px;">6 Quyết định mặc định cần bạn xác nhận để bắt đầu lập kế hoạch code:</h3>
+    <ul class="check-list">
+      <li><span class="ck-dot">1</span><span><strong>Tiến trình tách bạch:</strong> Cảnh Giới Tu Tiên lên bằng <strong>Linh Khí (Qi/XP)</strong> (để Combo / Toàn Mỹ / Tụ Linh x2 có giá trị thật), còn cơ chế mới mở theo <strong>số Màn</strong>.</span></li>
+      <li><span class="ck-dot">2</span><span><strong>Combo 3.5 giây:</strong> Bấm nhanh liên tiếp tạo chuỗi nhạc ngũ cung & x1.5 Linh Khí ở x8+; dừng quá 3.5s chỉ reset Combo, không trừ tim.</span></li>
+      <li><span class="ck-dot">3</span><span><strong>Khối đặc biệt thân thiện:</strong> Băng Phong chạm nhầm không mất tim; màn Xoay Trận tự phát hiện Bế Tắc và cho 1 lượt Hoàn Tác miễn phí.</span></li>
+      <li><span class="ck-dot">4</span><span><strong>Kinh tế Tủ Bảo Vật 3 tab:</strong> 8 Theme Cảnh Giới mở miễn phí khi Đột Phá; <strong>Linh Thạch</strong> mở 6 Vệt Sáng (chưa cần màn Shop nặng ở v1.0).</span></li>
+      <li><span class="ck-dot">5</span><span><strong>Cân bằng AdMob:</strong> Hoàn Tác 1 lượt free/màn (không hồi tim), Thiên Nhãn 3 lượt free khởi đầu; Interstitial chỉ bật từ màn 5 (≤1 lần/3 màn, ≥90s, cấm trước Đột Phá).</span></li>
+      <li><span class="ck-dot">6</span><span><strong>Định vị CH Play v1.0:</strong> Khán giả phổ thông <strong>13+</strong>, song ngữ <strong>Việt / Anh</strong>, chỉ AdMob (chưa gắn thanh toán IAP ở bản đầu).</span></li>
+    </ul>
+  </section>
+
+</div>
+
+<script>
+(function() {
+  // Interactive mini-board demo (4x4 with normal arrows, 1 frozen tile, 1 key & 1 seal)
+  const INITIAL_TILES = [
+    { id: 0, r: 0, c: 0, dir: 'up',    arrow: '↑', color: 'jade' },
+    { id: 1, r: 0, c: 1, dir: 'right', arrow: '→', color: 'gold', key: true },
+    { id: 2, r: 0, c: 2, dir: 'up',    arrow: '↑', color: 'azure' },
+    { id: 3, r: 0, c: 3, dir: 'right', arrow: '→', color: 'jade' },
+    { id: 4, r: 1, c: 0, dir: 'left',  arrow: '←', color: 'azure' },
+    { id: 5, r: 1, c: 1, dir: 'up',    arrow: '↑', color: 'violet', frozen: 2 },
+    { id: 6, r: 1, c: 2, dir: null,    arrow: '🔒', color: 'seal', seal: true },
+    { id: 7, r: 1, c: 3, dir: 'right', arrow: '→', color: 'violet' },
+    { id: 8, r: 2, c: 0, dir: 'left',  arrow: '←', color: 'jade' },
+    { id: 9, r: 2, c: 1, dir: 'down',  arrow: '↓', color: 'azure' },
+    { id: 10, r: 2, c: 2, dir: 'up',   arrow: '↑', color: 'gold' },
+    { id: 11, r: 2, c: 3, dir: 'down', arrow: '↓', color: 'jade' },
+    { id: 12, r: 3, c: 0, dir: 'down', arrow: '↓', color: 'violet' },
+    { id: 13, r: 3, c: 1, dir: 'down', arrow: '↓', color: 'jade' },
+    { id: 14, r: 3, c: 2, dir: 'down', arrow: '↓', color: 'azure' },
+    { id: 15, r: 3, c: 3, dir: 'right',arrow: '→', color: 'gold' }
+  ];
+
+  let tiles = [];
+  let history = [];
+  let hearts = 3;
+  let combo = 0;
+  let qi = 64;
+  let hintId = null;
+  let comboTimer = null;
+  let comboRemaining = 0;
+  let praiseTimeout = null;
+
+  const boardEl = document.getElementById('demoBoard');
+  const heartsEl = document.getElementById('heartsEl');
+  const comboTxt = document.getElementById('comboTxt');
+  const comboBar = document.getElementById('comboBar');
+  const qiFill = document.getElementById('qiFill');
+  const qiText = document.getElementById('qiText');
+  const praiseEl = document.getElementById('praiseEl');
+  const boardStage = document.getElementById('boardStage');
+  const demoLog = document.getElementById('demoLog');
+
+  function cloneTiles(src) { return src.map(t => Object.assign({}, t)); }
+
+  function isPathClear(t) {
+    if (t.cleared || t.seal || (t.frozen && t.frozen > 0)) return false;
+    const dr = t.dir === 'down' ? 1 : t.dir === 'up' ? -1 : 0;
+    const dc = t.dir === 'right' ? 1 : t.dir === 'left' ? -1 : 0;
+    let r = t.r + dr, c = t.c + dc;
+    while (r >= 0 && r < 4 && c >= 0 && c < 4) {
+      const blocker = tiles.find(x => !x.cleared && x.r === r && x.c === c);
+      if (blocker) return false;
+      r += dr; c += dc;
+    }
+    return true;
+  }
+
+  function showPraise(text) {
+    praiseEl.textContent = text;
+    praiseEl.classList.add('show');
+    clearTimeout(praiseTimeout);
+    praiseTimeout = setTimeout(() => praiseEl.classList.remove('show'), 1100);
+  }
+
+  function startComboTimer() {
+    clearInterval(comboTimer);
+    comboRemaining = 3500;
+    comboBar.style.width = '100%';
+    comboTimer = setInterval(() => {
+      comboRemaining -= 100;
+      if (comboRemaining <= 0) {
+        clearInterval(comboTimer);
+        combo = 0;
+        comboTxt.textContent = 'Combo x1';
+        comboBar.style.width = '0%';
+        boardStage.classList.remove('aura');
+      } else {
+        comboBar.style.width = Math.max(0, (comboRemaining / 3500) * 100) + '%';
+      }
+    }, 100);
+  }
+
+  function render() {
+    boardEl.innerHTML = '';
+    tiles.forEach(t => {
+      const el = document.createElement('div');
+      const cls = ['tile'];
+      if (t.cleared) cls.push('cleared');
+      else if (t.seal) cls.push('seal');
+      else if (t.frozen && t.frozen > 0) cls.push('frozen');
+      else cls.push(t.color);
+      if (hintId === t.id && !t.cleared) cls.push('hint-glow');
+      el.className = cls.join(' ');
+      el.innerHTML = `<span>${t.arrow}</span>`;
+      if (t.frozen && t.frozen > 0 && !t.cleared) {
+        el.innerHTML += `<span class="tile-sub">❄${t.frozen}</span>`;
+      } else if (t.key && !t.cleared) {
+        el.innerHTML += `<span class="tile-sub">🔑</span>`;
+      }
+      el.addEventListener('click', () => handleTap(t, el));
+      boardEl.appendChild(el);
+    });
+    heartsEl.textContent = '♥ '.repeat(hearts).trim() + (hearts < 3 ? ' ' + '♡ '.repeat(3 - hearts).trim() : '');
+    comboTxt.textContent = combo > 1 ? `Combo x${combo} ★` : 'Combo x1';
+    qiFill.style.width = Math.min(100, qi) + '%';
+    qiText.textContent = Math.min(100, qi) + '% Linh Khí';
+  }
+
+  function handleTap(t, el) {
+    if (t.cleared) return;
+    hintId = null;
+    if (t.seal) {
+      el.classList.add('shake');
+      setTimeout(() => el.classList.remove('shake'), 280);
+      demoLog.innerHTML = '<strong>🔒 Phong Ấn:</strong> Khối đá chắn không chạm được — hãy phóng khối <strong>🔑 Chìa Khóa</strong> (hàng 1, cột 2) để phá vỡ!';
+      return;
+    }
+    if (t.frozen && t.frozen > 0) {
+      el.classList.add('shake');
+      setTimeout(() => el.classList.remove('shake'), 280);
+      demoLog.innerHTML = `<strong>❄ Khối Băng Phong (còn ${t.frozen}):</strong> Chạm khi chưa tan <strong>không trừ tim</strong>! Phóng thêm ${t.frozen} khối bất kỳ để làm vỡ băng.`;
+      return;
+    }
+    if (!isPathClear(t)) {
+      hearts = Math.max(0, hearts - 1);
+      combo = 0;
+      clearInterval(comboTimer);
+      comboBar.style.width = '0%';
+      boardStage.classList.remove('aura');
+      el.classList.add('shake');
+      setTimeout(() => el.classList.remove('shake'), 280);
+      demoLog.innerHTML = hearts > 0
+        ? `<strong>Bị chắn đường!</strong> Khối bật lại, mất 1 ♥ (còn ${hearts} tim) và reset Combo. Thử khối ở mép ngoài hoặc bấm <em>👁 Thiên Nhãn</em>.`
+        : '<strong>Hết 3 Tim!</strong> Trong game thật sẽ hiện popup <em>Hoàn Đan (+2 Tim qua Rewarded Video)</em> hoặc Chơi lại. Đã tự động hồi tim cho bản demo!';
+      if (hearts === 0) setTimeout(() => { hearts = 3; render(); }, 1100);
+      render();
+      return;
+    }
+
+    // Valid clear!
+    history.push(cloneTiles(tiles));
+    t.cleared = true;
+    combo += 1;
+    startComboTimer();
+    qi = Math.min(100, qi + (combo >= 5 ? 6 : 4));
+
+    let extraMsg = '';
+    // Thaw frozen tiles
+    tiles.forEach(x => {
+      if (!x.cleared && x.frozen && x.frozen > 0) {
+        x.frozen -= 1;
+        if (x.frozen === 0) extraMsg += ' ❄ Băng Phong đã vỡ!';
+      }
+    });
+    // Unlock seal if key cleared
+    if (t.key) {
+      tiles.forEach(x => { if (x.seal && !x.cleared) x.cleared = true; });
+      extraMsg += ' 🔑 Phá vỡ Phong Ấn 🔒 thành công!';
+      showPraise('Khai Thông! 🔑');
+    } else if (combo >= 8) {
+      boardStage.classList.add('aura');
+      showPraise('Vô Song! x1.5 Qi 🔥');
+    } else if (combo >= 5) {
+      boardStage.classList.add('aura');
+      showPraise('Mượt Mà! ★');
+    } else if (combo >= 3) {
+      showPraise('Chuẩn Xác! ✦');
+    }
+
+    const left = tiles.filter(x => !x.cleared && !x.seal).length;
+    if (left === 0) {
+      qi = 100;
+      showPraise('TOÀN MỸ! ĐỘT PHÁ ⚡');
+      demoLog.innerHTML = '<strong>⚡ Vượt Màn Thành Công!</strong> Thanh Tụ Linh đạt 100% — sẵn sàng kích hoạt hoạt cảnh <em>Độ Kiếp / Đột Phá Cảnh Giới</em>! Bấm <strong>⟳ Chơi Lại</strong> để thử tiếp.';
+    } else {
+      demoLog.innerHTML = `<strong>Phóng thành công!</strong> Combo x${combo} · Nốt ngũ cung tăng cao độ.${extraMsg} (Còn ${left} khối)`;
+    }
+    render();
+  }
+
+  function resetDemo() {
+    tiles = cloneTiles(INITIAL_TILES);
+    history = [];
+    hearts = 3;
+    combo = 0;
+    qi = 64;
+    hintId = null;
+    clearInterval(comboTimer);
+    comboBar.style.width = '0%';
+    boardStage.classList.remove('aura');
+    render();
+  }
+
+  document.getElementById('btnUndo').addEventListener('click', () => {
+    if (!history.length) { demoLog.innerHTML = '<strong>Hoàn Tác:</strong> Chưa có nước đi nào để lùi.'; return; }
+    tiles = history.pop();
+    demoLog.innerHTML = '<strong>↺ Đã Hoàn Tác 1 nước đi!</strong> Lưu ý: Hoàn Tác khôi phục bảng nhưng không hồi tim đã mất.';
+    render();
+  });
+  document.getElementById('btnHint').addEventListener('click', () => {
+    const valid = tiles.find(t => isPathClear(t));
+    if (valid) {
+      hintId = valid.id;
+      demoLog.innerHTML = `<strong>👁 Thiên Nhãn:</strong> Đã chiếu hào quang vào khối hợp lệ (${valid.arrow}) — hãy bấm vào khối đang phát sáng vàng!`;
+      render();
+    }
+  });
+  document.getElementById('btnReset').addEventListener('click', () => {
+    resetDemo();
+    demoLog.innerHTML = '<strong>⟳ Đã đặt lại bàn chơi demo!</strong>';
+  });
+
+  // Theme preview switcher
+  const THEMES = {
+    jade:   { top: '#113537', bot: '#08121e', accent: '#2dd4bf', label: '✦ Luyện Khí Hậu Kỳ' },
+    azure:  { top: '#0c3559', bot: '#071124', accent: '#38bdf8', label: '✦ Trúc Cơ Sơ Kỳ' },
+    gold:   { top: '#4a2b09', bot: '#140c05', accent: '#fbbf24', label: '✦ Kim Đan Trung Kỳ' },
+    violet: { top: '#311352', bot: '#0f071f', accent: '#c084fc', label: '✦ Nguyên Anh Sơ Kỳ' }
+  };
+  const phoneScreen = document.getElementById('phoneScreen');
+  const realmChip = document.getElementById('realmChip');
+  document.querySelectorAll('#themeBtns .t-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#themeBtns .t-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const th = THEMES[btn.dataset.theme];
+      phoneScreen.style.setProperty('--m-bg-top', th.top);
+      phoneScreen.style.setProperty('--m-bg-bot', th.bot);
+      phoneScreen.style.setProperty('--m-accent', th.accent);
+      realmChip.textContent = th.label;
+    });
+  });
+
+  // Armory tabs
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  resetDemo();
+})();
+</script>
+</body>
+</html>
