@@ -392,6 +392,88 @@ export class VfxPool3D {
     }
   }
 
+  /** Spawn tangential swirling wind-fan particles around a board center for shuffle VFX. */
+  spawnWindSwirl3D(
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    count: number,
+    color: number,
+  ): void {
+    const clamped = Math.max(0, Math.floor(count));
+    const safeRadius = Math.max(0.4, radius);
+    for (let i = 0; i < clamped; i += 1) {
+      const slot = claimPoolSlot(this.particles, (p) => p.life - p.age);
+      const angle = (i / Math.max(1, clamped)) * Math.PI * 2 + this.randRange(-0.2, 0.2);
+      const r = safeRadius * this.randRange(0.32, 1.05);
+      const tangentSpeed = this.randRange(2.4, 4.4);
+      const outwardSpeed = this.randRange(0.4, 1.1);
+
+      slot.active = true;
+      slot.kind = 'spark';
+      slot.x = cx + Math.cos(angle) * r;
+      slot.y = cy + this.randRange(0.0, 0.28);
+      slot.z = cz + Math.sin(angle) * r;
+      slot.vx = -Math.sin(angle) * tangentSpeed + Math.cos(angle) * outwardSpeed;
+      slot.vy = this.randRange(0.9, 1.85);
+      slot.vz = Math.cos(angle) * tangentSpeed + Math.sin(angle) * outwardSpeed;
+      slot.rx = this.randRange(0, Math.PI);
+      slot.ry = this.randRange(0, Math.PI);
+      slot.rz = this.randRange(0, Math.PI);
+      slot.vrx = this.randRange(-6, 6);
+      slot.vry = this.randRange(-6, 6);
+      slot.vrz = this.randRange(-6, 6);
+      slot.gravity = -0.5;
+      slot.drag = 1.65;
+      slot.age = 0;
+      slot.life = this.randRange(0.45, 0.8);
+      slot.size = this.randRange(0.85, 1.45);
+      slot.color = color;
+      slot.alpha = 1;
+    }
+  }
+
+  /** Spawn gently rising golden petals/motes for Fever Overdrive ambient sheen. */
+  spawnFloatingPetals3D(
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    count: number,
+    color = 0xffdf7a,
+  ): void {
+    const clamped = Math.max(0, Math.floor(count));
+    const safeRadius = Math.max(0.3, radius);
+    for (let i = 0; i < clamped; i += 1) {
+      const slot = claimPoolSlot(this.particles, (p) => p.life - p.age);
+      const angle = this.randRange(0, Math.PI * 2);
+      const r = safeRadius * Math.sqrt(this.nextRand());
+
+      slot.active = true;
+      slot.kind = 'spark';
+      slot.x = cx + Math.cos(angle) * r;
+      slot.y = cy + this.randRange(-0.08, 0.22);
+      slot.z = cz + Math.sin(angle) * r;
+      slot.vx = this.randRange(-0.45, 0.45);
+      slot.vy = this.randRange(0.65, 1.35);
+      slot.vz = this.randRange(-0.45, 0.45);
+      slot.rx = this.randRange(0, Math.PI);
+      slot.ry = this.randRange(0, Math.PI);
+      slot.rz = this.randRange(0, Math.PI);
+      slot.vrx = this.randRange(-2.5, 2.5);
+      slot.vry = this.randRange(-3.5, 3.5);
+      slot.vrz = this.randRange(-2.5, 2.5);
+      slot.gravity = 0.35;
+      slot.drag = 0.85;
+      slot.age = 0;
+      slot.life = this.randRange(0.85, 1.4);
+      slot.size = this.randRange(0.75, 1.3);
+      slot.color = color;
+      slot.alpha = 1;
+    }
+  }
+
   /** Spawn physical 3D ice/stone shards accelerating under -9.8 m/s^2 gravity. */
   spawnShards3D(
     x: number,

@@ -1,12 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { type BoardState, type TileState } from '../src/game/types';
 import {
+  reflectDirection,
   isTileClearable,
+  computeTileExitWaypoints,
   getValidMoveIds,
   isBoardWon,
   isDeadlocked,
   applyTileTap,
+  applyHammerToTile,
 } from '../src/game/boardRules';
+import { solveBoard, shuffleBoardToSolvable } from '../src/game/solver';
 
 function makeTile(overrides: Partial<TileState> & { id: number; row: number; col: number }): TileState {
   return {
@@ -264,5 +268,133 @@ describe('boardRules', () => {
     expect(tile2After?.frozen).toBe(0);
     expect(tile3After?.frozen).toBe(0);
     expect(tile4After?.frozen).toBe(1);
+  });
+
+  it('reflects directions across / and \\ Jade Mirror Prisms, records waypoints, and guards against mirror cycles', () => {
+    expect(reflectDirection('up', '/')).toBe('right');
+    expect(reflectDirection('right', '/')).toBe('up');
+    expect(reflectDirection('down', '/')).toBe('left');
+    expect(reflectDirection('left', '/')).toBe('down');
+
+    expect(reflectDirection('up', '\\')).toBe('left');
+    expect(reflectDirection('left', '\\')).toBe('up');
+    expect(reflectDirection('down', '\\')).toBe('right');
+    expect(reflectDirection('right', '\\')).toBe('down');
+
+    // Tile 1 at (2,0) points 'right'; Seal 2 at (2,3) would block straight line,
+    // EXCEPT Mirror 1 ('/') at (2,2) bounces it 'up', and Mirror 2 ('\\') at (0,2) bounces it 'left' off board!
+    const board: BoardState = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        makeTile({ id: 1, row: 2, col: 0, dir: 'right' }),
+        makeTile({ id: 2, row: 2, col: 3, dir: null, kind: 'seal', color: 'gold', sealColor: 'gold' }),
+      ],
+      mirrors: [
+        { id: 1, row: 2, col: 2, kind: '/' },
+        { id: 2, row: 0, col: 2, kind: '\\' },
+      ],
+    };
+
+    expect(isTileClearable(board, 1)).toBe(true);
+    expect(computeTileExitWaypoints(board, 1)).toEqual([
+      { row: 2, col: 0 },
+      { row: 2, col: 2 },
+      { row: 0, col: 2 },
+      { row: 0, col: -1 },
+    ]);
+
+    const outcome = applyTileTap(board, 1);
+    expect(outcome.status).toBe('cleared');
+    expect(outcome.usedMirrorIds).toEqual([1, 2]);
+    expect(outcome.rayWaypoints).toEqual([
+      { row: 2, col: 2 },
+      { row: 0, col: 2 },
+      { row: 0, col: -1 },
+    ]);
+    expect(outcome.nextBoard.mirrors).toEqual(board.mirrors);
+    expect(outcome.nextBoard.mirrors).not.toBe(board.mirrors);
+
+    // Portal warping into a 4-mirror closed square loop must terminate via cycle guard and return clear: false
+    const loopBoard: BoardState = {
+      rows: 4,
+      cols: 4,
+      tiles: [makeTile({ id: 1, row: 3, col: 3, dir: 'up' })],
+      portals: [{ id: 1, a: { row: 2, col: 3 }, b: { row: 1, col: 2 }, color: 'azure' }],
+      mirrors: [
+        { id: 1, row: 0, col: 2, kind: '\\' }, // up -> left
+        { id: 2, row: 0, col: 0, kind: '/' }, // left -> down
+        { id: 3, row: 2, col: 0, kind: '\\' }, // down -> right
+        { id: 4, row: 2, col: 2, kind: '/' }, // right -> up -> repeats (0,2,up)!
+      ],
+    };
+    expect(isTileClearable(loopBoard, 1)).toBe(false);
+    expect(computeTileExitWaypoints(loopBoard, 1)).toBeNull();
+    const blocked = applyTileTap(loopBoard, 1);
+    expect(blocked.status).toBe('blocked');
+    expect(blocked.usedMirrorIds).toEqual([]);
+    expect(blocked.rayWaypoints).toEqual([]);
+  });
+
+  it('applies Jade Hammer to thaw 2-layer frost or shatter blocked arrows/seals without mutating input', () => {
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up', frozen: 2 }),
+        makeTile({ id: 2, row: 1, col: 0, dir: 'right' }),
+        makeTile({ id: 3, row: 1, col: 2, dir: null, kind: 'seal', color: 'gold', sealColor: 'gold' }),
+      ],
+      mirrors: [{ id: 1, row: 2, col: 2, kind: '/' }],
+    };
+    const snapshot = JSON.stringify(board);
+
+    expect(applyHammerToTile(board, 999).status).toBe('invalid');
+
+    // Hammer on 2-layer frozen tile thaws immediately to 0 and frees it
+    const thawed = applyHammerToTile(board, 1);
+    expect(thawed.status).toBe('thawed');
+    expect(thawed.targetTileId).toBe(1);
+    expect(thawed.newlyFreedCount).toBe(1);
+    expect(thawed.nextBoard.tiles.find((t) => t.id === 1)?.frozen).toBe(0);
+    expect(thawed.nextBoard.mirrors).toEqual(board.mirrors);
+
+    // Hammer on stone seal shatters it and frees blocked tile 2
+    const shatteredSeal = applyHammerToTile(board, 3);
+    expect(shatteredSeal.status).toBe('shattered');
+    expect(shatteredSeal.newlyFreedCount).toBe(1);
+    expect(shatteredSeal.nextBoard.tiles.some((t) => t.id === 3)).toBe(false);
+    expect(isTileClearable(shatteredSeal.nextBoard, 2)).toBe(true);
+
+    // Input board untouched
+    expect(JSON.stringify(board)).toBe(snapshot);
+  });
+
+  it('shuffles deadlocked boards into guaranteed-solvable orientations deterministically via shuffleBoardToSolvable', () => {
+    const deadlocked: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 1, col: 0, dir: 'right' }),
+        makeTile({ id: 2, row: 1, col: 2, dir: 'left' }),
+        makeTile({ id: 3, row: 0, col: 1, dir: 'down' }),
+        makeTile({ id: 4, row: 2, col: 1, dir: 'up' }),
+      ],
+    };
+    const snapshot = JSON.stringify(deadlocked);
+    expect(isDeadlocked(deadlocked)).toBe(true);
+
+    const resA = shuffleBoardToSolvable(deadlocked, 12345);
+    const resB = shuffleBoardToSolvable(deadlocked, 12345);
+    expect(resA).toEqual(resB);
+    expect(resA.shuffled).toBe(true);
+    expect(resA.changedTileIds.length).toBeGreaterThan(0);
+    expect(isDeadlocked(resA.nextBoard)).toBe(false);
+    expect(solveBoard(resA.nextBoard, 1500)).not.toBeNull();
+    expect(JSON.stringify(deadlocked)).toBe(snapshot);
+
+    // Already-won board returns shuffled: false
+    const wonBoard: BoardState = { rows: 2, cols: 2, tiles: [] };
+    expect(shuffleBoardToSolvable(wonBoard, 42).shuffled).toBe(false);
   });
 });

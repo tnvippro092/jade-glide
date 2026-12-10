@@ -1,34 +1,53 @@
 import type { RewardedPlacement } from '../core/ads/AdService';
-import { t } from '../core/i18n/i18n';
+import { LOCALE_OPTIONS, t } from '../core/i18n/i18n';
 import { ACHIEVEMENTS, REALMS, STREAK_FREEZE_COST, THEMES, TRAILS, getRealmById, getThemeById } from '../game/catalog';
-import { type LevelCompletionResult, getCultivationBarRatio } from '../game/cultivation';
+import {
+  ALCHEMY_REWARDS,
+  type AlchemyReward,
+  type LevelCompletionResult,
+  STAR_CHEST_COST,
+  STAR_CHEST_STONES,
+  getCultivationBarRatio,
+} from '../game/cultivation';
 import { getLeagueTierById } from '../game/leaderboard';
 import { ThreeGameRenderer } from '../game/renderer3d';
-import { COMBO_WINDOW_MS, GameSession, type SessionEvent, getTodayIsoDate } from '../game/session';
-import type { AchievementId, BoardState, LeagueTierId, Locale, PlayerProgress, ThemeId, TrailId } from '../game/types';
 import {
-  renderArmorySvg,
+  COMBO_WINDOW_MS,
+  FEVER_DURATION_MS,
+  GameSession,
+  type SessionEvent,
+  getBossArchetypeForLevel,
+  getTodayIsoDate,
+} from '../game/session';
+import {
+  SUPPORTED_LOCALES,
+  type AchievementId,
+  type BoardState,
+  type LeagueTierId,
+  type Locale,
+  type PlayerProgress,
+  type ThemeId,
+  type TrailId,
+} from '../game/types';
+import {
+  type StudioIconId,
+  renderBossPortrait,
+  renderDragonMascot,
+  renderStudioIcon,
+} from './studioAssets';
+import {
   renderBreakthroughCrestSvg,
   renderBreakthroughGateSvg,
   renderCheckSvg,
-  renderChestSvg,
   renderCloseSvg,
   renderDailySvg,
-  renderDragonSvg,
-  renderFreezeShieldSvg,
-  renderHintSvg,
   renderLockSvg,
   renderPlaySvg,
   renderRealmMedallionSvg,
   renderRestartSvg,
   renderSettingsSvg,
-  renderSparkFlameSvg,
-  renderSpiritStoneSvg,
   renderStreakFlameSvg,
-  renderUndoSvg,
-  svgBossCrestIcon,
   svgCrownIcon,
-  svgLeaderboardIcon,
 } from './svgIcons';
 
 type ViewMode = 'home' | 'game';
@@ -42,6 +61,8 @@ type ModalKind =
   | 'leaderboard'
   | 'settings'
   | 'streak'
+  | 'star_chest'
+  | 'alchemy'
   | 'mock_ad';
 
 interface MockAdState {
@@ -52,10 +73,11 @@ interface MockAdState {
   resolve: (result: { rewarded: boolean }) => void;
 }
 
-const PATH_STEP_Y = 86;
+const PATH_STEP_Y = 88;
 const PATH_GATE_OFFSET_Y = 148;
 const PATH_BOTTOM_PAD = 72;
 const MOCK_AD_DURATION_MS = 1200;
+const ALCHEMY_SPIN_TIMESTAMPS_MS = [0, 55, 110, 170, 235, 305, 385, 475, 575, 685, 800, 900] as const;
 
 function escapeHtml(raw: string): string {
   return raw
@@ -99,12 +121,48 @@ function getPlacementRewardKey(placement: RewardedPlacement): string {
       return 'ad.mockPlacementHint';
     case 'undo':
       return 'ad.mockPlacementUndo';
+    case 'hammer':
+      return 'ad.mockPlacementHammer';
+    case 'shuffle':
+      return 'ad.mockPlacementShuffle';
+    case 'alchemy_spin':
+      return 'ad.mockPlacementAlchemySpin';
     case 'revive':
       return 'ad.mockPlacementRevive';
     case 'double_qi':
       return 'ad.mockPlacementDoubleQi';
     case 'streak_freeze':
       return 'ad.mockPlacementStreakFreeze';
+  }
+}
+
+function getAlchemyRewardIcon(kind: AlchemyReward['kind']): StudioIconId {
+  switch (kind) {
+    case 'stones':
+      return 'stone';
+    case 'hint':
+      return 'hint';
+    case 'hammer':
+      return 'hammer';
+    case 'shuffle':
+      return 'shuffle';
+    case 'freeze':
+      return 'shield';
+  }
+}
+
+function formatAlchemyReward(locale: Locale, reward: AlchemyReward): string {
+  switch (reward.kind) {
+    case 'stones':
+      return t(locale, 'alchemy.rewardStones', { amount: reward.amount });
+    case 'hint':
+      return t(locale, 'alchemy.rewardHint', { amount: reward.amount });
+    case 'hammer':
+      return t(locale, 'alchemy.rewardHammer', { amount: reward.amount });
+    case 'shuffle':
+      return t(locale, 'alchemy.rewardShuffle', { amount: reward.amount });
+    case 'freeze':
+      return t(locale, 'alchemy.rewardFreeze', { amount: reward.amount });
   }
 }
 
@@ -139,7 +197,9 @@ function formatAchievementCounter(id: AchievementId, target: number, progress: P
 
 /**
  * Full mobile portrait Celadon Porcelain & Imperial Jade UI Shell orchestrating
- * the Tiên Đồ Ascension Path, full-bleed Three.js 3D altar, live HUD, Armory, and Modals.
+ * the Tiên Đồ Ascension Path, full-bleed Three.js 3D altar, carved 9-slice HUD,
+ * painted RGBA studio sprites, Fever Overdrive, Hammer/Shuffle controls,
+ * Star Mastery Chest, Daily Alchemy Furnace, 12-Language Picker, and Armory.
  */
 export class AppShell {
   private readonly root: HTMLElement;
@@ -164,6 +224,11 @@ export class AppShell {
   private mockAdState: MockAdState | null = null;
   private toastMessage: string | null = null;
 
+  private alchemySpinning = false;
+  private alchemyHighlightIdx: number | null = null;
+  private alchemyWinnerIdx: number | null = null;
+  private alchemySpinTimers: number[] = [];
+
   private unsubSession: (() => void) | null = null;
   private unsubRendererTap: (() => void) | null = null;
   private rendererReady = false;
@@ -184,6 +249,7 @@ export class AppShell {
 
   async mount(): Promise<void> {
     this.destroyed = false;
+    document.documentElement.lang = this.session.getProgress().locale;
     this.buildBaseDom();
     this.session.syncWeeklyRollover();
     this.applyThemeVariables(this.session.getProgress().equippedTheme);
@@ -216,6 +282,8 @@ export class AppShell {
       isBossStage: state.isBossStage,
     });
     this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
+    this.renderer.setFeverMode(state.feverActive);
+    this.renderer.setHammerMode(state.hammerMode);
     this.unsubRendererTap = this.renderer.onTileTap((tileId) => {
       if (this.activeView !== 'game' || this.activeModal !== null) {
         return;
@@ -227,6 +295,7 @@ export class AppShell {
   destroy(): void {
     this.destroyed = true;
     this.bossFinaleInProgress = false;
+    this.clearAlchemySpinTimers();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -351,11 +420,14 @@ export class AppShell {
       }
       case 'go-home': {
         this.clearWinTimer();
+        this.clearAlchemySpinTimers();
         this.pendingWinModal = null;
         this.bossFinaleInProgress = false;
         this.hideBossSkipOverlay();
         if (this.rendererReady) {
           this.renderer.skipBossFinale();
+          this.renderer.setFeverMode(false);
+          this.renderer.setHammerMode(false);
         }
         this.activeModal = null;
         this.activeView = 'home';
@@ -371,6 +443,31 @@ export class AppShell {
         if (Number.isFinite(milestone)) {
           this.session.claimChest(milestone);
         }
+        break;
+      }
+      case 'open-star-chest': {
+        this.activeModal = 'star_chest';
+        this.renderModal();
+        break;
+      }
+      case 'claim-star-chest': {
+        this.session.claimStarChest();
+        break;
+      }
+      case 'open-alchemy': {
+        this.clearAlchemySpinTimers();
+        this.alchemySpinning = false;
+        this.alchemyHighlightIdx = null;
+        this.alchemyWinnerIdx = null;
+        this.activeModal = 'alchemy';
+        this.renderModal();
+        break;
+      }
+      case 'spin-alchemy': {
+        if (this.alchemySpinning) {
+          return;
+        }
+        await this.session.spinAlchemyFurnace();
         break;
       }
       case 'open-leaderboard': {
@@ -466,6 +563,17 @@ export class AppShell {
         this.session.toggleHaptics();
         break;
       }
+      case 'select-locale': {
+        const rawLocale = data.locale as Locale | undefined;
+        if (rawLocale && SUPPORTED_LOCALES.includes(rawLocale)) {
+          this.session.setLocale(rawLocale);
+          document.documentElement.lang = rawLocale;
+          this.renderHome();
+          this.renderGameHud();
+          this.renderModal();
+        }
+        break;
+      }
       case 'toggle-locale': {
         const nextLocale = this.session.toggleLocale();
         document.documentElement.lang = nextLocale;
@@ -478,6 +586,8 @@ export class AppShell {
         if (this.activeModal === 'mock_ad' && this.mockAdState) {
           this.finishMockAd(false);
         } else {
+          this.clearAlchemySpinTimers();
+          this.alchemySpinning = false;
           this.activeModal = null;
           this.renderModal();
         }
@@ -489,6 +599,14 @@ export class AppShell {
       }
       case 'hint': {
         await this.session.useHint();
+        break;
+      }
+      case 'toggle-hammer': {
+        await this.session.toggleHammerMode();
+        break;
+      }
+      case 'shuffle': {
+        await this.session.useShuffle();
         break;
       }
       case 'restart': {
@@ -543,6 +661,8 @@ export class AppShell {
         const state = this.session.getState();
         this.displayedBossHpPct = this.computeBossHpPct(state);
         if (this.rendererReady) {
+          this.renderer.setFeverMode(false);
+          this.renderer.setHammerMode(false);
           this.renderer.loadBoard(event.levelDef.board, {
             tutorialHintTileId: event.levelDef.tutorialHintTileId,
             isBreakthroughTrial: Boolean(event.levelDef.isBreakthroughTrial),
@@ -579,6 +699,8 @@ export class AppShell {
             },
             {
               usedPortalId: event.usedPortalId,
+              rayWaypoints: event.outcome.rayWaypoints,
+              feverActive: state.feverActive,
               triggerSwordClash,
             },
           );
@@ -618,6 +740,7 @@ export class AppShell {
         if (this.rendererReady) {
           this.renderer.animateFrozenClink(event.tileId);
         }
+        this.renderGameHud();
         break;
       }
       case 'tile_seal_tap': {
@@ -632,6 +755,8 @@ export class AppShell {
         const state = this.session.getState();
         this.displayedBossHpPct = this.computeBossHpPct(state);
         if (this.rendererReady) {
+          this.renderer.setHammerMode(state.hammerMode);
+          this.renderer.setFeverMode(state.feverActive);
           this.renderer.loadBoard(event.board, {
             isBreakthroughTrial: state.isBreakthroughTrial,
             isBossStage: state.isBossStage,
@@ -657,6 +782,66 @@ export class AppShell {
         this.renderGameHud();
         break;
       }
+      case 'fever_started': {
+        if (this.rendererReady) {
+          this.renderer.setFeverMode(true);
+        }
+        this.renderGameHud();
+        break;
+      }
+      case 'fever_ended': {
+        if (this.rendererReady) {
+          this.renderer.setFeverMode(false);
+        }
+        this.renderGameHud();
+        break;
+      }
+      case 'hammer_mode_changed': {
+        if (this.rendererReady) {
+          this.renderer.setHammerMode(event.active);
+        }
+        this.renderGameHud();
+        break;
+      }
+      case 'hammer_used': {
+        const state = this.session.getState();
+        if (this.rendererReady) {
+          this.renderer.showHintHighlight(null);
+          this.renderer.animateHammerImpact(event.tileId, event.action, event.board);
+          this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
+        }
+        this.renderGameHud();
+        break;
+      }
+      case 'board_shuffled': {
+        const state = this.session.getState();
+        if (this.rendererReady) {
+          this.renderer.showHintHighlight(null);
+          this.renderer.animateBoardShuffle(event.board, event.changedTileIds);
+          this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
+        }
+        this.renderGameHud();
+        break;
+      }
+      case 'star_chest_claimed': {
+        const locale = this.session.getProgress().locale;
+        this.showToast(
+          t(locale, 'starChest.rewardToast', {
+            stones: event.stones,
+            hints: event.hints,
+            hammers: event.hammers,
+            shuffles: event.shuffles,
+          }),
+        );
+        this.renderHome();
+        this.renderGameHud();
+        this.renderModal();
+        break;
+      }
+      case 'alchemy_spun': {
+        this.playAlchemySpinAnimation(event.slotIndex, event.reward);
+        break;
+      }
       case 'deadlocked': {
         if (this.rendererReady) {
           this.renderer.setComboAura(0);
@@ -672,8 +857,12 @@ export class AppShell {
         if (isBossOrBreakthrough) {
           this.session.audio.playBossDefeat();
         }
-        if (this.rendererReady && event.result.breakthroughCompleted) {
-          this.renderer.playBreakthroughVfx();
+        if (this.rendererReady) {
+          this.renderer.setFeverMode(false);
+          this.renderer.setHammerMode(false);
+          if (event.result.breakthroughCompleted) {
+            this.renderer.playBreakthroughVfx();
+          }
         }
         this.renderHome();
         this.renderGameHud();
@@ -755,10 +944,73 @@ export class AppShell {
       case 'progress_changed': {
         this.renderHome();
         this.renderGameHud();
-        this.renderModal();
+        if (!(this.activeModal === 'alchemy' && this.alchemySpinning)) {
+          this.renderModal();
+        }
         break;
       }
     }
+  }
+
+  private clearAlchemySpinTimers(): void {
+    for (const timerId of this.alchemySpinTimers) {
+      window.clearTimeout(timerId);
+    }
+    this.alchemySpinTimers = [];
+  }
+
+  private playAlchemySpinAnimation(targetSlot: number, reward: AlchemyReward): void {
+    this.clearAlchemySpinTimers();
+    const totalSlots = ALCHEMY_REWARDS.length;
+    const steps = ALCHEMY_SPIN_TIMESTAMPS_MS.length;
+    const startOffset = (targetSlot - (steps - 1) % totalSlots + totalSlots * 3) % totalSlots;
+
+    this.alchemySpinning = true;
+    this.alchemyWinnerIdx = null;
+    this.alchemyHighlightIdx = startOffset;
+
+    if (this.activeModal === 'alchemy') {
+      this.renderModal();
+    }
+
+    ALCHEMY_SPIN_TIMESTAMPS_MS.forEach((delayMs, stepIdx) => {
+      const slotIdx = (startOffset + stepIdx) % totalSlots;
+      const isFinal = stepIdx === steps - 1;
+      const timerId = window.setTimeout(() => {
+        if (this.destroyed) {
+          return;
+        }
+        this.alchemyHighlightIdx = slotIdx;
+        if (isFinal) {
+          this.alchemySpinning = false;
+          this.alchemyWinnerIdx = targetSlot;
+          const locale = this.session.getProgress().locale;
+          this.showToast(
+            t(locale, 'alchemy.wonToast', {
+              reward: formatAlchemyReward(locale, reward),
+            }),
+          );
+          this.renderHome();
+          if (this.activeModal === 'alchemy') {
+            this.renderModal();
+          }
+          return;
+        }
+        this.updateAlchemyHighlightDom(slotIdx);
+      }, delayMs);
+      this.alchemySpinTimers.push(timerId);
+    });
+  }
+
+  private updateAlchemyHighlightDom(activeSlotIdx: number): void {
+    if (this.activeModal !== 'alchemy') {
+      return;
+    }
+    const slots = this.modalBackdropEl.querySelectorAll<HTMLElement>('.alchemy-slot');
+    slots.forEach((slotEl) => {
+      const idx = Number(slotEl.dataset.slotIndex);
+      slotEl.classList.toggle('is-highlighted', idx === activeSlotIdx);
+    });
   }
 
   private maybePresentPendingWinModal(forceNow = false): void {
@@ -770,7 +1022,6 @@ export class AppShell {
     }
     const result = this.pendingWinModal;
     if (result.breakthroughCompleted && !forceNow) {
-      // Give the Breakthrough 3D Light Pillar + spinning emblem a brief moment to shine
       this.clearWinTimer();
       this.winModalTimer = window.setTimeout(() => {
         this.winModalTimer = null;
@@ -870,6 +1121,7 @@ export class AppShell {
         const prevCombo = this.session.getComboState();
         this.session.tick(dtMs);
         const nextCombo = this.session.getComboState();
+        const liveState = this.session.getState();
 
         // Update lightweight combo bar width directly without re-rendering full HUD
         if (nextCombo.combo > 0 || (prevCombo.combo > 0 && nextCombo.combo === 0)) {
@@ -880,6 +1132,18 @@ export class AppShell {
                 ? Math.max(0, Math.min(100, (nextCombo.comboRemainingMs / COMBO_WINDOW_MS) * 100))
                 : 0;
             fill.style.width = `${pct}%`;
+          }
+        }
+
+        // Update live Overdrive Fever drain smoothly during active Fever
+        if (liveState.feverActive) {
+          const feverFill = this.gameScreenEl.querySelector<HTMLElement>('.fever-bar-fill');
+          if (feverFill) {
+            const pct = Math.max(
+              0,
+              Math.min(100, (liveState.feverRemainingMs / FEVER_DURATION_MS) * 100),
+            );
+            feverFill.style.width = `${pct}%`;
           }
         }
       }
@@ -1002,6 +1266,16 @@ export class AppShell {
     const todayStr = getTodayIsoDate();
     const dailyDone = progress.completedDailyDates.includes(todayStr);
 
+    const starChestReady = progress.starChestProgress >= STAR_CHEST_COST;
+    const starChestPct = Math.min(100, Math.round((progress.starChestProgress / STAR_CHEST_COST) * 100));
+    const starChestStatusLabel = starChestReady
+      ? t(locale, 'path.starChestReady')
+      : t(locale, 'path.starChestProgress', {
+          current: progress.starChestProgress,
+          target: STAR_CHEST_COST,
+        });
+    const hasFreeAlchemy = this.session.canSpinAlchemyFree(todayStr);
+
     const totalNodes = Math.max(20, Math.ceil((progress.highestLevel + 8) / 5) * 5);
     const canvasHeight =
       PATH_GATE_OFFSET_Y + (totalNodes - 1) * PATH_STEP_Y + PATH_BOTTOM_PAD;
@@ -1030,7 +1304,14 @@ export class AppShell {
       .map(({ level, xPct, yPx }) => {
         const isCompleted = level < progress.highestLevel;
         const isActive = level === progress.highestLevel;
-        const discClass = isCompleted ? 'is-completed' : isActive ? 'is-active' : 'is-locked';
+        const isBossNode = level % 10 === 0;
+        const discClass = [
+          isCompleted ? 'is-completed' : isActive ? 'is-active' : 'is-locked',
+          isBossNode ? 'is-boss-node' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
         const inner = isCompleted
           ? renderCheckSvg()
           : isActive
@@ -1043,12 +1324,27 @@ export class AppShell {
             ? `data-action="play-level" data-level="${level}"`
             : '';
 
+        const earnedStars = progress.levelStars[level] ?? 0;
+        const nodeStarsHtml =
+          isCompleted && earnedStars > 0
+            ? `<div class="path-node-stars" aria-hidden="true">${Array.from({ length: 3 }, (_, idx) =>
+                renderStudioIcon('star', `node-mini-star ${idx < earnedStars ? 'is-lit' : 'is-dim'}`),
+              ).join('')}</div>`
+            : '';
+
         const isChest = level % 5 === 0;
         const placeRight = xPct < 50;
         const dragonPlaceRight = isChest ? !placeRight : placeRight;
         const dragonHtml = isActive
-          ? `<div class="path-dragon-perch ${dragonPlaceRight ? 'is-flipped' : ''}">${renderDragonSvg('happy')}</div>`
+          ? `<div class="path-dragon-perch ${dragonPlaceRight ? 'is-flipped' : ''}">${renderDragonMascot('happy', 'path-dragon-sprite')}</div>`
           : '';
+
+        const bossBadgeHtml =
+          isBossNode && !isActive
+            ? `<div class="path-boss-badge ${placeRight ? 'is-left' : ''}" title="${escapeHtml(t(locale, `boss.${getBossArchetypeForLevel(level)}`))}">
+                ${renderBossPortrait(getBossArchetypeForLevel(level), 'path-boss-portrait')}
+              </div>`
+            : '';
 
         let chestHtml = '';
         if (isChest) {
@@ -1062,13 +1358,13 @@ export class AppShell {
           chestHtml = `
             <button
               type="button"
-              class="btn-reset path-chest-btn tactile ${!placeRight ? 'is-left' : ''} ${chestState === 'ready' ? 'is-ready' : ''}"
+              class="btn-reset path-chest-btn tactile ${!placeRight ? 'is-left' : ''} is-${chestState}"
               ${chestAction}
               ${chestState !== 'ready' ? 'disabled' : ''}
               title="${escapeHtml(t(locale, 'chest.level', { level }))}"
               aria-label="${escapeHtml(t(locale, 'chest.level', { level }))}"
             >
-              ${renderChestSvg(chestState)}
+              ${renderStudioIcon('chest', `path-chest-sprite is-${chestState}`)}
             </button>
           `;
         }
@@ -1076,6 +1372,7 @@ export class AppShell {
         return `
           <div class="path-node-wrap" style="left: ${xPct.toFixed(2)}%; top: ${yPx.toFixed(1)}px;">
             ${dragonHtml}
+            ${bossBadgeHtml}
             <button
               type="button"
               class="btn-reset path-disc tactile ${discClass}"
@@ -1084,6 +1381,7 @@ export class AppShell {
               aria-label="${escapeHtml(t(locale, 'hud.level', { level }))}"
             >
               ${inner}
+              ${nodeStarsHtml}
               <span class="path-node-label">${escapeHtml(t(locale, 'hud.level', { level }))}</span>
             </button>
             ${chestHtml}
@@ -1105,11 +1403,12 @@ export class AppShell {
           <button
             type="button"
             class="btn-reset stat-chip tactile"
-            data-action="open-streak"
-            aria-label="${escapeHtml(t(locale, 'streak.title'))}"
+            data-action="open-armory"
+            data-tab="trails"
+            aria-label="${escapeHtml(t(locale, 'hud.spiritStones'))}"
           >
-            ${renderStreakFlameSvg()}
-            <span>${progress.dailyStreak}</span>
+            ${renderStudioIcon('stone', 'hud-mini-icon')}
+            <span>${progress.spiritStones}</span>
           </button>
           <span class="stat-divider" aria-hidden="true"></span>
           <button
@@ -1118,19 +1417,18 @@ export class AppShell {
             data-action="open-streak"
             aria-label="${escapeHtml(t(locale, 'streak.freezeName'))}"
           >
-            ${renderFreezeShieldSvg()}
+            ${renderStudioIcon('shield', 'hud-mini-icon')}
             <span>${progress.streakFreezes}</span>
           </button>
           <span class="stat-divider" aria-hidden="true"></span>
           <button
             type="button"
             class="btn-reset stat-chip tactile"
-            data-action="open-armory"
-            data-tab="trails"
-            aria-label="${escapeHtml(t(locale, 'hud.spiritStones'))}"
+            data-action="open-star-chest"
+            aria-label="${escapeHtml(t(locale, 'path.starChest'))}"
           >
-            ${renderSpiritStoneSvg()}
-            <span>${progress.spiritStones}</span>
+            ${renderStudioIcon('star', 'hud-mini-icon')}
+            <span>${progress.starsTotal}</span>
           </button>
         </div>
 
@@ -1144,15 +1442,35 @@ export class AppShell {
         </button>
       </header>
 
-      <div class="realm-header-card">
+      <div class="realm-header-card realm-banner-plaque">
         <div class="realm-title-row">
-          <h1 class="realm-name">${escapeHtml(realmName)}</h1>
+          <h1 class="realm-name game-title-sculpted">${escapeHtml(realmName)}</h1>
           <span class="realm-subtier">${escapeHtml(subTierText)}${escapeHtml(ascensionText)}</span>
         </div>
         <div class="realm-qi-track" role="progressbar" aria-valuenow="${qiPct}" aria-valuemin="0" aria-valuemax="100">
           <div class="realm-qi-fill" style="width: ${qiPct}%"></div>
         </div>
       </div>
+
+      <button
+        type="button"
+        class="btn-reset star-chest-bar tactile ${starChestReady ? 'is-ready' : ''}"
+        data-action="open-star-chest"
+        aria-label="${escapeHtml(t(locale, 'path.starChest'))}"
+      >
+        <div class="star-chest-icon-wrap">
+          ${renderStudioIcon('chest', 'star-chest-bar-img')}
+        </div>
+        <div class="star-chest-bar-body">
+          <div class="star-chest-bar-head">
+            <span class="star-chest-bar-title">${escapeHtml(t(locale, 'path.starChest'))}</span>
+            <span class="star-chest-bar-status ${starChestReady ? 'is-ready' : ''}">${escapeHtml(starChestStatusLabel)}</span>
+          </div>
+          <div class="star-chest-track" role="progressbar" aria-valuenow="${starChestPct}" aria-valuemin="0" aria-valuemax="100">
+            <div class="star-chest-fill" style="width: ${starChestPct}%"></div>
+          </div>
+        </div>
+      </button>
 
       <div class="path-scroll">
         <div class="path-canvas" style="height: ${canvasHeight}px;">
@@ -1179,26 +1497,35 @@ export class AppShell {
           </button>
           <button
             type="button"
+            class="btn-reset porcelain-action-btn tactile ${hasFreeAlchemy ? 'has-notify' : ''}"
+            data-action="open-alchemy"
+          >
+            ${renderStudioIcon('furnace', 'dock-studio-icon')}
+            <span class="action-btn-label">${escapeHtml(t(locale, 'path.alchemySpin'))}</span>
+            ${hasFreeAlchemy ? '<span class="pill-notify-dot" aria-hidden="true"></span>' : ''}
+          </button>
+          <button
+            type="button"
             class="btn-reset porcelain-action-btn tactile ${hasLeagueReward ? 'has-notify' : ''}"
             data-action="open-leaderboard"
           >
-            ${svgLeaderboardIcon()}
+            ${renderStudioIcon('crown', 'dock-studio-icon')}
             <span class="action-btn-label">${escapeHtml(t(locale, 'path.leaderboard'))}</span>
             ${hasLeagueReward ? '<span class="pill-notify-dot" aria-hidden="true"></span>' : ''}
           </button>
           <button type="button" class="btn-reset porcelain-action-btn tactile" data-action="open-armory" data-tab="trails">
-            ${renderArmorySvg()}
+            ${renderStudioIcon('fever', 'dock-studio-icon')}
             <span class="action-btn-label">${escapeHtml(t(locale, 'path.armory'))}</span>
           </button>
         </div>
 
         <button
           type="button"
-          class="btn-reset hero-play-btn tactile ${progress.pendingBreakthrough ? 'is-breakthrough' : ''}"
+          class="btn-reset hero-play-btn game-btn-gold tactile ${progress.pendingBreakthrough ? 'is-breakthrough' : ''}"
           data-action="play-current"
         >
           ${progress.pendingBreakthrough ? renderBreakthroughCrestSvg() : renderPlaySvg()}
-          <span>${escapeHtml(ctaLabel)}</span>
+          <span class="hero-play-label">${escapeHtml(ctaLabel)}</span>
         </button>
       </div>
     `;
@@ -1215,9 +1542,6 @@ export class AppShell {
     const state = this.session.getState();
     const progress = this.session.getProgress();
     const locale = progress.locale;
-    const realm = getRealmById(progress.realmId);
-    const realmName = locale === 'vi' ? realm.nameVi : realm.nameEn;
-    const qiPct = Math.round(getCultivationBarRatio(progress) * 100);
 
     const stageLabel = state.levelDef.isDaily
       ? t(locale, 'hud.dailyBadge')
@@ -1239,21 +1563,24 @@ export class AppShell {
     const remainingArrows = countArrowTiles(state.board);
     const bossHpPct = this.computeBossHpPct(state);
     const startBossHpPct = this.displayedBossHpPct;
+    const bossName = t(locale, `boss.${state.bossArchetype}`);
 
     const bossGaugeHtml = state.isBossStage
       ? `
         <div
           class="boss-gauge-bar"
           role="progressbar"
-          aria-label="${escapeHtml(t(locale, 'hud.bossLabel'))}"
+          aria-label="${escapeHtml(bossName)}"
           aria-valuenow="${bossHpPct}"
           aria-valuemin="0"
           aria-valuemax="100"
         >
-          <div class="boss-gauge-crest">${svgBossCrestIcon()}</div>
+          <div class="boss-gauge-crest">
+            ${renderBossPortrait(state.bossArchetype, 'boss-hud-portrait')}
+          </div>
           <div class="boss-gauge-content">
             <div class="boss-gauge-head">
-              <span class="boss-gauge-name">${escapeHtml(t(locale, 'hud.bossLabel'))}</span>
+              <span class="boss-gauge-name">${escapeHtml(bossName)}</span>
               <span class="boss-gauge-count">${remainingArrows}/${totalArrows}</span>
             </div>
             <div class="boss-hp-track">
@@ -1264,16 +1591,22 @@ export class AppShell {
       `
       : '';
 
-    const sparksHtml = Array.from({ length: state.maxHearts }, (_, i) =>
-      renderSparkFlameSvg(i < state.hearts),
-    ).join('');
+    const feverPct = state.feverActive
+      ? Math.max(0, Math.min(100, (state.feverRemainingMs / FEVER_DURATION_MS) * 100))
+      : Math.max(0, Math.min(100, state.feverCharge));
+    const feverLabel = state.feverActive
+      ? t(locale, 'hud.feverActive')
+      : `${t(locale, 'hud.fever')} ${Math.round(state.feverCharge)}%`;
 
     const praiseHtml = state.lastPraise
-      ? `<div class="praise-pill tier-${state.lastPraise.tier}">${escapeHtml(t(locale, state.lastPraise.key))}</div>`
+      ? `<div class="praise-pill praise-callout tier-${state.lastPraise.tier}">${escapeHtml(t(locale, state.lastPraise.key))}</div>`
       : '';
 
-    const comboPct = Math.max(0, Math.min(100, (state.comboRemainingMs / 3500) * 100));
+    const comboPct = Math.max(0, Math.min(100, (state.comboRemainingMs / COMBO_WINDOW_MS) * 100));
     const comboVisible = state.combo > 0;
+
+    const hintBadge = progress.hintsRemaining > 0 ? String(progress.hintsRemaining) : t(locale, 'hud.adTag');
+    const hintBadgeClass = progress.hintsRemaining > 0 ? '' : 'is-ad';
 
     const undoIsDeadlocked = state.status === 'deadlocked';
     const undoBadge = undoIsDeadlocked
@@ -1283,25 +1616,43 @@ export class AppShell {
         : t(locale, 'hud.adTag');
     const undoBadgeClass = undoIsDeadlocked || state.freeUndosLeft > 0 ? '' : 'is-ad';
 
-    const hintBadge = progress.hintsRemaining > 0 ? String(progress.hintsRemaining) : t(locale, 'hud.adTag');
-    const hintBadgeClass = progress.hintsRemaining > 0 ? '' : 'is-ad';
+    const hammerBadge = progress.hammersRemaining > 0 ? String(progress.hammersRemaining) : t(locale, 'hud.adTag');
+    const hammerBadgeClass = progress.hammersRemaining > 0 ? '' : 'is-ad';
+
+    const shuffleBadge = progress.shufflesRemaining > 0 ? String(progress.shufflesRemaining) : t(locale, 'hud.adTag');
+    const shuffleBadgeClass = progress.shufflesRemaining > 0 ? '' : 'is-ad';
+
+    const hammerBannerHtml = state.hammerMode
+      ? `
+        <div class="hammer-armed-banner" role="status">
+          ${renderStudioIcon('hammer', 'hammer-banner-icon')}
+          <span class="hammer-banner-text">${escapeHtml(t(locale, 'hud.hammerPrompt'))}</span>
+          <button type="button" class="btn-reset hammer-cancel-btn game-btn-vermilion tactile" data-action="toggle-hammer">
+            ${escapeHtml(t(locale, 'hud.cancelHammer'))}
+          </button>
+        </div>
+      `
+      : '';
 
     const deadlockBannerHtml =
       state.status === 'deadlocked'
         ? `
-          <div class="deadlock-banner" role="alert">
-            <h2 class="deadlock-title">${escapeHtml(t(locale, 'banner.deadlockTitle'))}</h2>
+          <div class="deadlock-banner game-modal-card" role="alert">
+            <h2 class="deadlock-title game-title-sculpted">${escapeHtml(t(locale, 'banner.deadlockTitle'))}</h2>
             <p class="deadlock-body">${escapeHtml(t(locale, 'banner.deadlockBody'))}</p>
             <div class="deadlock-actions">
               <button
                 type="button"
-                class="btn-reset modal-btn modal-btn-primary tactile"
+                class="btn-reset modal-btn game-btn-jade tactile"
                 data-action="undo"
                 ${state.undoStackDepth === 0 ? 'disabled' : ''}
               >
                 ${escapeHtml(t(locale, 'hud.deadlockUndo'))}
               </button>
-              <button type="button" class="btn-reset modal-btn modal-btn-secondary tactile" data-action="restart">
+              <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="shuffle">
+                ${escapeHtml(t(locale, 'hud.shuffle'))}
+              </button>
+              <button type="button" class="btn-reset modal-btn game-btn-porcelain tactile" data-action="restart">
                 ${escapeHtml(t(locale, 'hud.restart'))}
               </button>
             </div>
@@ -1309,94 +1660,104 @@ export class AppShell {
         `
         : '';
 
-    this.gameScreenEl.innerHTML = `
-      <header class="game-top-hud">
-        <div class="hud-row">
-          <button
-            type="button"
-            class="btn-reset medallion-btn tactile"
-            data-action="go-home"
-            aria-label="${escapeHtml(t(locale, 'hud.ascensionPath'))}"
-            title="${escapeHtml(t(locale, 'hud.ascensionPath'))}"
-          >
-            ${renderRealmMedallionSvg()}
-          </button>
+    const isInteractable = state.status === 'playing' || state.status === 'deadlocked';
 
-          <div class="qi-vessel-wrap">
-            <div class="qi-vessel" role="progressbar" aria-valuenow="${qiPct}" aria-valuemin="0" aria-valuemax="100">
-              <div class="qi-vessel-track">
-                <div class="qi-vessel-fill" style="width: ${qiPct}%"></div>
-              </div>
-            </div>
-            <div class="qi-meta-row">
-              <span class="stage-badge ${stageClass}">${escapeHtml(stageLabel)}</span>
-              ${
-                state.isBossStage || state.isBreakthroughTrial
-                  ? ''
-                  : `<span aria-hidden="true">·</span><span>${escapeHtml(realmName)}</span>`
-              }
+    this.gameScreenEl.innerHTML = `
+      <div class="fever-screen-vignette ${state.feverActive ? 'is-active' : ''}" aria-hidden="true"></div>
+
+      <header class="game-top-hud">
+        <div class="hud-plaque">
+          <div class="hud-left-cluster">
+            <button
+              type="button"
+              class="btn-reset hud-corner-btn tactile"
+              data-action="go-home"
+              aria-label="${escapeHtml(t(locale, 'hud.ascensionPath'))}"
+              title="${escapeHtml(t(locale, 'hud.ascensionPath'))}"
+            >
+              ${renderRealmMedallionSvg()}
+            </button>
+
+            <div class="hearts-gem-pill ${state.hearts <= 1 ? 'is-low' : ''}" aria-label="${escapeHtml(t(locale, 'hud.hearts'))}">
+              ${renderStudioIcon('heart', 'heart-gem-icon')}
+              <span class="hearts-gem-count">${state.hearts}</span>
             </div>
           </div>
 
-          <div class="hud-right-group">
-            <div class="sparks-tray" aria-label="${escapeHtml(t(locale, 'hud.hearts'))}">
-              ${sparksHtml}
+          <div class="stage-ribbon-center">
+            <div class="stage-ribbon-text ${stageClass}">${escapeHtml(stageLabel)}</div>
+            <div
+              class="fever-bar-wrap ${state.feverActive ? 'is-active' : ''}"
+              role="progressbar"
+              aria-label="${escapeHtml(t(locale, 'hud.fever'))}"
+              aria-valuenow="${Math.round(feverPct)}"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              ${renderStudioIcon('fever', 'fever-sword-icon')}
+              <div class="fever-bar-track">
+                <div class="fever-bar-fill" style="width: ${feverPct}%"></div>
+              </div>
+              <span class="fever-bar-tag">${escapeHtml(feverLabel)}</span>
             </div>
+          </div>
+
+          <div class="hud-right-cluster">
             <button
               type="button"
-              class="btn-reset gear-btn tactile"
+              class="btn-reset hud-utility-btn tactile"
+              data-action="restart"
+              ${state.status === 'won' ? 'disabled' : ''}
+              aria-label="${escapeHtml(t(locale, 'hud.restart'))}"
+              title="${escapeHtml(t(locale, 'hud.restart'))}"
+            >
+              ${renderRestartSvg()}
+            </button>
+            <button
+              type="button"
+              class="btn-reset hud-utility-btn tactile"
               data-action="open-settings"
               aria-label="${escapeHtml(t(locale, 'hud.settings'))}"
+              title="${escapeHtml(t(locale, 'hud.settings'))}"
             >
               ${renderSettingsSvg()}
             </button>
           </div>
         </div>
 
-        <div class="praise-ribbon">${praiseHtml}</div>
         ${bossGaugeHtml}
       </header>
 
       <div class="game-middle-spacer">
-        <div class="companion-hud-row">
-          <div class="companion-bubble" aria-label="Tiểu Ngọc Long">
-            ${renderDragonSvg(state.mascotMood, `dragon-svg mood-${state.mascotMood}`)}
+        <div class="playfield-top-overlay">
+          <div class="dragon-perch-slot" aria-label="Tiểu Ngọc Long">
+            ${renderDragonMascot(state.mascotMood, 'hud-dragon-sprite')}
           </div>
-          <div class="combo-meter-pill ${comboVisible ? '' : 'is-hidden'}">
-            <span class="combo-text">${escapeHtml(t(locale, 'hud.combo', { combo: state.combo }))}</span>
-            <div class="combo-bar-track">
-              <div class="combo-bar-fill" style="width: ${comboPct}%"></div>
+          <div class="praise-combo-stack">
+            <div class="praise-ribbon">${praiseHtml}</div>
+            <div class="combo-meter-pill ${comboVisible ? '' : 'is-hidden'}">
+              <span class="combo-text">${escapeHtml(t(locale, 'hud.combo', { combo: state.combo }))}</span>
+              <div class="combo-bar-track">
+                <div class="combo-bar-fill" style="width: ${comboPct}%"></div>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
+      ${hammerBannerHtml}
       ${deadlockBannerHtml}
 
       <div class="phap-bao-dock">
         <div class="seal-item">
           <button
             type="button"
-            class="btn-reset seal-btn tactile ${undoIsDeadlocked ? 'is-pulse' : ''}"
-            data-action="undo"
-            ${state.undoStackDepth === 0 || (state.status !== 'playing' && state.status !== 'deadlocked') ? 'disabled' : ''}
-            aria-label="${escapeHtml(t(locale, 'hud.undo'))}"
-          >
-            ${renderUndoSvg()}
-            <span class="seal-badge ${undoBadgeClass}">${escapeHtml(undoBadge)}</span>
-          </button>
-          <span class="seal-label">${escapeHtml(t(locale, 'hud.undo'))}</span>
-        </div>
-
-        <div class="seal-item">
-          <button
-            type="button"
-            class="btn-reset seal-btn tactile ${state.hintPulseActive ? 'is-pulse' : ''}"
+            class="btn-reset tool-btn-3d tactile ${state.hintPulseActive ? 'is-pulse' : ''}"
             data-action="hint"
             ${state.status !== 'playing' ? 'disabled' : ''}
             aria-label="${escapeHtml(t(locale, 'hud.hint'))}"
           >
-            ${renderHintSvg()}
+            ${renderStudioIcon('hint', 'tool-icon-img')}
             <span class="seal-badge ${hintBadgeClass}">${escapeHtml(hintBadge)}</span>
           </button>
           <span class="seal-label">${escapeHtml(t(locale, 'hud.hint'))}</span>
@@ -1405,14 +1766,44 @@ export class AppShell {
         <div class="seal-item">
           <button
             type="button"
-            class="btn-reset seal-btn tactile"
-            data-action="restart"
-            ${state.status === 'won' ? 'disabled' : ''}
-            aria-label="${escapeHtml(t(locale, 'hud.restart'))}"
+            class="btn-reset tool-btn-3d tactile ${undoIsDeadlocked ? 'is-pulse' : ''}"
+            data-action="undo"
+            ${state.undoStackDepth === 0 || !isInteractable ? 'disabled' : ''}
+            aria-label="${escapeHtml(t(locale, 'hud.undo'))}"
           >
-            ${renderRestartSvg()}
+            ${renderStudioIcon('undo', 'tool-icon-img')}
+            <span class="seal-badge ${undoBadgeClass}">${escapeHtml(undoBadge)}</span>
           </button>
-          <span class="seal-label">${escapeHtml(t(locale, 'hud.restart'))}</span>
+          <span class="seal-label">${escapeHtml(t(locale, 'hud.undo'))}</span>
+        </div>
+
+        <div class="seal-item">
+          <button
+            type="button"
+            class="btn-reset tool-btn-3d tactile ${state.hammerMode ? 'is-armed' : ''}"
+            data-action="toggle-hammer"
+            ${!isInteractable ? 'disabled' : ''}
+            aria-label="${escapeHtml(t(locale, 'hud.hammer'))}"
+            aria-pressed="${state.hammerMode ? 'true' : 'false'}"
+          >
+            ${renderStudioIcon('hammer', 'tool-icon-img')}
+            <span class="seal-badge ${hammerBadgeClass}">${escapeHtml(hammerBadge)}</span>
+          </button>
+          <span class="seal-label">${escapeHtml(t(locale, 'hud.hammer'))}</span>
+        </div>
+
+        <div class="seal-item">
+          <button
+            type="button"
+            class="btn-reset tool-btn-3d tactile"
+            data-action="shuffle"
+            ${!isInteractable ? 'disabled' : ''}
+            aria-label="${escapeHtml(t(locale, 'hud.shuffle'))}"
+          >
+            ${renderStudioIcon('shuffle', 'tool-icon-img')}
+            <span class="seal-badge ${shuffleBadgeClass}">${escapeHtml(shuffleBadge)}</span>
+          </button>
+          <span class="seal-label">${escapeHtml(t(locale, 'hud.shuffle'))}</span>
         </div>
       </div>
     `;
@@ -1457,6 +1848,7 @@ export class AppShell {
       const realmName = locale === 'vi' ? realm.nameVi : realm.nameEn;
       const theme = getThemeById(realm.themeId);
       const themeName = locale === 'vi' ? theme.nameVi : theme.nameEn;
+      const starsEarned = result?.starsEarned ?? state.starsPreview;
 
       const title = isBt
         ? t(locale, 'breakthrough.title')
@@ -1472,6 +1864,16 @@ export class AppShell {
           ? t(locale, 'victory.perfect')
           : `${realmName} · ${getSubTierLabel(locale, progress.subTier)}`;
 
+      const starsCrestHtml = `
+        <div class="victory-stars-crest" aria-label="${escapeHtml(t(locale, 'victory.starsEarned', { stars: starsEarned }))}">
+          ${Array.from({ length: 3 }, (_, idx) => {
+            const lit = idx < starsEarned;
+            const centerClass = idx === 1 ? 'is-center' : '';
+            return renderStudioIcon('star', `victory-star-img ${centerClass} ${lit ? 'is-lit' : 'is-dim'}`);
+          }).join('')}
+        </div>
+      `;
+
       const achievementsHtml =
         result && result.unlockedAchievements.length > 0
           ? result.unlockedAchievements
@@ -1485,8 +1887,8 @@ export class AppShell {
           : '';
 
       const doubleBtnHtml = state.canClaimDoubleQi
-        ? `<button type="button" class="btn-reset modal-btn modal-btn-gold tactile" data-action="double-qi">${escapeHtml(t(locale, 'victory.doubleQi'))}</button>`
-        : `<button type="button" class="btn-reset modal-btn modal-btn-secondary" disabled>${escapeHtml(t(locale, 'victory.doubleQiClaimed'))}</button>`;
+        ? `<button type="button" class="btn-reset modal-btn game-btn-jade tactile" data-action="double-qi">${escapeHtml(t(locale, 'victory.doubleQi'))}</button>`
+        : `<button type="button" class="btn-reset modal-btn game-btn-porcelain" disabled>${escapeHtml(t(locale, 'victory.doubleQiClaimed'))}</button>`;
 
       const primaryCtaLabel = isBt
         ? t(locale, 'breakthrough.continue')
@@ -1496,7 +1898,7 @@ export class AppShell {
 
       const lbDelta = state.lastLeaderboardDelta;
       const rankChipHtml = lbDelta
-        ? `<span class="reward-chip is-league">${svgLeaderboardIcon()} ${escapeHtml(
+        ? `<span class="reward-chip is-league">${renderStudioIcon('crown', 'chip-studio-icon')} ${escapeHtml(
             lbDelta.rankDelta > 0
               ? t(locale, 'victory.rankUp', {
                   score: lbDelta.scoreGain,
@@ -1511,23 +1913,24 @@ export class AppShell {
         : '';
 
       cardHtml = `
-        <div class="modal-card ${isBt ? 'is-breakthrough' : ''}">
+        <div class="modal-card game-modal-card ${isBt ? 'is-breakthrough' : ''}">
           <div class="modal-header">
-            <h2 class="modal-title">${escapeHtml(title)}</h2>
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(title)}</h2>
             <button type="button" class="btn-reset modal-close-btn tactile" data-action="go-home" aria-label="${escapeHtml(t(locale, 'armory.close'))}">
               ${renderCloseSvg()}
             </button>
           </div>
           <div class="modal-body">
             <div class="modal-center-hero">
-              ${renderDragonSvg('ecstatic', 'dragon-svg modal-dragon')}
+              ${starsCrestHtml}
+              ${renderDragonMascot(isBt ? 'ascend' : 'ecstatic', 'modal-dragon-sprite')}
               <p class="modal-subtitle">${escapeHtml(subtitle)}</p>
             </div>
             <div class="reward-strip">
               ${
                 result
                   ? `<span class="reward-chip">${escapeHtml(t(locale, 'victory.qiGained', { qi: result.reward.qi }))}</span>
-                     <span class="reward-chip is-gold">${renderSpiritStoneSvg()} ${escapeHtml(t(locale, 'victory.stonesGained', { stones: result.reward.spiritStones }))}</span>`
+                     <span class="reward-chip is-gold">${renderStudioIcon('stone', 'chip-studio-icon')} ${escapeHtml(t(locale, 'victory.stonesGained', { stones: result.reward.spiritStones }))}</span>`
                   : ''
               }
               ${rankChipHtml}
@@ -1540,10 +1943,10 @@ export class AppShell {
               ${achievementsHtml}
             </div>
             ${doubleBtnHtml}
-            <button type="button" class="btn-reset modal-btn modal-btn-primary tactile" data-action="next-level">
+            <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="next-level">
               ${escapeHtml(primaryCtaLabel)}
             </button>
-            <button type="button" class="btn-reset modal-btn modal-btn-secondary tactile" data-action="go-home">
+            <button type="button" class="btn-reset modal-btn game-btn-porcelain tactile" data-action="go-home">
               ${escapeHtml(t(locale, 'victory.returnPath'))}
             </button>
           </div>
@@ -1551,28 +1954,168 @@ export class AppShell {
       `;
     } else if (this.activeModal === 'defeat') {
       cardHtml = `
-        <div class="modal-card">
+        <div class="modal-card game-modal-card">
           <div class="modal-header">
-            <h2 class="modal-title">${escapeHtml(t(locale, 'defeat.title'))}</h2>
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'defeat.title'))}</h2>
             <button type="button" class="btn-reset modal-close-btn tactile" data-action="go-home" aria-label="${escapeHtml(t(locale, 'armory.close'))}">
               ${renderCloseSvg()}
             </button>
           </div>
           <div class="modal-body">
             <div class="modal-center-hero">
-              ${renderDragonSvg('worried', 'dragon-svg modal-dragon')}
+              ${renderDragonMascot('worried', 'modal-dragon-sprite')}
               <p class="modal-subtitle">${escapeHtml(t(locale, 'defeat.subtitle'))}</p>
             </div>
-            <button type="button" class="btn-reset modal-btn modal-btn-gold tactile" data-action="revive-ad">
-              ${renderSparkFlameSvg(true)}
+            <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="revive-ad">
+              ${renderStudioIcon('heart', 'chip-studio-icon')}
               <span>${escapeHtml(t(locale, 'defeat.reviveAd'))}</span>
             </button>
-            <button type="button" class="btn-reset modal-btn modal-btn-primary tactile" data-action="restart">
+            <button type="button" class="btn-reset modal-btn game-btn-jade tactile" data-action="restart">
               ${escapeHtml(t(locale, 'defeat.retry'))}
             </button>
-            <button type="button" class="btn-reset modal-btn modal-btn-secondary tactile" data-action="go-home">
+            <button type="button" class="btn-reset modal-btn game-btn-porcelain tactile" data-action="go-home">
               ${escapeHtml(t(locale, 'defeat.returnPath'))}
             </button>
+          </div>
+        </div>
+      `;
+    } else if (this.activeModal === 'star_chest') {
+      const ready = progress.starChestProgress >= STAR_CHEST_COST;
+      const remaining = Math.max(0, STAR_CHEST_COST - progress.starChestProgress);
+      const pct = Math.min(100, Math.round((progress.starChestProgress / STAR_CHEST_COST) * 100));
+
+      cardHtml = `
+        <div class="modal-card game-modal-card">
+          <div class="modal-header">
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'starChest.title'))}</h2>
+            <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'armory.close'))}">
+              ${renderCloseSvg()}
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="modal-center-hero">
+              <div class="star-chest-hero ${ready ? 'is-ready' : ''}">
+                ${renderStudioIcon('chest', 'star-chest-hero-img')}
+              </div>
+              <p class="modal-subtitle">${escapeHtml(t(locale, 'starChest.subtitle'))}</p>
+            </div>
+
+            <div class="star-chest-meter-panel">
+              <div class="star-chest-meter-head">
+                <span class="star-chest-meter-label">
+                  ${renderStudioIcon('star', 'chip-studio-icon')}
+                  ${escapeHtml(t(locale, 'path.starChestProgress', { current: progress.starChestProgress, target: STAR_CHEST_COST }))}
+                </span>
+                <span class="star-chest-meter-pct">${pct}%</span>
+              </div>
+              <div class="star-chest-track is-large" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+                <div class="star-chest-fill" style="width: ${pct}%"></div>
+              </div>
+            </div>
+
+            <div class="star-chest-rewards-grid">
+              <div class="chest-reward-slot">
+                ${renderStudioIcon('stone', 'chest-reward-icon')}
+                <span class="chest-reward-val">+${STAR_CHEST_STONES}</span>
+              </div>
+              <div class="chest-reward-slot">
+                ${renderStudioIcon('hammer', 'chest-reward-icon')}
+                <span class="chest-reward-val">+1</span>
+              </div>
+              <div class="chest-reward-slot">
+                ${renderStudioIcon('shuffle', 'chest-reward-icon')}
+                <span class="chest-reward-val">+1</span>
+              </div>
+              <div class="chest-reward-slot">
+                ${renderStudioIcon('hint', 'chest-reward-icon')}
+                <span class="chest-reward-val">+1</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="btn-reset modal-btn ${ready ? 'game-btn-gold' : 'game-btn-porcelain'} tactile"
+              data-action="claim-star-chest"
+              ${!ready ? 'disabled' : ''}
+            >
+              ${renderStudioIcon('chest', 'chip-studio-icon')}
+              <span>${escapeHtml(ready ? t(locale, 'starChest.claim') : t(locale, 'starChest.notReady', { remaining }))}</span>
+            </button>
+          </div>
+        </div>
+      `;
+    } else if (this.activeModal === 'alchemy') {
+      const todayIso = getTodayIsoDate();
+      const canFree = this.session.canSpinAlchemyFree(todayIso);
+      const canAd = !canFree && this.session.canSpinAlchemyAd(todayIso);
+
+      const slotsHtml = ALCHEMY_REWARDS.map((reward, idx) => {
+        const isHighlighted = this.alchemyHighlightIdx === idx;
+        const isWinner = !this.alchemySpinning && this.alchemyWinnerIdx === idx;
+        const slotClasses = [
+          'alchemy-slot',
+          isHighlighted ? 'is-highlighted' : '',
+          isWinner ? 'is-winner' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return `
+          <div class="${slotClasses}" data-slot-index="${idx}">
+            ${renderStudioIcon(getAlchemyRewardIcon(reward.kind), 'alchemy-slot-icon')}
+            <span class="alchemy-slot-label">${escapeHtml(formatAlchemyReward(locale, reward))}</span>
+          </div>
+        `;
+      }).join('');
+
+      let actionBtnHtml = '';
+      if (this.alchemySpinning) {
+        actionBtnHtml = `
+          <button type="button" class="btn-reset modal-btn game-btn-gold" disabled>
+            ${renderStudioIcon('furnace', 'chip-studio-icon')}
+            <span>${escapeHtml(t(locale, 'alchemy.title'))}...</span>
+          </button>
+        `;
+      } else if (canFree) {
+        actionBtnHtml = `
+          <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="spin-alchemy">
+            ${renderStudioIcon('furnace', 'chip-studio-icon')}
+            <span>${escapeHtml(t(locale, 'alchemy.freeSpin'))}</span>
+          </button>
+        `;
+      } else if (canAd) {
+        actionBtnHtml = `
+          <button type="button" class="btn-reset modal-btn game-btn-jade tactile" data-action="spin-alchemy">
+            ${renderStudioIcon('furnace', 'chip-studio-icon')}
+            <span>${escapeHtml(t(locale, 'alchemy.adSpin'))}</span>
+          </button>
+        `;
+      } else {
+        actionBtnHtml = `
+          <button type="button" class="btn-reset modal-btn game-btn-porcelain" disabled>
+            <span>${escapeHtml(t(locale, 'alchemy.doneToday'))}</span>
+          </button>
+        `;
+      }
+
+      cardHtml = `
+        <div class="modal-card game-modal-card">
+          <div class="modal-header">
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'alchemy.title'))}</h2>
+            <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'armory.close'))}">
+              ${renderCloseSvg()}
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="modal-center-hero">
+              <div class="alchemy-furnace-stage ${this.alchemySpinning ? 'is-spinning' : ''}">
+                ${renderStudioIcon('furnace', 'alchemy-furnace-img')}
+              </div>
+              <p class="modal-subtitle">${escapeHtml(t(locale, 'alchemy.subtitle'))}</p>
+            </div>
+            <div class="alchemy-slots-grid">
+              ${slotsHtml}
+            </div>
+            ${actionBtnHtml}
           </div>
         </div>
       `;
@@ -1664,16 +2207,16 @@ export class AppShell {
       }
 
       cardHtml = `
-        <div class="modal-card">
+        <div class="modal-card game-modal-card">
           <div class="modal-header">
-            <h2 class="modal-title">${escapeHtml(t(locale, 'armory.title'))}</h2>
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'armory.title'))}</h2>
             <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'armory.close'))}">
               ${renderCloseSvg()}
             </button>
           </div>
           <div class="modal-body">
             <div class="reward-strip">
-              <span class="reward-chip">${renderSpiritStoneSvg()} ${progress.spiritStones} ${escapeHtml(t(locale, 'hud.spiritStones'))}</span>
+              <span class="reward-chip is-gold">${renderStudioIcon('stone', 'chip-studio-icon')} ${progress.spiritStones} ${escapeHtml(t(locale, 'hud.spiritStones'))}</span>
             </div>
             <div class="armory-tabs" role="tablist">
               <button type="button" class="btn-reset armory-tab-btn ${this.armoryTab === 'achievements' ? 'is-active' : ''}" data-action="armory-tab" data-tab="achievements">
@@ -1721,12 +2264,12 @@ export class AppShell {
         rewardCardHtml = `
           <div class="league-reward-card">
             <div class="league-reward-head">
-              ${svgLeaderboardIcon()}
+              ${renderStudioIcon('crown', 'chip-studio-icon')}
               <span>${escapeHtml(t(locale, 'league.rewardTitle'))}</span>
             </div>
             <p class="league-reward-desc">${escapeHtml(bannerText)}</p>
-            <button type="button" class="btn-reset modal-btn modal-btn-gold tactile" data-action="claim-weekly-reward">
-              ${renderSpiritStoneSvg()}
+            <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="claim-weekly-reward">
+              ${renderStudioIcon('stone', 'chip-studio-icon')}
               <span>${escapeHtml(t(locale, 'league.claimReward'))}</span>
             </button>
           </div>
@@ -1766,7 +2309,7 @@ export class AppShell {
           ]
             .filter(Boolean)
             .join(' ');
-          const formattedScore = row.score.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US');
+          const formattedScore = row.score.toLocaleString(locale);
 
           const dividerHtml =
             row.rank === 5
@@ -1790,17 +2333,17 @@ export class AppShell {
       const rankStatusText = snapshot.inPromotionZone
         ? t(locale, 'league.inPromoTag')
         : t(locale, 'league.pointsToTop5', {
-            pts: snapshot.pointsToTop5.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US'),
+            pts: snapshot.pointsToTop5.toLocaleString(locale),
           });
 
       const nativeBtnHtml = this.session.leaderboard.isAvailable()
-        ? `<button type="button" class="btn-reset modal-btn modal-btn-secondary tactile" data-action="open-native-leaderboard">${escapeHtml(t(locale, 'league.nativeBtn'))}</button>`
+        ? `<button type="button" class="btn-reset modal-btn game-btn-porcelain tactile" data-action="open-native-leaderboard">${escapeHtml(t(locale, 'league.nativeBtn'))}</button>`
         : '';
 
       cardHtml = `
-        <div class="modal-card is-league">
+        <div class="modal-card game-modal-card is-league">
           <div class="modal-header">
-            <h2 class="modal-title">${escapeHtml(t(locale, 'league.title'))}</h2>
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'league.title'))}</h2>
             <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'league.close'))}">
               ${renderCloseSvg()}
             </button>
@@ -1809,7 +2352,7 @@ export class AppShell {
             <div class="league-summary">
               <div class="league-summary-top">
                 <div class="league-tier-title">
-                  ${svgLeaderboardIcon()}
+                  ${renderStudioIcon('crown', 'chip-studio-icon')}
                   <span>${escapeHtml(tierName)} · ${escapeHtml(t(locale, 'league.weekTag', { week: weekNum }))}</span>
                 </div>
                 <span class="league-countdown-pill">${escapeHtml(countdownText)}</span>
@@ -1830,9 +2373,9 @@ export class AppShell {
     } else if (this.activeModal === 'streak') {
       const canBuy = progress.spiritStones >= STREAK_FREEZE_COST;
       cardHtml = `
-        <div class="modal-card">
+        <div class="modal-card game-modal-card">
           <div class="modal-header">
-            <h2 class="modal-title">${escapeHtml(t(locale, 'streak.title'))}</h2>
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'streak.title'))}</h2>
             <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'armory.close'))}">
               ${renderCloseSvg()}
             </button>
@@ -1841,31 +2384,46 @@ export class AppShell {
             <div class="modal-center-hero">
               <div class="reward-strip">
                 <span class="reward-chip is-gold">${renderStreakFlameSvg()} ${escapeHtml(t(locale, 'hud.streakDays', { days: progress.dailyStreak }))}</span>
-                <span class="reward-chip">${renderFreezeShieldSvg()} ${escapeHtml(t(locale, 'streak.freezeCount', { count: progress.streakFreezes }))}</span>
+                <span class="reward-chip">${renderStudioIcon('shield', 'chip-studio-icon')} ${escapeHtml(t(locale, 'streak.freezeCount', { count: progress.streakFreezes }))}</span>
               </div>
               <p class="modal-subtitle">${escapeHtml(t(locale, 'streak.freezeDesc'))}</p>
             </div>
             <button
               type="button"
-              class="btn-reset modal-btn modal-btn-primary tactile"
+              class="btn-reset modal-btn game-btn-jade tactile"
               data-action="buy-freeze-stones"
               ${!canBuy ? 'disabled' : ''}
             >
-              ${renderSpiritStoneSvg()}
+              ${renderStudioIcon('stone', 'chip-studio-icon')}
               <span>${escapeHtml(t(locale, 'streak.buyFreeze', { cost: STREAK_FREEZE_COST }))}</span>
             </button>
-            <button type="button" class="btn-reset modal-btn modal-btn-gold tactile" data-action="watch-freeze-ad">
-              ${renderFreezeShieldSvg()}
+            <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="watch-freeze-ad">
+              ${renderStudioIcon('shield', 'chip-studio-icon')}
               <span>${escapeHtml(t(locale, 'streak.watchFreezeAd'))}</span>
             </button>
           </div>
         </div>
       `;
     } else if (this.activeModal === 'settings') {
+      const localeGridHtml = LOCALE_OPTIONS.map((opt) => {
+        const selected = opt.id === locale;
+        return `
+          <button
+            type="button"
+            class="btn-reset locale-option-btn tactile ${selected ? 'is-selected' : ''}"
+            data-action="select-locale"
+            data-locale="${opt.id}"
+            aria-pressed="${selected ? 'true' : 'false'}"
+          >
+            <span class="locale-native-name">${escapeHtml(opt.nativeName)}</span>
+          </button>
+        `;
+      }).join('');
+
       cardHtml = `
-        <div class="modal-card">
+        <div class="modal-card game-modal-card">
           <div class="modal-header">
-            <h2 class="modal-title">${escapeHtml(t(locale, 'settings.title'))}</h2>
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'settings.title'))}</h2>
             <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'settings.close'))}">
               ${renderCloseSvg()}
             </button>
@@ -1883,13 +2441,13 @@ export class AppShell {
                 ${escapeHtml(t(locale, progress.hapticsEnabled ? 'settings.on' : 'settings.off'))}
               </button>
             </div>
-            <div class="settings-row">
+            <div class="settings-locale-section">
               <span class="settings-label">${escapeHtml(t(locale, 'settings.language'))}</span>
-              <button type="button" class="btn-reset settings-toggle-btn is-on tactile" data-action="toggle-locale">
-                ${escapeHtml(t(locale, locale === 'vi' ? 'settings.localeVi' : 'settings.localeEn'))}
-              </button>
+              <div class="locale-grid" role="group" aria-label="${escapeHtml(t(locale, 'settings.language'))}">
+                ${localeGridHtml}
+              </div>
             </div>
-            <button type="button" class="btn-reset modal-btn modal-btn-secondary tactile" data-action="close-modal">
+            <button type="button" class="btn-reset modal-btn game-btn-porcelain tactile" data-action="close-modal">
               ${escapeHtml(t(locale, 'settings.close'))}
             </button>
           </div>
@@ -1904,16 +2462,16 @@ export class AppShell {
       const rewardLine = t(locale, getPlacementRewardKey(this.mockAdState.placement));
 
       cardHtml = `
-        <div class="modal-card">
+        <div class="modal-card game-modal-card">
           <div class="modal-header">
-            <h2 class="modal-title">${escapeHtml(t(locale, 'ad.mockTitle'))}</h2>
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'ad.mockTitle'))}</h2>
             <button type="button" class="btn-reset modal-close-btn tactile" data-action="cancel-mock-ad" aria-label="${escapeHtml(t(locale, 'ad.mockCancel'))}">
               ${renderCloseSvg()}
             </button>
           </div>
           <div class="modal-body">
             <div class="modal-center-hero">
-              ${renderDragonSvg(this.mockAdState.ready ? 'ecstatic' : 'idle', 'dragon-svg modal-dragon')}
+              ${renderDragonMascot(this.mockAdState.ready ? 'ecstatic' : 'idle', 'modal-dragon-sprite')}
               <p class="modal-subtitle">${escapeHtml(rewardLine)}</p>
               <p class="modal-subtitle">
                 ${escapeHtml(
@@ -1928,13 +2486,13 @@ export class AppShell {
             </div>
             <button
               type="button"
-              class="btn-reset modal-btn modal-btn-gold tactile"
+              class="btn-reset modal-btn game-btn-gold tactile"
               data-action="claim-mock-ad"
               ${!this.mockAdState.ready ? 'disabled' : ''}
             >
               ${escapeHtml(t(locale, 'ad.mockClaim'))}
             </button>
-            <button type="button" class="btn-reset modal-btn modal-btn-secondary tactile" data-action="cancel-mock-ad">
+            <button type="button" class="btn-reset modal-btn game-btn-porcelain tactile" data-action="cancel-mock-ad">
               ${escapeHtml(t(locale, 'ad.mockCancel'))}
             </button>
           </div>

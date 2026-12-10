@@ -265,6 +265,30 @@ describe('VfxPool3D', () => {
     }
     expect(onImpact).not.toHaveBeenCalled();
   });
+
+  it('spawns swirling emerald wind particles and rising golden Fever petals within the 300-particle cap', () => {
+    const pool = new VfxPool3D();
+    pool.spawnWindSwirl3D(0, 0.3, 0, 2.4, 34, 0x52e5b4);
+    expect(pool.getActiveParticleCount()).toBe(34);
+
+    pool.spawnFloatingPetals3D(0, 0.3, 0, 2.2, 16, 0xffdf7a);
+    expect(pool.getActiveParticleCount()).toBe(50);
+
+    const petals = pool.getParticles().filter((p) => p.active && p.color === 0xffdf7a);
+    expect(petals).toHaveLength(16);
+    const initialY = petals.map((p) => p.y);
+
+    pool.step(0.12);
+    petals.forEach((p, idx) => {
+      expect(p.y).toBeGreaterThan(initialY[idx]);
+    });
+
+    // Expire cleanly
+    for (let i = 0; i < 30; i += 1) {
+      pool.step(0.1);
+    }
+    expect(pool.getActiveParticleCount()).toBe(0);
+  });
 });
 
 describe('assetLoader & ThreeGameRenderer headless contract', () => {
@@ -320,8 +344,38 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     renderer.setBossHpRatio(0.5);
     renderer.animateLightningArc(1, []);
     const onExitDone = vi.fn();
-    renderer.animateTileExit(1, 'right', onExitDone, { usedPortalId: 1, triggerSwordClash: true });
+    renderer.animateTileExit(1, 'right', onExitDone, {
+      usedPortalId: 1,
+      triggerSwordClash: true,
+      rayWaypoints: [{ row: 0, col: 2 }, { row: -1, col: 2 }],
+      feverActive: true,
+    });
     expect(onExitDone).toHaveBeenCalledTimes(1);
+    renderer.setFeverMode(true);
+    renderer.setFeverMode(false);
+    renderer.setHammerMode(true);
+    renderer.setHammerMode(false);
+    renderer.animateHammerImpact(1, 'shattered', { rows: 4, cols: 4, tiles: [] });
+    renderer.animateBoardShuffle(
+      {
+        rows: 4,
+        cols: 4,
+        tiles: [
+          {
+            id: 2,
+            row: 1,
+            col: 1,
+            dir: 'up',
+            color: 'azure',
+            kind: 'arrow',
+            frozen: 0,
+            spinner: false,
+          },
+        ],
+        mirrors: [{ id: 1, row: 0, col: 2, kind: '/' }],
+      },
+      [2],
+    );
     const onFinaleDone = vi.fn();
     renderer.playBossDefeatFinale(onFinaleDone);
     renderer.skipBossFinale();
@@ -541,6 +595,221 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
         expect(m.exitDist).toBeGreaterThanOrEqual(m.maxSpan);
       }
     }
+  });
+
+  it('frames 3x3 through 8x8 boards large (86-94% portrait width) and unclipped on 390x844 portrait', () => {
+    const w = 390;
+    const h = 844;
+    const fovDeg = 34;
+    const aspect = w / h;
+    const tanY = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+    const tanX = tanY * aspect;
+    const yawRad = THREE.MathUtils.degToRad(34);
+    const rotatedFactor = Math.cos(yawRad) + Math.sin(yawRad);
+
+    for (let size = 3; size <= 8; size += 1) {
+      const m = computeFramingMetrics(size, size, w, h, fovDeg);
+      const visibleHalfW = m.cameraDist * tanX;
+
+      // Board framing radius fills ~91.3% of portrait width across all grid sizes
+      const radiusCoverage = m.boardRadius / visibleHalfW;
+      expect(radiusCoverage).toBeGreaterThanOrEqual(0.86);
+      expect(radiusCoverage).toBeLessThanOrEqual(0.94);
+
+      // Tightened octagonal altar radius fits snugly around the grid without clipping portrait edges
+      expect(m.altarRadius).toBeCloseTo(m.maxSpan * 0.5 * 1.24 + 0.24, 4);
+
+      // Every tile center stays strictly unclipped inside the horizontal viewport frustum
+      const farthestTileCenterAxis = ((size - 1) * 0.5) * 1.04;
+      const projectedHalfW = farthestTileCenterAxis * rotatedFactor;
+      expect(projectedHalfW).toBeLessThan(visibleHalfW);
+    }
+  });
+
+  it('renders 3D mirror prisms, 2-layer vs 1-layer frost contrast, bent mirror flight, hammer impact, and wind-fan shuffle', () => {
+    const renderer = new ThreeGameRenderer();
+    const assets = {
+      tileBase: new THREE.BoxGeometry(0.8, 0.2, 0.8),
+      arrowGlyph: new THREE.BoxGeometry(0.4, 0.08, 0.5),
+      iceShell: new THREE.BoxGeometry(0.86, 0.26, 0.86),
+      spinnerRing: new THREE.BoxGeometry(0.6, 0.05, 0.6),
+      keyGlyph: new THREE.BoxGeometry(0.2, 0.2, 0.2),
+      sealBlock: new THREE.BoxGeometry(0.8, 0.45, 0.8),
+      realmEmblem: new THREE.BoxGeometry(0.5, 0.5, 0.1),
+      source: 'procedural' as const,
+    };
+
+    const internal = renderer as unknown as {
+      assets: typeof assets;
+      scene: THREE.Scene;
+      boardGroup: THREE.Group;
+      portalsGroup: THREE.Group;
+      mirrorsGroup: THREE.Group;
+      altarGroup: THREE.Group;
+      vfx: VfxPool3D;
+      tilesById: Map<
+        number,
+        {
+          id: number;
+          dir: string | null;
+          frozenLayers: number;
+          iceMesh: THREE.Mesh | null;
+          glacierSpikesGroup: THREE.Group | null;
+          arrowMesh: THREE.Mesh | null;
+          bodyGroup: THREE.Group;
+          group: THREE.Group;
+          isPopping: boolean;
+          isSpinning: boolean;
+          exitTriggeredBounces: Set<number>;
+        }
+      >;
+      mirrorVisuals: Array<{
+        mirror: { id: number; kind: '/' | '\\' };
+        group: THREE.Group;
+        glassMaterial: THREE.MeshPhysicalMaterial;
+        flashTimer: number;
+      }>;
+      iceMaterialLayer1: THREE.MeshPhysicalMaterial | null;
+      iceMaterialLayer2: THREE.MeshPhysicalMaterial | null;
+      gridBasinMaterial: THREE.MeshStandardMaterial | null;
+      gridInlayGoldMaterial: THREE.MeshStandardMaterial | null;
+      altarTrimGoldMaterial: THREE.MeshStandardMaterial | null;
+      updateTileAnimations: (dt: number) => void;
+      updateMirrors: (dt: number) => void;
+    };
+
+    const scene = new THREE.Scene();
+    const boardGroup = new THREE.Group();
+    const portalsGroup = new THREE.Group();
+    const mirrorsGroup = new THREE.Group();
+    const altarGroup = new THREE.Group();
+    boardGroup.add(portalsGroup, mirrorsGroup);
+    scene.add(altarGroup, boardGroup);
+
+    internal.assets = assets;
+    internal.scene = scene;
+    internal.boardGroup = boardGroup;
+    internal.portalsGroup = portalsGroup;
+    internal.mirrorsGroup = mirrorsGroup;
+    internal.altarGroup = altarGroup;
+    // Set up minimal shared materials & geometries directly (avoids DOM canvas in Node)
+    internal.iceMaterialLayer1 = new THREE.MeshPhysicalMaterial({ opacity: 0.42, transparent: true });
+    internal.iceMaterialLayer2 = new THREE.MeshPhysicalMaterial({ opacity: 0.76, transparent: true });
+    internal.gridBasinMaterial = new THREE.MeshStandardMaterial({ color: 0x1e4439 });
+    internal.gridInlayGoldMaterial = new THREE.MeshStandardMaterial({ color: 0xc49746 });
+    internal.altarTrimGoldMaterial = new THREE.MeshStandardMaterial({ color: 0xc89b4b });
+    const rendererAny = renderer as unknown as Record<string, unknown>;
+    rendererAny.tileMaterials = {
+      jade: new THREE.MeshPhysicalMaterial({ color: 0x4b947c }),
+      azure: new THREE.MeshPhysicalMaterial({ color: 0x5c93b8 }),
+      gold: new THREE.MeshPhysicalMaterial({ color: 0xd4a14e }),
+      violet: new THREE.MeshPhysicalMaterial({ color: 0x8e6d98 }),
+    };
+    rendererAny.goldMaterial = new THREE.MeshStandardMaterial({ color: 0xe0be6f });
+    rendererAny.bronzeMaterial = new THREE.MeshStandardMaterial({ color: 0x8e6d3f });
+    rendererAny.basaltMaterial = new THREE.MeshStandardMaterial({ color: 0x2f3437 });
+    rendererAny.contactShadowMaterial = new THREE.MeshBasicMaterial();
+    rendererAny.frostBadge1Material = new THREE.SpriteMaterial();
+    rendererAny.frostBadge2Material = new THREE.SpriteMaterial();
+    rendererAny.shadowPlaneGeo = new THREE.PlaneGeometry(0.98, 0.98);
+    rendererAny.icicleSpikeGeo = new THREE.ConeGeometry(0.105, 0.34, 5);
+    rendererAny.mirrorPlinthGeo = new THREE.CylinderGeometry(0.3, 0.34, 0.04, 8);
+    rendererAny.mirrorFrameTopGeo = new THREE.BoxGeometry(0.86, 0.044, 0.128);
+    rendererAny.mirrorFrameSideGeo = new THREE.BoxGeometry(0.052, 0.34, 0.128);
+    rendererAny.mirrorGlassGeo = new THREE.BoxGeometry(0.76, 0.28, 0.1);
+    rendererAny.mirrorBaseMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x36d6c4,
+      emissive: 0x14998b,
+      emissiveIntensity: 0.42,
+    });
+
+    const board = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        { id: 1, row: 1, col: 0, dir: 'right' as const, color: 'jade' as const, kind: 'arrow' as const, frozen: 0, spinner: false },
+        { id: 2, row: 2, col: 1, dir: 'up' as const, color: 'azure' as const, kind: 'arrow' as const, frozen: 2, spinner: false },
+        { id: 3, row: 2, col: 2, dir: 'left' as const, color: 'gold' as const, kind: 'arrow' as const, frozen: 1, spinner: false },
+      ],
+      mirrors: [
+        { id: 10, row: 1, col: 2, kind: '/' as const },
+        { id: 11, row: 3, col: 3, kind: '\\' as const },
+      ],
+    };
+
+    renderer.loadBoard(board);
+
+    // 1. Mirror prisms rendered with exact +PI/4 ('/') and -PI/4 ('\\') rotations
+    expect(internal.mirrorVisuals).toHaveLength(2);
+    expect(internal.mirrorVisuals[0].group.rotation.y).toBeCloseTo(Math.PI / 4, 5);
+    expect(internal.mirrorVisuals[1].group.rotation.y).toBeCloseTo(-Math.PI / 4, 5);
+
+    // 2. 2-layer vs 1-layer frost shell contrast
+    const tile2 = internal.tilesById.get(2)!;
+    const tile3 = internal.tilesById.get(3)!;
+    expect((tile2.iceMesh!.material as THREE.MeshPhysicalMaterial).opacity).toBeCloseTo(0.76, 3);
+    expect(tile2.glacierSpikesGroup).not.toBeNull();
+    expect(tile2.glacierSpikesGroup!.children.length).toBeGreaterThanOrEqual(2);
+    expect((tile3.iceMesh!.material as THREE.MeshPhysicalMaterial).opacity).toBeCloseTo(0.42, 3);
+    expect(tile3.glacierSpikesGroup).toBeNull();
+
+    // Cracking 2 -> 1 swaps opacity to 0.42 and removes glacier spikes
+    renderer.syncFrozenCounters({
+      ...board,
+      tiles: board.tiles.map((t) => (t.id === 2 ? { ...t, frozen: 1 } : t)),
+    });
+    expect((tile2.iceMesh!.material as THREE.MeshPhysicalMaterial).opacity).toBeCloseTo(0.42, 3);
+    expect(tile2.glacierSpikesGroup).toBeNull();
+
+    // 3. Bent 90-degree mirror polyline flight + 45ms anticipation squash + bounce sparks
+    const onExitDone = vi.fn();
+    renderer.animateTileExit(1, 'right', onExitDone, {
+      rayWaypoints: [{ row: 1, col: 2 }, { row: -1, col: 2 }],
+      feverActive: true,
+    });
+    // Mid-anticipation (45ms): squash toward (1.12, 0.85, 1.12)
+    internal.updateTileAnimations(0.044);
+    const tile1 = internal.tilesById.get(1)!;
+    expect(tile1.bodyGroup.scale.x).toBeGreaterThan(1.1);
+    expect(tile1.bodyGroup.scale.y).toBeLessThan(0.87);
+
+    // Advance flight through mirror bounce to completion
+    for (let i = 0; i < 35; i += 1) {
+      internal.updateTileAnimations(0.02);
+      internal.updateMirrors(0.02);
+    }
+    expect(onExitDone).toHaveBeenCalledTimes(1);
+    expect(internal.vfx.getActiveParticleCount()).toBeGreaterThan(0);
+
+    // 4. Hammer impact ('shattered') & board shuffle
+    const afterHammer = {
+      rows: 4,
+      cols: 4,
+      tiles: [{ id: 3, row: 2, col: 2, dir: 'down' as const, color: 'gold' as const, kind: 'arrow' as const, frozen: 1, spinner: false }],
+      mirrors: board.mirrors,
+    };
+    renderer.animateHammerImpact(2, 'shattered', afterHammer);
+    expect(internal.tilesById.has(2)).toBe(false);
+    expect(internal.vfx.shakeIntensity).toBeGreaterThan(0);
+
+    const afterShuffle = {
+      rows: 4,
+      cols: 4,
+      tiles: [{ id: 3, row: 2, col: 2, dir: 'up' as const, color: 'gold' as const, kind: 'arrow' as const, frozen: 1, spinner: false }],
+      mirrors: board.mirrors,
+    };
+    renderer.animateBoardShuffle(afterShuffle, [3]);
+    const shuffledTile3 = internal.tilesById.get(3)!;
+    expect(shuffledTile3.isSpinning).toBe(true);
+    expect(shuffledTile3.isPopping).toBe(true);
+
+    // Reloading board disposes previous mirror materials cleanly
+    const mirrorDisposeSpy = vi.spyOn(internal.mirrorVisuals[0].glassMaterial, 'dispose');
+    renderer.loadBoard({ rows: 4, cols: 4, tiles: [], mirrors: [] });
+    expect(mirrorDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(internal.mirrorVisuals).toHaveLength(0);
+
+    renderer.destroy();
   });
 
   it('bakes relative child transforms and merges multi-mesh Group nodes in findNamedMeshGeometry', () => {

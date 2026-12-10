@@ -79,6 +79,23 @@ function assertBoardInvariants(board: BoardState): void {
       }
     }
   }
+
+  // Mirrors (when present) must lie in bounds on distinct empty cells not overlapping tiles or portals
+  if (board.mirrors) {
+    const mirrorIds = new Set<number>();
+    for (const mirror of board.mirrors) {
+      expect(mirrorIds.has(mirror.id)).toBe(false);
+      mirrorIds.add(mirror.id);
+      expect(mirror.kind === '/' || mirror.kind === '\\').toBe(true);
+      expect(mirror.row).toBeGreaterThanOrEqual(0);
+      expect(mirror.row).toBeLessThan(board.rows);
+      expect(mirror.col).toBeGreaterThanOrEqual(0);
+      expect(mirror.col).toBeLessThan(board.cols);
+      const key = `${mirror.row},${mirror.col}`;
+      expect(cells.has(key)).toBe(false);
+      cells.add(key);
+    }
+  }
 }
 
 describe('onboardingLevels & generator', () => {
@@ -128,12 +145,24 @@ describe('onboardingLevels & generator', () => {
       expect(endBoard.tiles).toHaveLength(0);
 
       const frozenCount = def.board.tiles.filter((t) => t.frozen > 0).length;
+      const frost2Count = def.board.tiles.filter((t) => t.frozen === 2).length;
       const spinnerCount = def.board.tiles.filter((t) => t.spinner).length;
       const lightningCount = def.board.tiles.filter((t) => Boolean(t.lightning)).length;
       const portalCount = def.board.portals?.length ?? 0;
+      const mirrorCount = def.board.mirrors?.length ?? 0;
       const sealTiles = def.board.tiles.filter((t) => t.kind === 'seal');
       const keyTiles = def.board.tiles.filter((t) => Boolean(t.keyColor));
       const distinctPairColors = new Set(sealTiles.map((t) => t.sealColor));
+
+      if (id >= 28 && frozenCount > 0) {
+        expect(frost2Count, `Level ${id} should include 2-layer frost`).toBeGreaterThanOrEqual(1);
+      }
+      if (id < 45) {
+        expect(mirrorCount, `Level ${id} should not introduce mirrors before Level 45`).toBe(0);
+      } else {
+        expect(mirrorCount, `Level ${id} should include 1-2 Jade Mirror Prisms`).toBeGreaterThanOrEqual(1);
+        expect(mirrorCount).toBeLessThanOrEqual(2);
+      }
 
       if (id % 10 === 0) {
         expect(def.isBossStage, `Level ${id} should be marked isBossStage`).toBe(true);

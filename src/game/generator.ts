@@ -3,12 +3,14 @@ import {
   DIRECTIONS,
   type Direction,
   type LevelDefinition,
+  type MirrorCell,
   type PortalPair,
   type TileColor,
   type TileState,
   cloneBoard,
   rotateDirectionCW,
 } from './types';
+import { reflectDirection } from './boardRules';
 import { solveBoard } from './solver';
 import { ONBOARDING_LEVELS } from './onboardingLevels';
 
@@ -21,16 +23,25 @@ const DIRECTION_DELTAS: Record<Direction, readonly [number, number]> = {
   right: [0, 1],
 };
 
+const DIRECTION_INDEX: Record<Direction, number> = {
+  up: 0,
+  right: 1,
+  down: 2,
+  left: 3,
+};
+
 interface LevelSpec {
   rows: number;
   cols: number;
   arrowCount: number;
   frozenCount: number;
   maxFrostLayer: 1 | 2;
+  guaranteeFrost2?: boolean;
   spinnerCount: number;
   keyPairCount: number;
   lightningCount: number;
   portalCount: number;
+  mirrorCount: number;
 }
 
 interface PlacedArrow {
@@ -118,6 +129,7 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       keyPairCount: 0,
       lightningCount: 0,
       portalCount: 0,
+      mirrorCount: 0,
     };
   }
 
@@ -139,6 +151,7 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       keyPairCount: 0,
       lightningCount: 0,
       portalCount: 0,
+      mirrorCount: 0,
     };
   }
 
@@ -152,6 +165,7 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       arrowCount,
       frozenCount: levelId >= 32 ? randInt(rng, 1, 3) : 0,
       maxFrostLayer: 2,
+      guaranteeFrost2: levelId >= 28,
       spinnerCount: clampInt(
         randInt(rng, minSpinners, maxSpinners) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0),
         1,
@@ -160,6 +174,7 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       keyPairCount: 0,
       lightningCount: 0,
       portalCount: 0,
+      mirrorCount: 0,
     };
   }
 
@@ -171,10 +186,12 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       arrowCount,
       frozenCount: clampInt(randInt(rng, 2, 4) + sawtoothHazardDelta, 1, 5),
       maxFrostLayer: 2,
+      guaranteeFrost2: true,
       spinnerCount: clampInt(randInt(rng, 2, 4) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0), 1, 5),
       keyPairCount: 0,
       lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
       portalCount: 0,
+      mirrorCount: levelId === 45 ? 1 : 0,
     };
   }
 
@@ -187,10 +204,12 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       arrowCount,
       frozenCount: clampInt(randInt(rng, 2, 4) + sawtoothHazardDelta, 1, 5),
       maxFrostLayer: 2,
+      guaranteeFrost2: true,
       spinnerCount: clampInt(randInt(rng, 1, 4) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0), 1, 4),
       keyPairCount,
       lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
       portalCount: 0,
+      mirrorCount: levelId <= 48 ? 1 : randInt(rng, 1, 2),
     };
   }
 
@@ -208,10 +227,12 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       arrowCount,
       frozenCount: clampInt(randInt(rng, 2, 4) + sawtoothHazardDelta, 1, 5),
       maxFrostLayer: 2,
+      guaranteeFrost2: true,
       spinnerCount: clampInt(randInt(rng, 1, 4) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0), 1, 4),
       keyPairCount,
       lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
       portalCount: 1,
+      mirrorCount: randInt(rng, 1, 2),
     };
   }
 
@@ -227,10 +248,12 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
     arrowCount,
     frozenCount: clampInt(randInt(rng, 3, 5) + sawtoothHazardDelta, 2, 6),
     maxFrostLayer: 2,
+    guaranteeFrost2: true,
     spinnerCount: clampInt(randInt(rng, 2, 5) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0), 1, 5),
     keyPairCount: size === 8 ? randInt(rng, 2, 3) : 2,
     lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
     portalCount: 1,
+    mirrorCount: randInt(rng, 1, 2),
   };
 }
 
@@ -254,29 +277,70 @@ function findUnvisitedPortal(
   return null;
 }
 
+function findGeneratorMirror(
+  mirrors: readonly MirrorCell[],
+  row: number,
+  col: number,
+): MirrorCell | null {
+  for (const mirror of mirrors) {
+    if (mirror.row === row && mirror.col === col) {
+      return mirror;
+    }
+  }
+  return null;
+}
+
 function traceGeneratorRay(
   occupied: boolean[][],
   rows: number,
   cols: number,
   startRow: number,
   startCol: number,
-  dir: Direction,
+  initialDir: Direction,
   portals: readonly PortalPair[],
-): { clear: boolean; emptyCellsInRay: number; usedPortal: boolean; rayCells: Set<number> } {
-  const [dr, dc] = DIRECTION_DELTAS[dir];
+  mirrors: readonly MirrorCell[],
+): {
+  clear: boolean;
+  emptyCellsInRay: number;
+  usedPortal: boolean;
+  usedMirror: boolean;
+  rayCells: Set<number>;
+} {
+  let dir: Direction = initialDir;
+  let [dr, dc] = DIRECTION_DELTAS[dir];
   let r = startRow + dr;
   let c = startCol + dc;
   let emptyCellsInRay = 0;
   let usedPortal = false;
+  let usedMirror = false;
   const visitedPortals = portals.length > 0 ? new Set<number>() : null;
+  const visitedStates = mirrors.length > 0 ? new Set<number>() : null;
   const rayCells = new Set<number>();
 
   while (r >= 0 && r < rows && c >= 0 && c < cols) {
-    if (occupied[r][c]) {
-      return { clear: false, emptyCellsInRay: 0, usedPortal: false, rayCells };
+    const cellIdx = r * cols + c;
+    if (visitedStates) {
+      const stateKey = (cellIdx << 2) | DIRECTION_INDEX[dir];
+      if (visitedStates.has(stateKey)) {
+        return { clear: false, emptyCellsInRay: 0, usedPortal: false, usedMirror: false, rayCells };
+      }
+      visitedStates.add(stateKey);
     }
-    rayCells.add(r * cols + c);
+
+    if (occupied[r][c]) {
+      return { clear: false, emptyCellsInRay: 0, usedPortal: false, usedMirror: false, rayCells };
+    }
+    rayCells.add(cellIdx);
     emptyCellsInRay += 1;
+
+    if (mirrors.length > 0) {
+      const mirror = findGeneratorMirror(mirrors, r, c);
+      if (mirror) {
+        usedMirror = true;
+        dir = reflectDirection(dir, mirror.kind);
+        [dr, dc] = DIRECTION_DELTAS[dir];
+      }
+    }
 
     if (visitedPortals) {
       const hit = findUnvisitedPortal(portals, r, c, visitedPortals);
@@ -285,8 +349,17 @@ function traceGeneratorRay(
         usedPortal = true;
         r = hit.destRow;
         c = hit.destCol;
+        if (visitedStates) {
+          visitedStates.clear();
+        }
         if (occupied[r][c]) {
-          return { clear: false, emptyCellsInRay: 0, usedPortal: false, rayCells };
+          return {
+            clear: false,
+            emptyCellsInRay: 0,
+            usedPortal: false,
+            usedMirror: false,
+            rayCells,
+          };
         }
         rayCells.add(r * cols + c);
       }
@@ -296,7 +369,7 @@ function traceGeneratorRay(
     c += dc;
   }
 
-  return { clear: true, emptyCellsInRay, usedPortal, rayCells };
+  return { clear: true, emptyCellsInRay, usedPortal, usedMirror, rayCells };
 }
 
 function createPortalPairs(
@@ -356,6 +429,56 @@ function createPortalPairs(
   return portals;
 }
 
+function createMirrorCells(
+  rows: number,
+  cols: number,
+  mirrorCount: number,
+  specialReserved: boolean[][],
+  rng: () => number,
+): MirrorCell[] {
+  if (mirrorCount <= 0) {
+    return [];
+  }
+
+  const minBoundR = rows >= 5 ? 1 : 0;
+  const maxBoundR = rows >= 5 ? rows - 2 : rows - 1;
+  const minBoundC = cols >= 5 ? 1 : 0;
+  const maxBoundC = cols >= 5 ? cols - 2 : cols - 1;
+
+  const candidates: Array<{ row: number; col: number }> = [];
+  for (let r = minBoundR; r <= maxBoundR; r++) {
+    for (let c = minBoundC; c <= maxBoundC; c++) {
+      if (!specialReserved[r][c]) {
+        candidates.push({ row: r, col: c });
+      }
+    }
+  }
+  shuffleInPlace(candidates, rng);
+
+  const mirrors: MirrorCell[] = [];
+  for (let m = 0; m < mirrorCount; m++) {
+    const chosen = candidates.find(
+      (cell) =>
+        !specialReserved[cell.row][cell.col] &&
+        mirrors.every(
+          (existing) => Math.abs(existing.row - cell.row) + Math.abs(existing.col - cell.col) >= 2,
+        ),
+    ) ?? candidates.find((cell) => !specialReserved[cell.row][cell.col]);
+    if (!chosen) {
+      break;
+    }
+    specialReserved[chosen.row][chosen.col] = true;
+    mirrors.push({
+      id: m + 1,
+      row: chosen.row,
+      col: chosen.col,
+      kind: rng() < 0.5 ? '/' : '\\',
+    });
+  }
+
+  return mirrors;
+}
+
 function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState | null {
   const {
     rows,
@@ -363,10 +486,12 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
     arrowCount,
     frozenCount,
     maxFrostLayer,
+    guaranteeFrost2,
     spinnerCount,
     keyPairCount,
     lightningCount,
     portalCount,
+    mirrorCount,
   } = spec;
   const occupied: boolean[][] = Array.from({ length: rows }, () => Array<boolean>(cols).fill(false));
   const portalReserved: boolean[][] = Array.from({ length: rows }, () =>
@@ -380,6 +505,11 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
   const colors = shuffleInPlace([...TILE_COLORS], rng);
   const portals = createPortalPairs(rows, cols, portalCount, portalReserved, colors, rng);
   if (portalCount > 0 && portals.length < portalCount) {
+    return null;
+  }
+
+  const mirrors = createMirrorCells(rows, cols, mirrorCount, portalReserved, rng);
+  if (mirrorCount > 0 && mirrors.length < mirrorCount) {
     return null;
   }
 
@@ -415,7 +545,7 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
         }
         const blockScore = laterRayCounts[r * cols + c];
         for (const dir of DIRECTIONS) {
-          const { clear, emptyCellsInRay, usedPortal, rayCells } = traceGeneratorRay(
+          const { clear, emptyCellsInRay, usedPortal, usedMirror, rayCells } = traceGeneratorRay(
             occupied,
             rows,
             cols,
@@ -423,12 +553,17 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
             c,
             dir,
             portals,
+            mirrors,
           );
           if (!clear) {
             continue;
           }
           const score =
-            blockScore * 5 + Math.min(emptyCellsInRay, 3) + (usedPortal ? 6 : 0) + rng() * 2.5;
+            blockScore * 5 +
+            Math.min(emptyCellsInRay, 3) +
+            (usedPortal ? 6 : 0) +
+            (usedMirror ? 5 : 0) +
+            rng() * 2.5;
           candidates.push({ row: r, col: c, dir, score, rayCells });
         }
       }
@@ -501,9 +636,17 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
       placedArrows.filter((a) => a.step >= 1).map((a) => a.step),
       rng,
     );
+    let placedLayer2 = false;
     for (let i = 0; i < frozenCount && i < eligibleFrozen.length; i++) {
       const step = eligibleFrozen[i];
-      const layer = maxFrostLayer === 2 && step >= 2 && rng() < 0.5 ? 2 : 1;
+      const roll = maxFrostLayer === 2 && step >= 2 ? rng() : 1;
+      const layer =
+        maxFrostLayer === 2 && step >= 2 && (roll < 0.5 || (Boolean(guaranteeFrost2) && !placedLayer2))
+          ? 2
+          : 1;
+      if (layer === 2) {
+        placedLayer2 = true;
+      }
       frozenByStep.set(step, layer);
     }
   }
@@ -589,10 +732,14 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
     });
   }
 
+  const resultBoard: BoardState = { rows, cols, tiles };
   if (portals.length > 0) {
-    return { rows, cols, tiles, portals };
+    resultBoard.portals = portals;
   }
-  return { rows, cols, tiles };
+  if (mirrors.length > 0) {
+    resultBoard.mirrors = mirrors;
+  }
+  return resultBoard;
 }
 
 function buildVerifiedBoard(
@@ -674,10 +821,12 @@ export function generateDailyLevel(dateStr: string): LevelDefinition {
       arrowCount: size === 5 ? randInt(rng, 16, 19) : randInt(rng, 21, 25),
       frozenCount: randInt(rng, 2, 4),
       maxFrostLayer: 2,
+      guaranteeFrost2: true,
       spinnerCount: randInt(rng, 2, 3),
       keyPairCount: size === 5 ? 1 : randInt(rng, 1, 2),
       lightningCount: 1,
       portalCount: size === 6 ? 1 : 0,
+      mirrorCount: 0,
     };
   });
 

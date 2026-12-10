@@ -1,6 +1,8 @@
 import {
   type BoardState,
   type Direction,
+  type MirrorCell,
+  type MirrorKind,
   type PortalPair,
   type TileColor,
   type TileState,
@@ -15,6 +17,32 @@ const DIRECTION_DELTAS: Record<Direction, readonly [number, number]> = {
   right: [0, 1],
 };
 
+const DIRECTION_INDEX: Record<Direction, number> = {
+  up: 0,
+  right: 1,
+  down: 2,
+  left: 3,
+};
+
+const REFLECT_SLASH: Record<Direction, Direction> = {
+  up: 'right',
+  right: 'up',
+  down: 'left',
+  left: 'down',
+};
+
+const REFLECT_BACKSLASH: Record<Direction, Direction> = {
+  up: 'left',
+  left: 'up',
+  down: 'right',
+  right: 'down',
+};
+
+/** Reflect a cardinal ray direction 90 degrees off a diagonal Jade Mirror Prism ('/' or '\\'). */
+export function reflectDirection(dir: Direction, mirror: MirrorKind): Direction {
+  return mirror === '/' ? REFLECT_SLASH[dir] : REFLECT_BACKSLASH[dir];
+}
+
 /** Result status for tapping a tile on the board. */
 export type MoveStatus = 'cleared' | 'blocked' | 'frozen_tap' | 'seal_tap' | 'invalid';
 
@@ -28,11 +56,23 @@ export interface MoveOutcome {
   rotatedSpinnerIds: number[];
   newlyFreedCount: number;
   usedPortalId: number | null;
+  usedMirrorIds: number[];
+  rayWaypoints: Array<{ row: number; col: number }>;
+}
+
+/** Deterministic outcome returned by applying a Jade Hammer power-up to a tile. */
+export interface HammerOutcome {
+  status: 'shattered' | 'thawed' | 'invalid';
+  nextBoard: BoardState;
+  targetTileId: number;
+  newlyFreedCount: number;
 }
 
 interface RayTraceResult {
   clear: boolean;
   usedPortalId: number | null;
+  usedMirrorIds: number[];
+  rayWaypoints: Array<{ row: number; col: number }>;
 }
 
 function buildOccupiedCellSet(board: BoardState): Set<number> {
@@ -65,25 +105,64 @@ function findUnvisitedPortalAt(
   return null;
 }
 
+function findMirrorAt(
+  mirrors: readonly MirrorCell[],
+  row: number,
+  col: number,
+): MirrorCell | null {
+  for (const mirror of mirrors) {
+    if (mirror.row === row && mirror.col === col) {
+      return mirror;
+    }
+  }
+  return null;
+}
+
 function traceTileRayWithOccupancy(
   board: BoardState,
   tile: TileState,
   occupied: Set<number>,
 ): RayTraceResult {
   if (tile.kind !== 'arrow' || tile.frozen > 0 || tile.dir === null) {
-    return { clear: false, usedPortalId: null };
+    return { clear: false, usedPortalId: null, usedMirrorIds: [], rayWaypoints: [] };
   }
 
-  const [dr, dc] = DIRECTION_DELTAS[tile.dir];
+  let dir: Direction = tile.dir;
+  let [dr, dc] = DIRECTION_DELTAS[dir];
   let r = tile.row + dr;
   let c = tile.col + dc;
   const portals = board.portals;
-  const visitedPortals = portals && portals.length > 0 ? new Set<number>() : null;
+  const mirrors = board.mirrors;
+  const hasPortals = Boolean(portals && portals.length > 0);
+  const hasMirrors = Boolean(mirrors && mirrors.length > 0);
+  const visitedPortals = hasPortals ? new Set<number>() : null;
+  const visitedStates = hasMirrors ? new Set<number>() : null;
   let usedPortalId: number | null = null;
+  const usedMirrorIds: number[] = [];
+  const rayWaypoints: Array<{ row: number; col: number }> = [];
 
   while (r >= 0 && r < board.rows && c >= 0 && c < board.cols) {
-    if (occupied.has(r * board.cols + c)) {
-      return { clear: false, usedPortalId: null };
+    const cellIdx = r * board.cols + c;
+    if (visitedStates) {
+      const stateKey = (cellIdx << 2) | DIRECTION_INDEX[dir];
+      if (visitedStates.has(stateKey)) {
+        return { clear: false, usedPortalId: null, usedMirrorIds: [], rayWaypoints: [] };
+      }
+      visitedStates.add(stateKey);
+    }
+
+    if (occupied.has(cellIdx)) {
+      return { clear: false, usedPortalId: null, usedMirrorIds: [], rayWaypoints: [] };
+    }
+
+    if (hasMirrors && mirrors) {
+      const mirror = findMirrorAt(mirrors, r, c);
+      if (mirror) {
+        usedMirrorIds.push(mirror.id);
+        rayWaypoints.push({ row: r, col: c });
+        dir = reflectDirection(dir, mirror.kind);
+        [dr, dc] = DIRECTION_DELTAS[dir];
+      }
     }
 
     if (visitedPortals && portals) {
@@ -93,8 +172,11 @@ function traceTileRayWithOccupancy(
         usedPortalId = hit.portal.id;
         r = hit.destRow;
         c = hit.destCol;
+        if (visitedStates) {
+          visitedStates.clear();
+        }
         if (occupied.has(r * board.cols + c)) {
-          return { clear: false, usedPortalId: null };
+          return { clear: false, usedPortalId: null, usedMirrorIds: [], rayWaypoints: [] };
         }
       }
     }
@@ -103,7 +185,8 @@ function traceTileRayWithOccupancy(
     c += dc;
   }
 
-  return { clear: true, usedPortalId };
+  rayWaypoints.push({ row: r, col: c });
+  return { clear: true, usedPortalId, usedMirrorIds, rayWaypoints };
 }
 
 function isTileClearableWithOccupancy(
@@ -127,6 +210,8 @@ function emptyOutcome(
     rotatedSpinnerIds: [],
     newlyFreedCount: 0,
     usedPortalId: null,
+    usedMirrorIds: [],
+    rayWaypoints: [],
   };
 }
 
@@ -137,13 +222,32 @@ function doesSealMatchKey(seal: TileState, keyColor: TileColor): boolean {
   return (seal.sealColor ?? seal.color) === keyColor;
 }
 
-/** Return true iff tile exists, is a thawed arrow, and its straight exit ray is unobstructed. */
+/** Return true iff tile exists, is a thawed arrow, and its exit ray is unobstructed. */
 export function isTileClearable(board: BoardState, tileId: number): boolean {
   const tile = board.tiles.find((t) => t.id === tileId);
   if (!tile) {
     return false;
   }
   return isTileClearableWithOccupancy(board, tile, buildOccupiedCellSet(board));
+}
+
+/**
+ * Compute the full grid waypoint polyline (tile origin -> mirror bends -> off-board exit)
+ * for a clearable arrow tile, or null if the tile cannot exit.
+ */
+export function computeTileExitWaypoints(
+  board: BoardState,
+  tileId: number,
+): Array<{ row: number; col: number }> | null {
+  const tile = board.tiles.find((t) => t.id === tileId);
+  if (!tile) {
+    return null;
+  }
+  const trace = traceTileRayWithOccupancy(board, tile, buildOccupiedCellSet(board));
+  if (!trace.clear) {
+    return null;
+  }
+  return [{ row: tile.row, col: tile.col }, ...trace.rayWaypoints];
 }
 
 /** Return the IDs of all tiles on the board that can currently exit unobstructed. */
@@ -256,6 +360,9 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
       b: { ...portal.b },
     }));
   }
+  if (board.mirrors) {
+    nextBoard.mirrors = board.mirrors.map((mirror) => ({ ...mirror }));
+  }
 
   const afterOccupied = buildOccupiedCellSet(nextBoard);
   let newlyFreedCount = 0;
@@ -274,5 +381,59 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
     rotatedSpinnerIds,
     newlyFreedCount,
     usedPortalId: targetRay.usedPortalId,
+    usedMirrorIds: targetRay.usedMirrorIds,
+    rayWaypoints: targetRay.rayWaypoints,
+  };
+}
+
+/**
+ * Purely apply the Jade Hammer power-up to tileId:
+ * - Frozen tile (frozen > 0) is immediately thawed (frozen = 0) -> status 'thawed'
+ * - Any thawed arrow or stone seal is immediately shattered/removed -> status 'shattered'
+ */
+export function applyHammerToTile(board: BoardState, tileId: number): HammerOutcome {
+  const target = board.tiles.find((t) => t.id === tileId);
+  if (!target) {
+    return {
+      status: 'invalid',
+      nextBoard: cloneBoard(board),
+      targetTileId: tileId,
+      newlyFreedCount: 0,
+    };
+  }
+
+  const beforeOccupied = buildOccupiedCellSet(board);
+  const wasClearableIds = new Set<number>();
+  for (const tile of board.tiles) {
+    if (isTileClearableWithOccupancy(board, tile, beforeOccupied)) {
+      wasClearableIds.add(tile.id);
+    }
+  }
+
+  const nextBoard = cloneBoard(board);
+  let status: 'shattered' | 'thawed';
+
+  if (target.frozen > 0) {
+    const nextTarget = nextBoard.tiles.find((t) => t.id === tileId)!;
+    nextTarget.frozen = 0;
+    status = 'thawed';
+  } else {
+    nextBoard.tiles = nextBoard.tiles.filter((t) => t.id !== tileId);
+    status = 'shattered';
+  }
+
+  const afterOccupied = buildOccupiedCellSet(nextBoard);
+  let newlyFreedCount = 0;
+  for (const tile of nextBoard.tiles) {
+    if (!wasClearableIds.has(tile.id) && isTileClearableWithOccupancy(nextBoard, tile, afterOccupied)) {
+      newlyFreedCount += 1;
+    }
+  }
+
+  return {
+    status,
+    nextBoard,
+    targetTileId: tileId,
+    newlyFreedCount,
   };
 }

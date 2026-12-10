@@ -18,6 +18,9 @@ export const GOOGLE_TEST_AD_UNITS = {
 export type RewardedPlacement =
   | 'hint'
   | 'undo'
+  | 'hammer'
+  | 'shuffle'
+  | 'alchemy_spin'
   | 'revive'
   | 'double_qi'
   | 'streak_freeze';

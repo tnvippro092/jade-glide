@@ -44,6 +44,17 @@ export interface PortalPair {
   color: TileColor;
 }
 
+/** Diagonal Jade Prism mirror orientation on an empty board cell. */
+export type MirrorKind = '/' | '\\';
+
+/** Jade Mirror Prism cell that reflects flying arrow exit rays by 90 degrees. */
+export interface MirrorCell {
+  id: number;
+  row: number;
+  col: number;
+  kind: MirrorKind;
+}
+
 /** Complete grid state for an active or generated board. */
 export interface BoardState {
   rows: number;
@@ -51,6 +62,8 @@ export interface BoardState {
   tiles: TileState[];
   /** Optional twin portals placed on empty cells that warp exit rays. */
   portals?: PortalPair[];
+  /** Optional diagonal Jade Mirror Prisms placed on empty cells that reflect exit rays 90 deg. */
+  mirrors?: MirrorCell[];
 }
 
 /** Deep-clone a BoardState so rule evaluations remain pure and immutable. */
@@ -66,6 +79,9 @@ export function cloneBoard(board: BoardState): BoardState {
       a: { ...portal.a },
       b: { ...portal.b },
     }));
+  }
+  if (board.mirrors) {
+    cloned.mirrors = board.mirrors.map((mirror) => ({ ...mirror }));
   }
   return cloned;
 }
@@ -123,11 +139,36 @@ export type AchievementId =
   | 'realm_golden_core'
   | 'realm_ascension';
 
-/** Supported UI locales. */
-export type Locale = 'vi' | 'en';
+/** Supported UI locales (12 global CH Play markets). */
+export const SUPPORTED_LOCALES = [
+  'vi',
+  'en',
+  'es',
+  'pt',
+  'ja',
+  'ko',
+  'zh-Hans',
+  'zh-Hant',
+  'fr',
+  'de',
+  'th',
+  'id',
+] as const;
 
-/** Emotional states for the Tiểu Ngọc Long companion mascot. */
-export type MascotMood = 'idle' | 'happy' | 'ecstatic' | 'worried';
+export type Locale = (typeof SUPPORTED_LOCALES)[number];
+
+/** Emotional animation states for the Tiểu Ngọc Long companion mascot. */
+export type MascotMood =
+  | 'idle'
+  | 'curious'
+  | 'happy'
+  | 'ecstatic'
+  | 'fever'
+  | 'ascend'
+  | 'worried';
+
+/** Escalating Spirit Guardian Boss archetype based on realm/stage tier. */
+export type BossArchetype = 'tiger' | 'phoenix' | 'dragon';
 
 /** Lifetime gameplay statistics tracked across runs. */
 export interface PlayerStats {
@@ -172,7 +213,15 @@ export interface PlayerProgress {
   pendingBreakthrough: boolean;
   spiritStones: number;
   hintsRemaining: number;
+  hammersRemaining: number;
+  shufflesRemaining: number;
   streakFreezes: number;
+  starsTotal: number;
+  starChestProgress: number;
+  starChestsClaimed: number;
+  levelStars: Record<number, number>;
+  lastSpinDate: string | null;
+  spinsUsedToday: number;
   claimedChestLevels: number[];
   dailyStreak: number;
   lastDailyDate: string | null;

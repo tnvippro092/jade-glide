@@ -6,7 +6,13 @@ import { PROGRESS_STORAGE_KEY } from '../src/core/storage/StorageService';
 import { t } from '../src/core/i18n/i18n';
 import { REALMS } from '../src/game/catalog';
 import { createInitialProgress } from '../src/game/cultivation';
-import { GameSession } from '../src/game/session';
+import {
+  FEVER_CHARGE_PER_CLEAR,
+  FEVER_DURATION_MS,
+  GameSession,
+  type SessionEvent,
+  getBossArchetypeForLevel,
+} from '../src/game/session';
 import type { BoardState, LevelDefinition, TileState } from '../src/game/types';
 import { svgBossCrestIcon, svgCrownIcon, svgLeaderboardIcon } from '../src/ui/svgIcons';
 
@@ -871,5 +877,183 @@ describe('GameSession', () => {
       expect(svg).toContain('<svg');
       expect(emojiRe.test(svg)).toBe(false);
     }
+  });
+
+  it('triggers Overdrive Fever on 4 clears, decays via tick, grants +25% Qi, and maps boss archetypes & 7-state mascot', () => {
+    expect(getBossArchetypeForLevel(10)).toBe('tiger');
+    expect(getBossArchetypeForLevel(20)).toBe('tiger');
+    expect(getBossArchetypeForLevel(30)).toBe('phoenix');
+    expect(getBossArchetypeForLevel(50)).toBe('phoenix');
+    expect(getBossArchetypeForLevel(60)).toBe('dragon');
+
+    const { session } = makeHarness();
+    const events: SessionEvent[] = [];
+    session.subscribe((ev) => events.push(ev));
+
+    session.startCustomBoard({
+      id: 30,
+      seed: 30,
+      board: {
+        rows: 3,
+        cols: 5,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+          makeTile({ id: 3, row: 0, col: 2, dir: 'up' }),
+          makeTile({ id: 4, row: 0, col: 3, dir: 'up' }),
+          makeTile({ id: 5, row: 0, col: 4, dir: 'up' }),
+          makeTile({ id: 6, row: 2, col: 0, dir: 'down', frozen: 2 }),
+        ],
+      },
+    });
+
+    expect(session.getState().bossArchetype).toBe('phoenix');
+    expect(session.getState().starsPreview).toBe(3);
+
+    // Frozen tap sets mascotMood to 'curious' without adding a mistake
+    session.tapTile(6);
+    expect(session.getState().mascotMood).toBe('curious');
+    expect(session.getState().mistakesThisLevel).toBe(0);
+    expect(session.getState().starsPreview).toBe(3);
+
+    // 4 clears charge Fever to 100 and trigger Overdrive
+    session.tapTile(1);
+    expect(session.getState().feverCharge).toBe(FEVER_CHARGE_PER_CLEAR);
+    session.tapTile(2);
+    session.tapTile(3);
+    expect(session.getState().feverActive).toBe(false);
+    session.tapTile(4);
+
+    expect(session.getState().feverActive).toBe(true);
+    expect(session.getState().feverCharge).toBe(100);
+    expect(session.getState().feverRemainingMs).toBe(FEVER_DURATION_MS);
+    expect(session.getState().mascotMood).toBe('fever');
+    expect(events.some((e) => e.type === 'fever_started')).toBe(true);
+
+    // Tick half duration -> still active; tick remainder -> ends cleanly
+    session.tick(4000);
+    expect(session.getState().feverActive).toBe(true);
+    expect(session.getState().feverRemainingMs).toBe(4000);
+    session.tick(4000);
+    expect(session.getState().feverActive).toBe(false);
+    expect(session.getState().feverCharge).toBe(0);
+    expect(events.some((e) => e.type === 'fever_ended')).toBe(true);
+
+    // Win level -> Fever +25% Qi bonus & 3 stars applied
+    session.tapTile(5);
+    session.tapTile(6);
+    expect(session.getState().status).toBe('won');
+    expect(session.getState().lastReward?.starsEarned).toBe(3);
+    expect(session.getProgress().starsTotal).toBe(3);
+
+    // Breakthrough Trial win sets mascotMood to 'ascend'
+    session.startCustomBoard({
+      id: 31,
+      seed: 31,
+      isBreakthroughTrial: true,
+      board: { rows: 2, cols: 2, tiles: [makeTile({ id: 1, row: 0, col: 0, dir: 'up' })] },
+    });
+    session.tapTile(1);
+    expect(session.getState().mascotMood).toBe('ascend');
+  });
+
+  it('supports Jade Hammer mode (including rewarded ad at 0 hammers) and Shuffle deadlock recovery', async () => {
+    const { session, ads, setRewardResult } = makeHarness({
+      progress: {
+        ...createInitialProgress('en'),
+        hammersRemaining: 1,
+        shufflesRemaining: 0,
+      },
+    });
+    const showRewardedSpy = vi.spyOn(ads, 'showRewarded');
+    const events: SessionEvent[] = [];
+    session.subscribe((ev) => events.push(ev));
+
+    // Deadlocked board: 1 -> right into 2, 2 -> left into 1; tile 3 is frozen: 2
+    session.startCustomBoard({
+      id: 20,
+      seed: 20,
+      board: {
+        rows: 3,
+        cols: 3,
+        tiles: [
+          makeTile({ id: 1, row: 1, col: 0, dir: 'right' }),
+          makeTile({ id: 2, row: 1, col: 2, dir: 'left' }),
+          makeTile({ id: 3, row: 0, col: 1, dir: 'up', frozen: 2 }),
+        ],
+      },
+    });
+    expect(session.getState().status).toBe('deadlocked');
+
+    // Toggle Hammer mode with 1 hammer -> tap frozen tile 3 -> thaws it and exits deadlocked!
+    expect(await session.toggleHammerMode()).toBe(true);
+    expect(session.getState().hammerMode).toBe(true);
+    const tapHammer = session.tapTile(3);
+    expect(tapHammer.accepted).toBe(true);
+    expect(tapHammer.hammerOutcome?.status).toBe('thawed');
+    expect(session.getState().hammerMode).toBe(false);
+    expect(session.getState().status).toBe('playing');
+    expect(session.getProgress().hammersRemaining).toBe(0);
+    expect(events.some((e) => e.type === 'hammer_used' && e.action === 'thawed')).toBe(true);
+
+    // At 0 hammers: toggleHammerMode calls 'hammer' rewarded ad -> grants +1 & activates
+    setRewardResult(() => true);
+    expect(await session.toggleHammerMode()).toBe(true);
+    expect(showRewardedSpy).toHaveBeenCalledWith('hammer');
+    expect(session.getProgress().hammersRemaining).toBe(1);
+    expect(session.getState().hammerMode).toBe(true);
+    // Toggle off cleanly without consuming
+    expect(await session.toggleHammerMode()).toBe(false);
+    expect(session.getProgress().hammersRemaining).toBe(1);
+
+    // Clear tile 3 -> remaining tiles 1 & 2 deadlock again
+    session.tapTile(3);
+    expect(session.getState().status).toBe('deadlocked');
+
+    // At 0 shuffles: useShuffle calls 'shuffle' rewarded ad and resolves deadlock cleanly!
+    const shuffled = await session.useShuffle(777);
+    expect(shuffled).toBe(true);
+    expect(showRewardedSpy).toHaveBeenCalledWith('shuffle');
+    expect(session.getState().status).toBe('playing');
+    expect(session.getProgress().shufflesRemaining).toBe(0);
+    expect(events.some((e) => e.type === 'board_shuffled')).toBe(true);
+  });
+
+  it('claims Star Mastery Chest and spins Daily Alchemy Furnace (free + ad) via GameSession', async () => {
+    const nowMs = Date.UTC(2026, 11, 10, 10, 0, 0);
+    const { session, ads } = makeHarness({
+      progress: {
+        ...createInitialProgress('vi'),
+        starChestProgress: 16,
+      },
+      nowMs: () => nowMs,
+    });
+    const showRewardedSpy = vi.spyOn(ads, 'showRewarded');
+    const events: SessionEvent[] = [];
+    session.subscribe((ev) => events.push(ev));
+
+    const chest = session.claimStarChest();
+    expect(chest.claimed).toBe(true);
+    expect(chest.spiritStones).toBe(120);
+    expect(session.getProgress().starChestProgress).toBe(1);
+    expect(session.getProgress().hammersRemaining).toBe(3);
+    expect(session.getProgress().shufflesRemaining).toBe(3);
+    expect(events.some((e) => e.type === 'star_chest_claimed')).toBe(true);
+
+    // Alchemy Furnace: 1st spin is free (no ad), 2nd spin watches 'alchemy_spin', 3rd returns null
+    expect(session.canSpinAlchemyFree('2026-12-10')).toBe(true);
+    const freeSpin = await session.spinAlchemyFurnace(0, '2026-12-10');
+    expect(freeSpin?.spun).toBe(true);
+    expect(freeSpin?.reward).toEqual({ kind: 'stones', amount: 45 });
+    expect(showRewardedSpy).not.toHaveBeenCalled();
+
+    expect(session.canSpinAlchemyAd('2026-12-10')).toBe(true);
+    const adSpin = await session.spinAlchemyFurnace(2, '2026-12-10');
+    expect(adSpin?.spun).toBe(true);
+    expect(adSpin?.reward).toEqual({ kind: 'hammer', amount: 1 });
+    expect(showRewardedSpy).toHaveBeenCalledWith('alchemy_spin');
+
+    expect(await session.spinAlchemyFurnace(1, '2026-12-10')).toBeNull();
+    expect(events.filter((e) => e.type === 'alchemy_spun')).toHaveLength(2);
   });
 });

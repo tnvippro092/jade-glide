@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createInitialProgress } from '../src/game/cultivation';
+import { SUPPORTED_LOCALES } from '../src/game/types';
 import {
   PROGRESS_STORAGE_KEY,
   loadProgress,
@@ -177,5 +178,50 @@ describe('StorageService (Review Focus #2)', () => {
     expect(migrated.weeklyLeague?.tierId).toBe(0);
     expect(migrated.weeklyLeague?.weeklyScore).toBe(0);
     expect(migrated.weeklyLeague?.pendingPromotionReward).toBeNull();
+    // New power-up, star mastery, and alchemy fields hydrate safely with defaults
+    expect(migrated.hammersRemaining).toBe(2);
+    expect(migrated.shufflesRemaining).toBe(2);
+    expect(migrated.starsTotal).toBe(0);
+    expect(migrated.starChestProgress).toBe(0);
+    expect(migrated.starChestsClaimed).toBe(0);
+    expect(migrated.levelStars).toEqual({});
+    expect(migrated.lastSpinDate).toBeNull();
+    expect(migrated.spinsUsedToday).toBe(0);
+  });
+
+  it('persists all 12 SUPPORTED_LOCALES and sanitizes star mastery & alchemy fields', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const storage = createMemoryStorage();
+      const progress = {
+        ...createInitialProgress(locale),
+        hammersRemaining: 5,
+        shufflesRemaining: 4,
+        starsTotal: 33,
+        starChestProgress: 3,
+        starChestsClaimed: 2,
+        levelStars: { 1: 3, 2: 2, 3: 1 },
+        lastSpinDate: '2026-12-10',
+        spinsUsedToday: 2,
+      };
+      saveProgress(progress, storage);
+      expect(loadProgress(storage)).toEqual(progress);
+    }
+
+    // Invalid locale & dirty levelStars entries sanitize safely
+    const dirtyStorage = createMemoryStorage({
+      [PROGRESS_STORAGE_KEY]: JSON.stringify({
+        locale: 'klingon',
+        hammersRemaining: -3,
+        shufflesRemaining: 'two',
+        spinsUsedToday: 9,
+        levelStars: { '1': 3, '2': 5, '-1': 2, foo: 1, '4': 2 },
+      }),
+    });
+    const loaded = loadProgress(dirtyStorage);
+    expect(loaded.locale).toBe('vi');
+    expect(loaded.hammersRemaining).toBe(2);
+    expect(loaded.shufflesRemaining).toBe(2);
+    expect(loaded.spinsUsedToday).toBe(0);
+    expect(loaded.levelStars).toEqual({ 1: 3, 4: 2 });
   });
 });

@@ -1,17 +1,18 @@
 import { ACHIEVEMENTS, REALMS, TRAILS } from '../../game/catalog';
 import { createInitialProgress } from '../../game/cultivation';
 import { BRACKET_SIZE } from '../../game/leaderboard';
-import type {
-  AchievementId,
-  LeagueTierId,
-  Locale,
-  PlayerProgress,
-  PlayerStats,
-  RealmId,
-  SubTier,
-  ThemeId,
-  TrailId,
-  WeeklyLeagueProgress,
+import {
+  SUPPORTED_LOCALES,
+  type AchievementId,
+  type LeagueTierId,
+  type Locale,
+  type PlayerProgress,
+  type PlayerStats,
+  type RealmId,
+  type SubTier,
+  type ThemeId,
+  type TrailId,
+  type WeeklyLeagueProgress,
 } from '../../game/types';
 
 /** LocalStorage key for persisted player cultivation progress. */
@@ -26,6 +27,7 @@ export type StorageWriter = Pick<Storage, 'setItem'>;
 const VALID_THEME_IDS = new Set<ThemeId>(REALMS.map((r) => r.themeId));
 const VALID_TRAIL_IDS = new Set<TrailId>(TRAILS.map((t) => t.id));
 const VALID_ACHIEVEMENT_IDS = new Set<AchievementId>(ACHIEVEMENTS.map((a) => a.id));
+const VALID_LOCALES = new Set<Locale>(SUPPORTED_LOCALES);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -46,7 +48,30 @@ function readBool(value: unknown, fallback: boolean): boolean {
 }
 
 function readLocale(value: unknown, fallback: Locale): Locale {
-  return value === 'vi' || value === 'en' ? value : fallback;
+  return typeof value === 'string' && VALID_LOCALES.has(value as Locale)
+    ? (value as Locale)
+    : fallback;
+}
+
+function sanitizeLevelStars(raw: unknown): Record<number, number> {
+  const result: Record<number, number> = {};
+  if (!isPlainObject(raw)) {
+    return result;
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    const levelId = Number(key);
+    if (
+      Number.isInteger(levelId) &&
+      levelId > 0 &&
+      typeof value === 'number' &&
+      Number.isInteger(value) &&
+      value >= 1 &&
+      value <= 3
+    ) {
+      result[levelId] = value;
+    }
+  }
+  return result;
 }
 
 function readFilteredArray<T>(
@@ -227,6 +252,11 @@ export function loadProgress(storage?: StorageReader): PlayerProgress {
       ? parsed.lastDailyDate
       : defaults.lastDailyDate;
 
+  const lastSpinDate =
+    typeof parsed.lastSpinDate === 'string' || parsed.lastSpinDate === null
+      ? parsed.lastSpinDate
+      : defaults.lastSpinDate;
+
   return {
     schemaVersion: readInt(parsed.schemaVersion, defaults.schemaVersion, 1),
     highestLevel: readInt(parsed.highestLevel, defaults.highestLevel, 1),
@@ -237,7 +267,15 @@ export function loadProgress(storage?: StorageReader): PlayerProgress {
     pendingBreakthrough: readBool(parsed.pendingBreakthrough, defaults.pendingBreakthrough),
     spiritStones: readNonNegNumber(parsed.spiritStones, defaults.spiritStones),
     hintsRemaining: readInt(parsed.hintsRemaining, defaults.hintsRemaining, 0),
+    hammersRemaining: readInt(parsed.hammersRemaining, defaults.hammersRemaining, 0),
+    shufflesRemaining: readInt(parsed.shufflesRemaining, defaults.shufflesRemaining, 0),
     streakFreezes: readInt(parsed.streakFreezes, defaults.streakFreezes, 0),
+    starsTotal: readInt(parsed.starsTotal, defaults.starsTotal, 0),
+    starChestProgress: readInt(parsed.starChestProgress, defaults.starChestProgress, 0),
+    starChestsClaimed: readInt(parsed.starChestsClaimed, defaults.starChestsClaimed, 0),
+    levelStars: sanitizeLevelStars(parsed.levelStars),
+    lastSpinDate,
+    spinsUsedToday: readInt(parsed.spinsUsedToday, defaults.spinsUsedToday, 0, 2),
     claimedChestLevels: readFilteredArray(
       parsed.claimedChestLevels,
       (x): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0 && x % 5 === 0,

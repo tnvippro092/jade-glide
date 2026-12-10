@@ -7,6 +7,9 @@ import {
   STREAK_FREEZE_COST,
 } from '../src/game/catalog';
 import {
+  STAR_CHEST_COST,
+  STAR_CHEST_STONES,
+  ALCHEMY_REWARDS,
   createInitialProgress,
   calculateLevelReward,
   applyLevelCompletion,
@@ -14,6 +17,10 @@ import {
   purchaseTrail,
   purchaseStreakFreeze,
   claimMilestoneChest,
+  claimStarChest,
+  spinAlchemyFurnace,
+  canSpinAlchemyFree,
+  canSpinAlchemyAd,
   getCultivationBarRatio,
 } from '../src/game/cultivation';
 
@@ -421,5 +428,148 @@ describe('Spirit Stone armory & milestone chests', () => {
     expect(dup.spiritStonesAwarded).toBe(0);
     expect(dup.hintsAwarded).toBe(0);
     expect(dup.nextProgress.spiritStones).toBe(70);
+  });
+});
+
+describe('3-Star Mastery, Star Chest & Daily Alchemy Furnace', () => {
+  it('initializes power-up, star chest, and alchemy fields cleanly', () => {
+    const p = createInitialProgress();
+    expect(p.hammersRemaining).toBe(2);
+    expect(p.shufflesRemaining).toBe(2);
+    expect(p.starsTotal).toBe(0);
+    expect(p.starChestProgress).toBe(0);
+    expect(p.starChestsClaimed).toBe(0);
+    expect(p.levelStars).toEqual({});
+    expect(p.lastSpinDate).toBeNull();
+    expect(p.spinsUsedToday).toBe(0);
+  });
+
+  it('awards 1-3 stars based on mistakes, applies Fever +25% Qi, and allows Star Chest claims at 15 stars', () => {
+    let p = createInitialProgress();
+
+    // 2 mistakes -> 1 star
+    const r1 = applyLevelCompletion(p, {
+      levelId: 1,
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 1,
+      mistakes: 2,
+      durationSec: 20,
+    });
+    expect(r1.starsEarned).toBe(1);
+    expect(r1.newStarsGained).toBe(1);
+    expect(r1.nextProgress.levelStars[1]).toBe(1);
+    expect(r1.nextProgress.starsTotal).toBe(1);
+    expect(r1.nextProgress.starChestProgress).toBe(1);
+
+    // Replay level 1 with 0 mistakes + Fever -> 3 stars (newStarsGained = 2, starChestProgress += 3)
+    const baseNoFever = calculateLevelReward({
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 3,
+      isDaily: false,
+      isBreakthrough: false,
+      feverTriggered: false,
+    });
+    const r2 = applyLevelCompletion(r1.nextProgress, {
+      levelId: 1,
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 3,
+      mistakes: 0,
+      feverTriggered: true,
+      durationSec: 15,
+    });
+    expect(r2.starsEarned).toBe(3);
+    expect(r2.newStarsGained).toBe(2);
+    expect(r2.reward.qi).toBe(Math.round(baseNoFever.qi * 1.25));
+    expect(r2.nextProgress.levelStars[1]).toBe(3);
+    expect(r2.nextProgress.starsTotal).toBe(4);
+    expect(r2.nextProgress.starChestProgress).toBe(4);
+
+    // Replay with 1 mistake -> 2 stars (keeps best 3 in levelStars, still adds 2 to chest progress)
+    const r3 = applyLevelCompletion(r2.nextProgress, {
+      levelId: 1,
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 2,
+      mistakes: 1,
+      durationSec: 18,
+    });
+    expect(r3.starsEarned).toBe(2);
+    expect(r3.newStarsGained).toBe(0);
+    expect(r3.nextProgress.levelStars[1]).toBe(3);
+    expect(r3.nextProgress.starChestProgress).toBe(6);
+
+    // Cannot claim Star Chest below 15 stars
+    p = { ...r3.nextProgress, starChestProgress: STAR_CHEST_COST - 1 };
+    expect(claimStarChest(p).claimed).toBe(false);
+
+    // Claiming at 18 stars leaves 3 remainder and grants +120 stones, +1 hint, +1 hammer, +1 shuffle
+    const ready = { ...p, starChestProgress: STAR_CHEST_COST + 3 };
+    const chest = claimStarChest(ready);
+    expect(chest.claimed).toBe(true);
+    expect(chest.spiritStones).toBe(STAR_CHEST_STONES);
+    expect(chest.hints).toBe(1);
+    expect(chest.hammers).toBe(1);
+    expect(chest.shuffles).toBe(1);
+    expect(chest.progress.starChestProgress).toBe(3);
+    expect(chest.progress.starChestsClaimed).toBe(1);
+    expect(chest.progress.spiritStones).toBe(ready.spiritStones + 120);
+    expect(chest.progress.hintsRemaining).toBe(ready.hintsRemaining + 1);
+    expect(chest.progress.hammersRemaining).toBe(ready.hammersRemaining + 1);
+    expect(chest.progress.shufflesRemaining).toBe(ready.shufflesRemaining + 1);
+  });
+
+  it('enforces 1 free + 1 ad spin per day in Daily Alchemy Furnace and applies all 6 reward slots', () => {
+    expect(ALCHEMY_REWARDS).toEqual([
+      { kind: 'stones', amount: 45 },
+      { kind: 'hint', amount: 1 },
+      { kind: 'hammer', amount: 1 },
+      { kind: 'stones', amount: 90 },
+      { kind: 'shuffle', amount: 1 },
+      { kind: 'freeze', amount: 1 },
+    ]);
+
+    const initial = createInitialProgress();
+    const day1 = '2026-12-10';
+    expect(canSpinAlchemyFree(initial, day1)).toBe(true);
+    expect(canSpinAlchemyAd(initial, day1)).toBe(false);
+
+    // Ad spin rejected before free spin
+    expect(spinAlchemyFurnace(initial, day1, 2, true).spun).toBe(false);
+
+    // Free spin slot 2 (+1 hammer)
+    const spin1 = spinAlchemyFurnace(initial, day1, 2, false);
+    expect(spin1.spun).toBe(true);
+    expect(spin1.reward).toEqual({ kind: 'hammer', amount: 1 });
+    expect(spin1.progress.hammersRemaining).toBe(initial.hammersRemaining + 1);
+    expect(spin1.progress.spinsUsedToday).toBe(1);
+    expect(canSpinAlchemyFree(spin1.progress, day1)).toBe(false);
+    expect(canSpinAlchemyAd(spin1.progress, day1)).toBe(true);
+
+    // Second free spin blocked
+    expect(spinAlchemyFurnace(spin1.progress, day1, 0, false).spun).toBe(false);
+
+    // Ad bonus spin slot 4 (+1 shuffle)
+    const spin2 = spinAlchemyFurnace(spin1.progress, day1, 4, true);
+    expect(spin2.spun).toBe(true);
+    expect(spin2.reward).toEqual({ kind: 'shuffle', amount: 1 });
+    expect(spin2.progress.shufflesRemaining).toBe(spin1.progress.shufflesRemaining + 1);
+    expect(spin2.progress.spinsUsedToday).toBe(2);
+
+    // 3rd spin on same day blocked
+    expect(spinAlchemyFurnace(spin2.progress, day1, 3, true).spun).toBe(false);
+
+    // Next day resets spinsUsedToday and awards stones/freeze cleanly
+    const day2 = '2026-12-11';
+    expect(canSpinAlchemyFree(spin2.progress, day2)).toBe(true);
+    const spin3 = spinAlchemyFurnace(spin2.progress, day2, 3, false);
+    expect(spin3.spun).toBe(true);
+    expect(spin3.progress.spiritStones).toBe(spin2.progress.spiritStones + 90);
+    expect(spin3.progress.spinsUsedToday).toBe(1);
+    const spin4 = spinAlchemyFurnace(spin3.progress, day2, 5, true);
+    expect(spin4.spun).toBe(true);
+    expect(spin4.progress.streakFreezes).toBe(spin3.progress.streakFreezes + 1);
   });
 });

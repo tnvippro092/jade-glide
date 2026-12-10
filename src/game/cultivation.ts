@@ -18,6 +18,31 @@ import type {
 
 const MS_PER_DAY = 86_400_000;
 
+/** Stars required to open one Star Mastery Chest. */
+export const STAR_CHEST_COST = 15;
+
+/** Spirit Stones granted per Star Mastery Chest claim. */
+export const STAR_CHEST_STONES = 120;
+
+/** Reward kinds dispensed by the Daily Alchemy Furnace wheel. */
+export type AlchemyRewardKind = 'stones' | 'hint' | 'hammer' | 'shuffle' | 'freeze';
+
+/** Single prize entry on the Daily Alchemy Furnace wheel. */
+export interface AlchemyReward {
+  kind: AlchemyRewardKind;
+  amount: number;
+}
+
+/** Deterministic 6-slot wheel reward table for the Daily Alchemy Furnace. */
+export const ALCHEMY_REWARDS: readonly AlchemyReward[] = [
+  { kind: 'stones', amount: 45 },
+  { kind: 'hint', amount: 1 },
+  { kind: 'hammer', amount: 1 },
+  { kind: 'stones', amount: 90 },
+  { kind: 'shuffle', amount: 1 },
+  { kind: 'freeze', amount: 1 },
+] as const;
+
 /** Input parameters for computing level completion rewards. */
 export interface LevelRewardInput {
   tilesCleared: number;
@@ -25,6 +50,7 @@ export interface LevelRewardInput {
   heartsLeft: number;
   isDaily: boolean;
   isBreakthrough: boolean;
+  feverTriggered?: boolean;
 }
 
 /** Computed Qi and Spirit Stone rewards for a cleared level. */
@@ -41,6 +67,8 @@ export interface LevelCompletionInput {
   maxCombo: number;
   heartsLeft: number;
   durationSec: number;
+  mistakes?: number;
+  feverTriggered?: boolean;
   frozenThawed?: number;
   spinnersCleared?: number;
   sealsShattered?: number;
@@ -53,11 +81,31 @@ export interface LevelCompletionInput {
 export interface LevelCompletionResult {
   nextProgress: PlayerProgress;
   reward: LevelReward;
+  starsEarned: 1 | 2 | 3;
+  newStarsGained: number;
   subTierAdvanced: boolean;
   breakthroughArmed: boolean;
   breakthroughCompleted: boolean;
   unlockedAchievements: AchievementId[];
   streakFreezeUsed: boolean;
+}
+
+/** Outcome returned by claimStarChest. */
+export interface StarChestResult {
+  claimed: boolean;
+  progress: PlayerProgress;
+  spiritStones: number;
+  hints: number;
+  hammers: number;
+  shuffles: number;
+}
+
+/** Outcome returned by spinAlchemyFurnace. */
+export interface AlchemySpinResult {
+  spun: boolean;
+  progress: PlayerProgress;
+  slotIndex: number;
+  reward: AlchemyReward;
 }
 
 /** Outcome returned by applyDoubleQiBonus. */
@@ -93,7 +141,15 @@ export function createInitialProgress(locale: Locale = 'vi', now?: Date): Player
     pendingBreakthrough: false,
     spiritStones: 0,
     hintsRemaining: 3,
+    hammersRemaining: 2,
+    shufflesRemaining: 2,
     streakFreezes: 1,
+    starsTotal: 0,
+    starChestProgress: 0,
+    starChestsClaimed: 0,
+    levelStars: {},
+    lastSpinDate: null,
+    spinsUsedToday: 0,
     claimedChestLevels: [],
     dailyStreak: 0,
     lastDailyDate: null,
@@ -134,7 +190,8 @@ export function calculateLevelReward(input: LevelRewardInput): LevelReward {
 
   const perfectMult = isPerfect ? 1.5 : 1;
   const comboMult = input.maxCombo >= 8 ? 1.5 : 1;
-  const qi = Math.round(baseQi * perfectMult * comboMult);
+  const feverMult = input.feverTriggered ? 1.25 : 1;
+  const qi = Math.round(baseQi * perfectMult * comboMult * feverMult);
 
   const baseStones = 10 + Math.floor(Math.max(0, input.tilesCleared) / 4) * 2;
   const spiritStones =
@@ -150,6 +207,7 @@ export function calculateLevelReward(input: LevelRewardInput): LevelReward {
 function cloneProgress(progress: PlayerProgress): PlayerProgress {
   return {
     ...progress,
+    levelStars: { ...progress.levelStars },
     claimedChestLevels: [...progress.claimedChestLevels],
     completedDailyDates: [...progress.completedDailyDates],
     unlockedThemes: [...progress.unlockedThemes],
@@ -326,7 +384,27 @@ export function applyLevelCompletion(
     heartsLeft: input.heartsLeft,
     isDaily: Boolean(input.isDaily),
     isBreakthrough,
+    feverTriggered: Boolean(input.feverTriggered),
   });
+
+  const effectiveMistakes =
+    typeof input.mistakes === 'number'
+      ? Math.max(0, Math.floor(input.mistakes))
+      : reward.isPerfect
+        ? 0
+        : Math.max(1, 3 - input.heartsLeft);
+  const starsEarned: 1 | 2 | 3 =
+    effectiveMistakes === 0 ? 3 : effectiveMistakes === 1 ? 2 : 1;
+
+  let newStarsGained: number = starsEarned;
+  if (!input.isDaily && input.levelId > 0) {
+    const prevStars = next.levelStars[input.levelId] ?? 0;
+    const bestStars = Math.max(prevStars, starsEarned);
+    next.levelStars[input.levelId] = bestStars;
+    newStarsGained = Math.max(0, bestStars - prevStars);
+  }
+  next.starsTotal += starsEarned;
+  next.starChestProgress += starsEarned;
 
   if (!input.isDaily && input.levelId >= next.highestLevel) {
     next.highestLevel = input.levelId + 1;
@@ -376,6 +454,8 @@ export function applyLevelCompletion(
   return {
     nextProgress: next,
     reward,
+    starsEarned,
+    newStarsGained,
     subTierAdvanced,
     breakthroughArmed,
     breakthroughCompleted,
@@ -471,6 +551,107 @@ export function claimMilestoneChest(
     nextProgress: next,
     spiritStonesAwarded,
     hintsAwarded,
+  };
+}
+
+/** Claim a Star Mastery Chest once starChestProgress reaches STAR_CHEST_COST (15 stars). */
+export function claimStarChest(progress: PlayerProgress): StarChestResult {
+  if (progress.starChestProgress < STAR_CHEST_COST) {
+    return {
+      claimed: false,
+      progress,
+      spiritStones: 0,
+      hints: 0,
+      hammers: 0,
+      shuffles: 0,
+    };
+  }
+
+  const next = cloneProgress(progress);
+  next.starChestProgress -= STAR_CHEST_COST;
+  next.starChestsClaimed += 1;
+  next.spiritStones += STAR_CHEST_STONES;
+  next.hintsRemaining += 1;
+  next.hammersRemaining += 1;
+  next.shufflesRemaining += 1;
+
+  return {
+    claimed: true,
+    progress: next,
+    spiritStones: STAR_CHEST_STONES,
+    hints: 1,
+    hammers: 1,
+    shuffles: 1,
+  };
+}
+
+/** Return effective Alchemy Furnace spins already used on todayIso (resets daily). */
+export function getEffectiveSpinsUsedToday(progress: PlayerProgress, todayIso: string): number {
+  return progress.lastSpinDate === todayIso ? progress.spinsUsedToday : 0;
+}
+
+/** Return true iff the player still has their daily free Alchemy Furnace spin available. */
+export function canSpinAlchemyFree(progress: PlayerProgress, todayIso: string): boolean {
+  return getEffectiveSpinsUsedToday(progress, todayIso) === 0;
+}
+
+/** Return true iff the player has used the free spin and can claim the 2nd Ad Bonus spin today. */
+export function canSpinAlchemyAd(progress: PlayerProgress, todayIso: string): boolean {
+  return getEffectiveSpinsUsedToday(progress, todayIso) === 1;
+}
+
+/**
+ * Purely execute a Daily Alchemy Furnace wheel spin (1 free + 1 ad bonus per day, max 2/day).
+ * Resets spinsUsedToday automatically when lastSpinDate !== todayIso.
+ */
+export function spinAlchemyFurnace(
+  progress: PlayerProgress,
+  todayIso: string,
+  slotIndex: number,
+  isAdBonus: boolean,
+): AlchemySpinResult {
+  const len = ALCHEMY_REWARDS.length;
+  const normalizedSlot = ((Math.floor(slotIndex) % len) + len) % len;
+  const reward: AlchemyReward = { ...ALCHEMY_REWARDS[normalizedSlot] };
+
+  const spinsUsed = getEffectiveSpinsUsedToday(progress, todayIso);
+  const allowed = (!isAdBonus && spinsUsed === 0) || (isAdBonus && spinsUsed === 1);
+  if (!allowed) {
+    return {
+      spun: false,
+      progress,
+      slotIndex: normalizedSlot,
+      reward,
+    };
+  }
+
+  const next = cloneProgress(progress);
+  next.lastSpinDate = todayIso;
+  next.spinsUsedToday = spinsUsed + 1;
+
+  switch (reward.kind) {
+    case 'stones':
+      next.spiritStones += reward.amount;
+      break;
+    case 'hint':
+      next.hintsRemaining += reward.amount;
+      break;
+    case 'hammer':
+      next.hammersRemaining += reward.amount;
+      break;
+    case 'shuffle':
+      next.shufflesRemaining += reward.amount;
+      break;
+    case 'freeze':
+      next.streakFreezes += reward.amount;
+      break;
+  }
+
+  return {
+    spun: true,
+    progress: next,
+    slotIndex: normalizedSlot,
+    reward,
   };
 }
 

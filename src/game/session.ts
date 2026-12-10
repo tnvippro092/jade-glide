@@ -9,14 +9,22 @@ import {
   saveProgress,
 } from '../core/storage/StorageService';
 import {
+  ALCHEMY_REWARDS,
+  type AlchemyReward,
+  type AlchemySpinResult,
   type DoubleQiResult,
   type LevelCompletionResult,
   type MilestoneChestResult,
+  type StarChestResult,
   applyDoubleQiBonus,
   applyLevelCompletion,
+  canSpinAlchemyAd as canSpinAlchemyAdProgress,
+  canSpinAlchemyFree as canSpinAlchemyFreeProgress,
   claimMilestoneChest,
+  claimStarChest as claimStarChestProgress,
   purchaseStreakFreeze,
   purchaseTrail,
+  spinAlchemyFurnace as spinAlchemyFurnaceProgress,
 } from './cultivation';
 import {
   type ClaimWeeklyRewardResult,
@@ -28,16 +36,20 @@ import {
   syncWeeklyLeagueRollover,
 } from './leaderboard';
 import {
+  type HammerOutcome,
   type MoveOutcome,
   type MoveStatus,
+  applyHammerToTile,
   applyTileTap,
   isBoardWon,
   isDeadlocked,
 } from './boardRules';
 import { generateDailyLevel, generateLevel } from './generator';
-import { findWinningMove } from './solver';
+import { findWinningMove, shuffleBoardToSolvable } from './solver';
 import {
+  SUPPORTED_LOCALES,
   type BoardState,
+  type BossArchetype,
   type Direction,
   type LevelDefinition,
   type Locale,
@@ -53,6 +65,13 @@ export const IDLE_HINT_PULSE_MS = 8000;
 export const INITIAL_HEARTS = 3;
 export const REVIVE_HEARTS = 2;
 export const FREE_UNDOS_PER_LEVEL = 1;
+export const FEVER_CHARGE_PER_CLEAR = 25;
+export const FEVER_DURATION_MS = 8000;
+
+/** Determine the escalating Spirit Guardian boss archetype for a given stage number. */
+export function getBossArchetypeForLevel(levelId: number): BossArchetype {
+  return levelId <= 20 ? 'tiger' : levelId <= 50 ? 'phoenix' : 'dragon';
+}
 
 export type SessionStatus = 'playing' | 'won' | 'lost' | 'deadlocked';
 
@@ -93,6 +112,13 @@ export interface SessionState {
   idleMs: number;
   restartCount: number;
   tilesCleared: number;
+  feverCharge: number;
+  feverActive: boolean;
+  feverRemainingMs: number;
+  hammerMode: boolean;
+  mistakesThisLevel: number;
+  starsPreview: 1 | 2 | 3;
+  bossArchetype: BossArchetype;
 }
 
 export type GameSessionState = SessionState;
@@ -102,6 +128,7 @@ export interface TapResult {
   reason?: 'animating' | 'not_playing' | 'invalid';
   moveStatus?: MoveStatus;
   outcome?: MoveOutcome;
+  hammerOutcome?: HammerOutcome;
 }
 
 export type SessionEvent =
@@ -124,6 +151,13 @@ export type SessionEvent =
   | { type: 'hint_shown'; tileId: number }
   | { type: 'hint_pulse' }
   | { type: 'combo_expired' }
+  | { type: 'fever_started'; durationMs: number }
+  | { type: 'fever_ended' }
+  | { type: 'hammer_mode_changed'; active: boolean }
+  | { type: 'hammer_used'; tileId: number; action: 'shattered' | 'thawed'; board: BoardState }
+  | { type: 'board_shuffled'; board: BoardState; changedTileIds: number[] }
+  | { type: 'star_chest_claimed'; stones: number; hints: number; hammers: number; shuffles: number }
+  | { type: 'alchemy_spun'; slotIndex: number; reward: AlchemyReward }
   | { type: 'deadlocked' }
   | { type: 'level_won'; result: LevelCompletionResult }
   | { type: 'level_lost'; levelId: number }
@@ -164,6 +198,7 @@ export function getTodayIsoDate(nowMs = Date.now()): string {
 function cloneProgressPayload(progress: PlayerProgress): PlayerProgress {
   return {
     ...progress,
+    levelStars: { ...progress.levelStars },
     claimedChestLevels: [...progress.claimedChestLevels],
     completedDailyDates: [...progress.completedDailyDates],
     unlockedThemes: [...progress.unlockedThemes],
@@ -244,11 +279,20 @@ export class GameSession {
   private levelStartMs = 0;
   private runId = 0;
   private undoInFlight = false;
+  private hammerAdInFlight = false;
+  private shuffleInFlight = false;
 
   private tilesCleared = 0;
   private frozenThawedCount = 0;
   private spinnersClearedCount = 0;
   private sealsShatteredCount = 0;
+  private mistakesThisLevel = 0;
+
+  private feverCharge = 0;
+  private feverActive = false;
+  private feverRemainingMs = 0;
+  private feverTriggeredThisLevel = false;
+  private hammerMode = false;
 
   constructor(deps: GameSessionDependencies = {}) {
     this.storageWriter = deps.storageWriter;
@@ -303,6 +347,15 @@ export class GameSession {
       idleMs: this.idleMs,
       restartCount: this.restartCount,
       tilesCleared: this.tilesCleared,
+      feverCharge: this.feverCharge,
+      feverActive: this.feverActive,
+      feverRemainingMs: this.feverRemainingMs,
+      hammerMode: this.hammerMode,
+      mistakesThisLevel: this.mistakesThisLevel,
+      starsPreview: this.computeStarsPreview(),
+      bossArchetype: getBossArchetypeForLevel(
+        this.levelDef.id > 0 ? this.levelDef.id : this.progress.highestLevel,
+      ),
     };
   }
 
@@ -381,6 +434,20 @@ export class GameSession {
   }
 
   tapTile(tileId: number, nowMs?: number): TapResult {
+    if (this.hammerMode) {
+      if (this.status !== 'playing' && this.status !== 'deadlocked') {
+        return { accepted: false, reason: 'not_playing' };
+      }
+      if (this.animatingTileIds.has(tileId)) {
+        return { accepted: false, reason: 'animating' };
+      }
+      const hammerOutcome = this.useHammerOnTile(tileId, nowMs);
+      if (hammerOutcome.status === 'invalid') {
+        return { accepted: false, reason: 'invalid', moveStatus: 'invalid', hammerOutcome };
+      }
+      return { accepted: true, moveStatus: 'cleared', hammerOutcome };
+    }
+
     if (this.status !== 'playing') {
       return { accepted: false, reason: 'not_playing' };
     }
@@ -399,6 +466,7 @@ export class GameSession {
     this.hintPulseActive = false;
 
     if (outcome.status === 'frozen_tap') {
+      this.mascotMood = 'curious';
       this.audio.playFrozenClink();
       this.haptics.light();
       this.emit({ type: 'tile_frozen_tap', tileId });
@@ -406,6 +474,7 @@ export class GameSession {
     }
 
     if (outcome.status === 'seal_tap') {
+      this.mascotMood = 'curious';
       this.audio.playBlocked();
       this.haptics.light();
       this.emit({ type: 'tile_seal_tap', tileId });
@@ -414,6 +483,7 @@ export class GameSession {
 
     if (outcome.status === 'blocked') {
       this.hearts = Math.max(0, this.hearts - 1);
+      this.mistakesThisLevel += 1;
       this.combo = 0;
       this.comboRemainingMs = 0;
       this.lastPraise = null;
@@ -463,6 +533,18 @@ export class GameSession {
     this.comboRemainingMs = COMBO_WINDOW_MS;
     this.lastPraise = resolvePraiseFeedback(this.combo, outcome.newlyFreedCount);
 
+    let feverJustStarted = false;
+    if (!this.feverActive) {
+      this.feverCharge = Math.min(100, this.feverCharge + FEVER_CHARGE_PER_CLEAR);
+      if (this.feverCharge >= 100) {
+        this.feverActive = true;
+        this.feverRemainingMs = FEVER_DURATION_MS;
+        this.feverCharge = 100;
+        this.feverTriggeredThisLevel = true;
+        feverJustStarted = true;
+      }
+    }
+
     this.audio.playClear(this.combo);
     this.haptics.light();
     if (outcome.thawedIds.length > 0 || outcome.shatteredSealIds.length > 0) {
@@ -478,81 +560,18 @@ export class GameSession {
     const deadlocked = !won && isDeadlocked(this.board);
 
     if (won) {
-      this.status = 'won';
-      this.mascotMood = 'ecstatic';
-      this.comboRemainingMs = 0;
-
-      const endMs = nowMs ?? this.now();
-      const durationSec = Math.max(0.1, (endMs - this.levelStartMs) / 1000);
-      const completion = applyLevelCompletion(this.progress, {
-        levelId: this.levelDef.id,
-        tilesCleared: this.tilesCleared,
-        maxCombo: this.maxCombo,
-        heartsLeft: this.hearts,
-        durationSec,
-        frozenThawed: this.frozenThawedCount,
-        spinnersCleared: this.spinnersClearedCount,
-        sealsShattered: this.sealsShatteredCount,
-        isDaily: Boolean(this.levelDef.isDaily),
-        dailyDate: this.levelDef.dailyDate,
-        isBreakthrough: this.isBreakthroughTrial,
-      });
-
-      const scoreGain = calculateStageLeaderboardScore({
-        levelId: this.levelDef.id,
-        maxCombo: this.maxCombo,
-        heartsLeft: this.hearts,
-        durationSec,
-        isBossStage: Boolean(this.levelDef.isBossStage),
-        isBreakthrough: this.isBreakthroughTrial,
-        isDaily: Boolean(this.levelDef.isDaily),
-      });
-      const lbWin = recordWeeklyLeagueWin(
-        completion.nextProgress,
-        scoreGain,
-        new Date(endMs),
-      );
-
-      this.progress = lbWin.nextProgress;
-      this.lastLeaderboardDelta = {
-        scoreGain: lbWin.scoreGain,
-        previousRank: lbWin.previousRank,
-        newRank: lbWin.newRank,
-        rankDelta: lbWin.rankDelta,
-      };
-      this.lastReward = {
-        ...completion,
-        nextProgress: this.progress,
-      };
-      this.canClaimDoubleQi = true;
-      if (!this.isBreakthroughTrial && !completion.breakthroughCompleted && !completion.breakthroughArmed) {
-        this.levelsSinceLastAd += 1;
-      }
-      this.persistProgress();
-
-      if (this.progress.weeklyLeague) {
-        void this.leaderboard
-          .submitWeeklyScore(
-            this.progress.weeklyLeague.weeklyScore,
-            this.progress.weeklyLeague.tierId,
-          )
-          .catch(() => false);
-      }
-
-      if (completion.breakthroughCompleted) {
-        this.audio.playBreakthrough();
-        this.haptics.heavy();
-      } else if (this.levelDef.isBossStage) {
-        this.haptics.heavy();
-      } else {
-        this.audio.playWin();
-        this.haptics.medium();
-      }
+      this.completeLevelWin(nowMs);
     } else if (deadlocked) {
       this.status = 'deadlocked';
       this.combo = 0;
       this.comboRemainingMs = 0;
       this.mascotMood = 'worried';
+    } else if (feverJustStarted) {
+      this.mascotMood = 'fever';
+    } else if (this.combo >= 8) {
+      this.mascotMood = 'ecstatic';
+    } else if (this.feverActive) {
+      this.mascotMood = 'fever';
     } else {
       this.mascotMood =
         this.combo >= 4 || outcome.newlyFreedCount >= 3 ? 'ecstatic' : 'happy';
@@ -568,6 +587,10 @@ export class GameSession {
       lightningStrikeIds: [...outcome.lightningStrikeIds],
       usedPortalId: outcome.usedPortalId,
     });
+
+    if (feverJustStarted) {
+      this.emit({ type: 'fever_started', durationMs: FEVER_DURATION_MS });
+    }
 
     if (won && this.lastReward) {
       this.emit({ type: 'level_won', result: this.lastReward });
@@ -591,12 +614,26 @@ export class GameSession {
       return;
     }
 
+    if (this.feverActive) {
+      this.feverRemainingMs = Math.max(0, this.feverRemainingMs - dtMs);
+      if (this.feverRemainingMs === 0) {
+        this.feverActive = false;
+        this.feverCharge = 0;
+        if (this.mascotMood === 'fever') {
+          this.mascotMood = this.hearts <= 1 ? 'worried' : this.combo > 0 ? 'happy' : 'idle';
+        }
+        this.emit({ type: 'fever_ended' });
+      }
+    }
+
     if (this.combo > 0) {
       this.comboRemainingMs = Math.max(0, this.comboRemainingMs - dtMs);
       if (this.comboRemainingMs === 0) {
         this.combo = 0;
         this.lastPraise = null;
-        this.mascotMood = this.hearts === 1 ? 'worried' : 'idle';
+        if (!this.feverActive) {
+          this.mascotMood = this.hearts === 1 ? 'worried' : 'idle';
+        }
         this.emit({ type: 'combo_expired' });
       }
     }
@@ -655,6 +692,10 @@ export class GameSession {
       this.combo = 0;
       this.comboRemainingMs = 0;
       this.lastPraise = null;
+      if (this.hammerMode) {
+        this.hammerMode = false;
+        this.emit({ type: 'hammer_mode_changed', active: false });
+      }
 
       this.status = isDeadlocked(this.board) ? 'deadlocked' : 'playing';
       this.mascotMood =
@@ -699,6 +740,243 @@ export class GameSession {
     this.haptics.light();
     this.emit({ type: 'hint_shown', tileId: winningTileId });
     return winningTileId;
+  }
+
+  /**
+   * Toggle Jade Hammer targeting mode. If hammersRemaining === 0 when turning on,
+   * presents the 'hammer' rewarded ad placement and grants +1 hammer on completion.
+   */
+  async toggleHammerMode(): Promise<boolean> {
+    if (this.status !== 'playing' && this.status !== 'deadlocked') {
+      return false;
+    }
+    if (this.hammerMode) {
+      this.hammerMode = false;
+      this.emit({ type: 'hammer_mode_changed', active: false });
+      return false;
+    }
+
+    if (this.progress.hammersRemaining > 0) {
+      this.hammerMode = true;
+      this.haptics.light();
+      this.emit({ type: 'hammer_mode_changed', active: true });
+      return true;
+    }
+
+    if (this.hammerAdInFlight) {
+      return false;
+    }
+
+    const runId = this.runId;
+    this.hammerAdInFlight = true;
+    try {
+      const res = await this.ads.showRewarded('hammer');
+      const postStatus: SessionStatus = this.status;
+      if (
+        !res.rewarded ||
+        runId !== this.runId ||
+        (postStatus !== 'playing' && postStatus !== 'deadlocked')
+      ) {
+        return false;
+      }
+
+      this.progress = {
+        ...this.progress,
+        hammersRemaining: this.progress.hammersRemaining + 1,
+      };
+      this.persistProgress();
+      this.emit({ type: 'progress_changed', progress: this.getProgress() });
+
+      this.hammerMode = true;
+      this.haptics.medium();
+      this.emit({ type: 'hammer_mode_changed', active: true });
+      return true;
+    } finally {
+      this.hammerAdInFlight = false;
+    }
+  }
+
+  /**
+   * Strike a single tile directly with the Jade Hammer: thaws frozen tiles or shatters
+   * any thawed arrow/seal, consuming 1 hammer and pushing an undo snapshot.
+   */
+  useHammerOnTile(tileId: number, nowMs?: number): HammerOutcome {
+    if (
+      (this.status !== 'playing' && this.status !== 'deadlocked') ||
+      this.animatingTileIds.has(tileId) ||
+      this.progress.hammersRemaining <= 0
+    ) {
+      return {
+        status: 'invalid',
+        nextBoard: cloneBoard(this.board),
+        targetTileId: tileId,
+        newlyFreedCount: 0,
+      };
+    }
+
+    const target = this.board.tiles.find((t) => t.id === tileId);
+    const outcome = applyHammerToTile(this.board, tileId);
+    if (outcome.status === 'invalid' || !target) {
+      return outcome;
+    }
+
+    this.undoStack.push({
+      board: cloneBoard(this.board),
+      tilesCleared: this.tilesCleared,
+      frozenThawedCount: this.frozenThawedCount,
+      spinnersClearedCount: this.spinnersClearedCount,
+      sealsShatteredCount: this.sealsShatteredCount,
+    });
+
+    this.progress = {
+      ...this.progress,
+      hammersRemaining: Math.max(0, this.progress.hammersRemaining - 1),
+    };
+    this.persistProgress();
+    this.emit({ type: 'progress_changed', progress: this.getProgress() });
+
+    if (this.hammerMode) {
+      this.hammerMode = false;
+      this.emit({ type: 'hammer_mode_changed', active: false });
+    }
+
+    this.board = outcome.nextBoard;
+    this.activeHintTileId = null;
+    this.idleMs = 0;
+    this.hintPulseActive = false;
+
+    if (outcome.status === 'thawed') {
+      this.frozenThawedCount += 1;
+    } else if (target.kind === 'seal') {
+      this.sealsShatteredCount += 1;
+    } else {
+      this.tilesCleared += 1;
+      if (target.spinner) {
+        this.spinnersClearedCount += 1;
+      }
+    }
+
+    this.audio.playShatter();
+    this.haptics.heavy();
+
+    const won = isBoardWon(this.board);
+    const deadlocked = !won && isDeadlocked(this.board);
+
+    if (won) {
+      this.completeLevelWin(nowMs);
+    } else if (deadlocked) {
+      this.status = 'deadlocked';
+      this.mascotMood = 'worried';
+    } else {
+      this.status = 'playing';
+      this.mascotMood = this.feverActive ? 'fever' : 'happy';
+    }
+
+    this.emit({
+      type: 'hammer_used',
+      tileId,
+      action: outcome.status,
+      board: cloneBoard(this.board),
+    });
+
+    if (won && this.lastReward) {
+      this.emit({ type: 'level_won', result: this.lastReward });
+    } else if (deadlocked) {
+      this.emit({ type: 'deadlocked' });
+    }
+
+    return outcome;
+  }
+
+  /**
+   * Re-orient remaining thawed arrows into a guaranteed-solvable board layout.
+   * Watches the 'shuffle' rewarded ad if shufflesRemaining === 0.
+   */
+  async useShuffle(seed?: number): Promise<boolean> {
+    if (this.shuffleInFlight) {
+      return false;
+    }
+    if ((this.status !== 'playing' && this.status !== 'deadlocked') || isBoardWon(this.board)) {
+      return false;
+    }
+
+    const runId = this.runId;
+    this.shuffleInFlight = true;
+    try {
+      let grantedViaAd = false;
+      if (this.progress.shufflesRemaining === 0) {
+        const res = await this.ads.showRewarded('shuffle');
+        const postStatus: SessionStatus = this.status;
+        if (
+          !res.rewarded ||
+          runId !== this.runId ||
+          (postStatus !== 'playing' && postStatus !== 'deadlocked') ||
+          isBoardWon(this.board)
+        ) {
+          return false;
+        }
+        this.progress = {
+          ...this.progress,
+          shufflesRemaining: this.progress.shufflesRemaining + 1,
+        };
+        grantedViaAd = true;
+      }
+
+      const shuffleSeed =
+        seed ??
+        ((this.levelDef.seed ^
+          Math.imul(this.tilesCleared + 1, 2654435761) ^
+          Math.imul(this.undoStack.length + 1, 1013904223)) >>>
+          0);
+      const outcome = shuffleBoardToSolvable(this.board, shuffleSeed);
+      if (!outcome.shuffled) {
+        if (grantedViaAd) {
+          this.persistProgress();
+          this.emit({ type: 'progress_changed', progress: this.getProgress() });
+        }
+        return false;
+      }
+
+      this.undoStack.push({
+        board: cloneBoard(this.board),
+        tilesCleared: this.tilesCleared,
+        frozenThawedCount: this.frozenThawedCount,
+        spinnersClearedCount: this.spinnersClearedCount,
+        sealsShatteredCount: this.sealsShatteredCount,
+      });
+
+      this.progress = {
+        ...this.progress,
+        shufflesRemaining: Math.max(0, this.progress.shufflesRemaining - 1),
+      };
+      this.persistProgress();
+      this.emit({ type: 'progress_changed', progress: this.getProgress() });
+
+      if (this.hammerMode) {
+        this.hammerMode = false;
+        this.emit({ type: 'hammer_mode_changed', active: false });
+      }
+
+      this.board = outcome.nextBoard;
+      this.animatingTileIds.clear();
+      this.activeHintTileId = null;
+      this.idleMs = 0;
+      this.hintPulseActive = false;
+
+      this.status = isDeadlocked(this.board) ? 'deadlocked' : 'playing';
+      this.mascotMood =
+        this.status === 'deadlocked' ? 'worried' : this.feverActive ? 'fever' : 'happy';
+
+      this.haptics.medium();
+      this.emit({
+        type: 'board_shuffled',
+        board: cloneBoard(this.board),
+        changedTileIds: [...outcome.changedTileIds],
+      });
+      return true;
+    } finally {
+      this.shuffleInFlight = false;
+    }
   }
 
   async reviveWithAd(): Promise<boolean> {
@@ -844,6 +1122,80 @@ export class GameSession {
     return res;
   }
 
+  claimStarChest(): StarChestResult {
+    const res = claimStarChestProgress(this.progress);
+    if (!res.claimed) {
+      return res;
+    }
+    this.progress = res.progress;
+    this.persistProgress();
+    this.audio.playChestOpen();
+    this.haptics.medium();
+    this.emit({
+      type: 'star_chest_claimed',
+      stones: res.spiritStones,
+      hints: res.hints,
+      hammers: res.hammers,
+      shuffles: res.shuffles,
+    });
+    this.emit({ type: 'progress_changed', progress: this.getProgress() });
+    return {
+      ...res,
+      progress: this.getProgress(),
+    };
+  }
+
+  canSpinAlchemyFree(todayIso?: string): boolean {
+    return canSpinAlchemyFreeProgress(this.progress, todayIso ?? getTodayIsoDate(this.now()));
+  }
+
+  canSpinAlchemyAd(todayIso?: string): boolean {
+    return canSpinAlchemyAdProgress(this.progress, todayIso ?? getTodayIsoDate(this.now()));
+  }
+
+  async spinAlchemyFurnace(
+    slotIndexOverride?: number,
+    todayIsoOverride?: string,
+  ): Promise<AlchemySpinResult | null> {
+    const todayIso = todayIsoOverride ?? getTodayIsoDate(this.now());
+    const isFree = this.canSpinAlchemyFree(todayIso);
+    const isAd = !isFree && this.canSpinAlchemyAd(todayIso);
+    if (!isFree && !isAd) {
+      return null;
+    }
+
+    if (isAd) {
+      const adRes = await this.ads.showRewarded('alchemy_spin');
+      if (!adRes.rewarded) {
+        return null;
+      }
+    }
+
+    const slotIndex =
+      slotIndexOverride !== undefined
+        ? slotIndexOverride
+        : Math.floor(Math.random() * ALCHEMY_REWARDS.length);
+    const res = spinAlchemyFurnaceProgress(this.progress, todayIso, slotIndex, isAd);
+    if (!res.spun) {
+      return null;
+    }
+
+    this.progress = res.progress;
+    this.persistProgress();
+    this.audio.playChestOpen();
+    this.haptics.medium();
+    this.emit({
+      type: 'alchemy_spun',
+      slotIndex: res.slotIndex,
+      reward: { ...res.reward },
+    });
+    this.emit({ type: 'progress_changed', progress: this.getProgress() });
+    return {
+      ...res,
+      progress: this.getProgress(),
+    };
+  }
+
   getWeeklyBracket(now?: Date): WeeklyBracketSnapshot {
     const evalDate = now ?? new Date(this.now());
     return buildWeeklyBracket(this.progress, evalDate);
@@ -874,6 +1226,19 @@ export class GameSession {
       ...res,
       nextProgress: this.getProgress(),
     };
+  }
+
+  setLocale(locale: Locale): boolean {
+    if (!SUPPORTED_LOCALES.includes(locale)) {
+      return false;
+    }
+    this.progress = {
+      ...this.progress,
+      locale,
+    };
+    this.persistProgress();
+    this.emit({ type: 'progress_changed', progress: this.getProgress() });
+    return true;
   }
 
   toggleLocale(): Locale {
@@ -949,6 +1314,97 @@ export class GameSession {
     this.frozenThawedCount = 0;
     this.spinnersClearedCount = 0;
     this.sealsShatteredCount = 0;
+    this.mistakesThisLevel = 0;
+
+    this.feverCharge = 0;
+    this.feverActive = false;
+    this.feverRemainingMs = 0;
+    this.feverTriggeredThisLevel = false;
+    this.hammerMode = false;
+  }
+
+  private computeStarsPreview(): 1 | 2 | 3 {
+    return this.mistakesThisLevel === 0 ? 3 : this.mistakesThisLevel === 1 ? 2 : 1;
+  }
+
+  private completeLevelWin(nowMs?: number): void {
+    this.status = 'won';
+    this.mascotMood = this.isBreakthroughTrial ? 'ascend' : 'ecstatic';
+    this.comboRemainingMs = 0;
+    this.feverRemainingMs = 0;
+
+    const endMs = nowMs ?? this.now();
+    const durationSec = Math.max(0.1, (endMs - this.levelStartMs) / 1000);
+    const completion = applyLevelCompletion(this.progress, {
+      levelId: this.levelDef.id,
+      tilesCleared: this.tilesCleared,
+      maxCombo: this.maxCombo,
+      heartsLeft: this.hearts,
+      durationSec,
+      mistakes: this.mistakesThisLevel,
+      feverTriggered: this.feverTriggeredThisLevel,
+      frozenThawed: this.frozenThawedCount,
+      spinnersCleared: this.spinnersClearedCount,
+      sealsShattered: this.sealsShatteredCount,
+      isDaily: Boolean(this.levelDef.isDaily),
+      dailyDate: this.levelDef.dailyDate,
+      isBreakthrough: this.isBreakthroughTrial,
+    });
+
+    const scoreGain = calculateStageLeaderboardScore({
+      levelId: this.levelDef.id,
+      maxCombo: this.maxCombo,
+      heartsLeft: this.hearts,
+      durationSec,
+      isBossStage: Boolean(this.levelDef.isBossStage),
+      isBreakthrough: this.isBreakthroughTrial,
+      isDaily: Boolean(this.levelDef.isDaily),
+    });
+    const lbWin = recordWeeklyLeagueWin(
+      completion.nextProgress,
+      scoreGain,
+      new Date(endMs),
+    );
+
+    this.progress = lbWin.nextProgress;
+    this.lastLeaderboardDelta = {
+      scoreGain: lbWin.scoreGain,
+      previousRank: lbWin.previousRank,
+      newRank: lbWin.newRank,
+      rankDelta: lbWin.rankDelta,
+    };
+    this.lastReward = {
+      ...completion,
+      nextProgress: this.progress,
+    };
+    this.canClaimDoubleQi = true;
+    if (
+      !this.isBreakthroughTrial &&
+      !completion.breakthroughCompleted &&
+      !completion.breakthroughArmed
+    ) {
+      this.levelsSinceLastAd += 1;
+    }
+    this.persistProgress();
+
+    if (this.progress.weeklyLeague) {
+      void this.leaderboard
+        .submitWeeklyScore(
+          this.progress.weeklyLeague.weeklyScore,
+          this.progress.weeklyLeague.tierId,
+        )
+        .catch(() => false);
+    }
+
+    if (completion.breakthroughCompleted) {
+      this.audio.playBreakthrough();
+      this.haptics.heavy();
+    } else if (this.levelDef.isBossStage) {
+      this.haptics.heavy();
+    } else {
+      this.audio.playWin();
+      this.haptics.medium();
+    }
   }
 
   private isBreakthroughContext(): boolean {
