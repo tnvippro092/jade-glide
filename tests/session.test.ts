@@ -519,7 +519,7 @@ describe('GameSession', () => {
     expect(chest.ok).toBe(true);
     expect(chest.spiritStonesAwarded).toBe(70);
     expect(session.getProgress().spiritStones).toBe(70);
-    expect(session.getProgress().hintsRemaining).toBe(4);
+    expect(session.getProgress().hintsRemaining).toBe(3);
     expect(session.claimChest(5).ok).toBe(false);
 
     // Win a level
@@ -576,8 +576,8 @@ describe('GameSession', () => {
     });
     const interstitialSpy = vi.spyOn(ads, 'maybeShowInterstitial');
 
-    // Simulate 3 completed non-breakthrough levels so levelsSinceLastAd >= 3
-    for (const lvl of [5, 6, 7]) {
+    // Simulate 4 completed non-breakthrough levels so levelsSinceLastAd >= 4 (gentle pacing on L6-L14)
+    for (const lvl of [5, 6, 7, 8]) {
       session.startCustomBoard({
         id: lvl,
         seed: lvl,
@@ -586,25 +586,27 @@ describe('GameSession', () => {
       session.tapTile(1);
     }
 
-    // Start Level 8
-    session.startLevel(8);
+    // Start Level 9
+    session.startLevel(9);
     await session.restartLevel(500_000);
     expect(interstitialSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        levelId: 8,
+        levelId: 9,
         isFirstRestart: true,
         isBreakthroughContext: false,
+        isBossContext: false,
       }),
     );
     expect(interstitialSpy).toHaveLastReturnedWith(false);
 
-    // 2nd restart at Level 8 allows interstitial
+    // 2nd restart at Level 9 allows interstitial
     await session.restartLevel(500_000);
     expect(interstitialSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        levelId: 8,
+        levelId: 9,
         isFirstRestart: false,
         isBreakthroughContext: false,
+        isBossContext: false,
       }),
     );
     expect(interstitialSpy).toHaveLastReturnedWith(true);
@@ -679,14 +681,14 @@ describe('GameSession', () => {
     expect(dailyState.isBreakthroughTrial).toBe(false);
   });
 
-  it('preserves Levels 1-4 interstitial grace period in advanceToNextLevel and skips Daily Challenges', () => {
+  it('preserves Levels 1-5 interstitial grace period, blocks Boss victory interstitials, and skips Daily Challenges', () => {
     const { session, ads } = makeHarness({
       progress: { ...createInitialProgress('vi'), highestLevel: 1 },
     });
     const interstitialSpy = vi.spyOn(ads, 'maybeShowInterstitial');
 
-    // Clear Levels 1..4 cleanly so levelsSinceLastAd >= 3 when reaching Level 4 completion
-    for (const lvl of [1, 2, 3, 4]) {
+    // Clear Levels 1..5 cleanly so levelsSinceLastAd >= 4 when reaching Level 5 completion
+    for (const lvl of [1, 2, 3, 4, 5]) {
       session.startCustomBoard({
         id: lvl,
         seed: lvl,
@@ -695,15 +697,30 @@ describe('GameSession', () => {
       session.tapTile(1);
     }
 
-    expect(session.getProgress().highestLevel).toBe(5);
+    expect(session.getProgress().highestLevel).toBe(6);
     session.advanceToNextLevel(500_000);
-    // Must evaluate completed levelId 4 (< 5), NOT highestLevel 5, so 0 interstitials fire after Level 4
+    // Must evaluate completed levelId 5 (< 6), NOT highestLevel 6, so 0 interstitials fire after Level 5
     expect(interstitialSpy).toHaveBeenCalledTimes(1);
     expect(interstitialSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({ levelId: 4 }),
+      expect.objectContaining({ levelId: 5, isBossContext: false }),
     );
     expect(interstitialSpy).toHaveLastReturnedWith(false);
-    expect(session.getState().levelDef.id).toBe(5);
+    expect(session.getState().levelDef.id).toBe(6);
+
+    // Completing a Boss stage (Level 10) must NEVER fire interstitial on advanceToNextLevel
+    interstitialSpy.mockClear();
+    session.startCustomBoard({
+      id: 10,
+      seed: 10,
+      isBossStage: true,
+      board: { rows: 3, cols: 3, tiles: [makeTile({ id: 1, row: 0, col: 0, dir: 'up' })] },
+    });
+    session.tapTile(1);
+    session.advanceToNextLevel(700_000);
+    expect(interstitialSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ levelId: 10, isBossContext: true }),
+    );
+    expect(interstitialSpy).toHaveLastReturnedWith(false);
 
     // Completing Daily Challenge must not fire interstitial on advanceToNextLevel
     interstitialSpy.mockClear();
@@ -1043,8 +1060,8 @@ describe('GameSession', () => {
     expect(chest.claimed).toBe(true);
     expect(chest.spiritStones).toBe(120);
     expect(session.getProgress().starChestProgress).toBe(1);
-    expect(session.getProgress().hammersRemaining).toBe(3);
-    expect(session.getProgress().shufflesRemaining).toBe(3);
+    expect(session.getProgress().hammersRemaining).toBe(2);
+    expect(session.getProgress().shufflesRemaining).toBe(2);
     expect(events.some((e) => e.type === 'star_chest_claimed')).toBe(true);
 
     // Alchemy Furnace: 1st spin is free (no ad), 2nd spin watches 'alchemy_spin', 3rd returns null
@@ -1507,5 +1524,41 @@ describe('GameSession', () => {
     session.tapTile(2);
     expect(session.getState().status).toBe('lost');
     expect(setTensionSpy).toHaveBeenLastCalledWith(0, false);
+  });
+
+  it('supports one-time custom leaderboard player rename, persists it, emits player_renamed, and updates Weekly Bracket', () => {
+    const nowMs = Date.UTC(2026, 11, 10, 12, 0, 0);
+    const { session, storage } = makeHarness({
+      progress: createInitialProgress('vi', new Date(nowMs)),
+      nowMs: () => nowMs,
+    });
+    const events: SessionEvent[] = [];
+    session.subscribe((ev) => events.push(ev));
+
+    // Invalid name rejected without persisting or emitting
+    const bad = session.renamePlayerOnce('<>');
+    expect(bad.ok).toBe(false);
+    expect(bad.reason).toBe('invalid_name');
+    expect(events).toHaveLength(0);
+
+    // First valid rename succeeds, persists, emits player_renamed + progress_changed, and shows on Weekly Bracket
+    const ok = session.renamePlayerOnce('  Thanh   Vân  ');
+    expect(ok.ok).toBe(true);
+    expect(ok.playerName).toBe('Thanh Vân');
+    expect(session.getProgress().playerName).toBe('Thanh Vân');
+    expect(session.getProgress().hasChangedName).toBe(true);
+    expect(JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY)!).playerName).toBe('Thanh Vân');
+    expect(JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY)!).hasChangedName).toBe(true);
+    expect(events.some((e) => e.type === 'player_renamed' && e.playerName === 'Thanh Vân')).toBe(true);
+    expect(events.some((e) => e.type === 'progress_changed' && e.progress.playerName === 'Thanh Vân')).toBe(true);
+
+    const bracket = session.getWeeklyBracket(new Date(nowMs));
+    expect(bracket.participants.find((p) => p.isPlayer)?.name).toBe('Thanh Vân');
+
+    // Second rename fails with already_changed
+    const second = session.renamePlayerOnce('Bạch Đế');
+    expect(second.ok).toBe(false);
+    expect(second.reason).toBe('already_changed');
+    expect(session.getProgress().playerName).toBe('Thanh Vân');
   });
 });

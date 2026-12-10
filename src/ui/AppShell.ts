@@ -21,6 +21,7 @@ import {
   STAR_CHEST_STONES,
   getCultivationBarRatio,
 } from '../game/cultivation';
+import { getLevelDifficultyTier } from '../game/generator';
 import { getLeagueTierById } from '../game/leaderboard';
 import { ThreeGameRenderer } from '../game/renderer3d';
 import {
@@ -322,6 +323,35 @@ export class AppShell {
     this.session.music.setPaused(document.hidden);
   };
 
+  private readonly handleRootSubmit = (event: SubmitEvent): void => {
+    const form = (event.target as HTMLElement | null)?.closest<HTMLFormElement>(
+      'form[data-action="submit-rename"]',
+    );
+    if (!form) {
+      return;
+    }
+    event.preventDefault();
+    const input = form.querySelector<HTMLInputElement>('input[name="playerName"]');
+    const val = input?.value ?? '';
+    const res = this.session.renamePlayerOnce(val);
+    const locale = this.session.getProgress().locale;
+    if (res.ok) {
+      this.showToast(
+        t(locale, 'league.renameSuccess', { name: res.playerName ?? '' }),
+        'gold',
+      );
+      if (this.activeModal === 'leaderboard') {
+        this.renderModal();
+        this.scrollPlayerRankIntoView();
+      }
+    } else if (res.reason === 'already_changed') {
+      this.showToast(t(locale, 'league.renameAlreadyUsed'));
+    } else {
+      this.showToast(t(locale, 'league.renameInvalid'), 'danger');
+      input?.focus();
+    }
+  };
+
   constructor(root: HTMLElement, session: GameSession, renderer?: ThreeGameRenderer) {
     this.root = root;
     this.session = session;
@@ -393,6 +423,7 @@ export class AppShell {
     window.removeEventListener('pointerdown', this.handleFirstInteraction);
     window.removeEventListener('keydown', this.handleFirstInteraction);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    this.root.removeEventListener('submit', this.handleRootSubmit);
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -490,6 +521,9 @@ export class AppShell {
         void this.handleUiAction('skip-boss-finale', this.bossSkipOverlayEl.dataset);
       }
     });
+
+    this.root.removeEventListener('submit', this.handleRootSubmit);
+    this.root.addEventListener('submit', this.handleRootSubmit);
   }
 
   private async handleUiAction(action: string, data: DOMStringMap): Promise<void> {
@@ -1196,6 +1230,13 @@ export class AppShell {
         this.renderHome();
         break;
       }
+      case 'player_renamed': {
+        if (this.activeModal === 'leaderboard') {
+          this.renderModal();
+          this.scrollPlayerRankIntoView();
+        }
+        break;
+      }
       case 'double_qi_claimed':
       case 'progress_changed': {
         this.renderHome();
@@ -1822,9 +1863,12 @@ export class AppShell {
         const isCompleted = level < progress.highestLevel;
         const isActive = level === progress.highestLevel;
         const isBossNode = level % 10 === 0;
+        const diffTier = getLevelDifficultyTier(level);
+        const isHardNode = !isCompleted && !isBossNode && diffTier === 'hard';
         const discClass = [
           isCompleted ? 'is-completed' : isActive ? 'is-active' : 'is-locked',
           isBossNode ? 'is-boss-node' : '',
+          isHardNode ? 'is-hard-node' : '',
         ]
           .filter(Boolean)
           .join(' ');
@@ -2090,13 +2134,23 @@ export class AppShell {
     const locale = progress.locale;
     const evoStage = getDragonEvolutionStage(progress.realmId);
 
+    const diffTier =
+      !state.levelDef.isDaily && !state.isBreakthroughTrial && !state.isBossStage
+        ? getLevelDifficultyTier(state.levelDef.id)
+        : 'normal';
+
+    const baseStageLabel = t(locale, 'hud.level', { level: state.levelDef.id });
     const stageLabel = state.levelDef.isDaily
       ? t(locale, 'hud.dailyBadge')
       : state.isBreakthroughTrial
-        ? `${t(locale, 'hud.level', { level: state.levelDef.id })} · ${t(locale, 'hud.breakthroughBadge')}`
+        ? `${baseStageLabel} · ${t(locale, 'hud.breakthroughBadge')}`
         : state.isBossStage
-          ? `${t(locale, 'hud.level', { level: state.levelDef.id })} · ${t(locale, 'hud.bossStageBadge')}`
-          : t(locale, 'hud.level', { level: state.levelDef.id });
+          ? `${baseStageLabel} · ${t(locale, 'hud.bossStageBadge')}`
+          : diffTier === 'super_hard'
+            ? `${baseStageLabel} · ${t(locale, 'hud.superHardStage')}`
+            : diffTier === 'hard'
+              ? `${baseStageLabel} · ${t(locale, 'hud.hardStage')}`
+              : baseStageLabel;
 
     const stageClass = state.levelDef.isDaily
       ? 'is-daily'
@@ -2104,7 +2158,11 @@ export class AppShell {
         ? 'is-breakthrough'
         : state.isBossStage
           ? 'is-boss'
-          : '';
+          : diffTier === 'super_hard'
+            ? 'is-super-hard'
+            : diffTier === 'hard'
+              ? 'is-hard'
+              : '';
 
     const totalArrows = Math.max(1, countArrowTiles(state.levelDef.board));
     const remainingArrows = countArrowTiles(state.board);
@@ -2538,6 +2596,7 @@ export class AppShell {
             <div class="modal-center-hero">
               ${renderDragonMascot('worried', 'modal-dragon-sprite', evoStage)}
               <p class="modal-subtitle">${escapeHtml(t(locale, 'defeat.subtitle'))}</p>
+              <p class="modal-fair-hint">${escapeHtml(t(locale, 'ad.fairRewardHint'))}</p>
             </div>
             <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="revive-ad">
               ${renderStudioIcon('heart', 'chip-studio-icon')}
@@ -2868,140 +2927,7 @@ export class AppShell {
         </div>
       `;
     } else if (this.activeModal === 'leaderboard') {
-      const snapshot = this.session.getWeeklyBracket();
-      const tierName = locale === 'vi' ? snapshot.tier.nameVi : snapshot.tier.nameEn;
-      const weekNum = formatWeekNumber(snapshot.weekId);
-      const { d, h } = formatRemainingDaysHours(snapshot.timeRemainingMs);
-      const countdownText = t(locale, 'league.countdown', { d, h });
-
-      const pending = snapshot.pendingPromotionReward;
-      let rewardCardHtml = '';
-      if (pending) {
-        const toTierDef = getLeagueTierById(pending.toTier);
-        const toTierName = locale === 'vi' ? toTierDef.nameVi : toTierDef.nameEn;
-        const bannerText =
-          pending.fromTier === 4 && pending.toTier === 4
-            ? t(locale, 'league.rewardChampionBanner', {
-                rank: pending.rank,
-                tier: toTierName,
-                stones: pending.spiritStones,
-                hints: pending.hints,
-              })
-            : t(locale, 'league.rewardBanner', {
-                rank: pending.rank,
-                tier: toTierName,
-                stones: pending.spiritStones,
-                hints: pending.hints,
-              });
-        rewardCardHtml = `
-          <div class="league-reward-card">
-            <div class="league-reward-head">
-              ${renderStudioIcon('crown', 'chip-studio-icon')}
-              <span>${escapeHtml(t(locale, 'league.rewardTitle'))}</span>
-            </div>
-            <p class="league-reward-desc">${escapeHtml(bannerText)}</p>
-            <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="claim-weekly-reward">
-              ${renderStudioIcon('stone', 'chip-studio-icon')}
-              <span>${escapeHtml(t(locale, 'league.claimReward'))}</span>
-            </button>
-          </div>
-        `;
-      }
-
-      const promoDividerLabel =
-        snapshot.tierId < 4
-          ? (() => {
-              const nextTier = getLeagueTierById((snapshot.tierId + 1) as LeagueTierId);
-              const nextTierName = locale === 'vi' ? nextTier.nameVi : nextTier.nameEn;
-              return t(locale, 'league.promoZone', {
-                tier: nextTierName,
-                stones: snapshot.tier.promotionReward.spiritStones,
-                hints: snapshot.tier.promotionReward.hints,
-              });
-            })()
-          : t(locale, 'league.championZone', {
-              tier: tierName,
-              stones: snapshot.tier.promotionReward.spiritStones,
-              hints: snapshot.tier.promotionReward.hints,
-            });
-
-      const rowsHtml = snapshot.participants
-        .map((row) => {
-          const realmDef = getRealmById(row.realmId);
-          const realmLabel = locale === 'vi' ? realmDef.nameVi : realmDef.nameEn;
-          const rankCellHtml =
-            row.rank <= 3
-              ? `${svgCrownIcon(row.rank as 1 | 2 | 3)}<span class="league-rank-num is-top3">#${row.rank}</span>`
-              : `<span class="league-rank-num ${row.inPromotionZone ? 'is-promo' : ''}">#${row.rank}</span>`;
-          const displayName = row.isPlayer ? t(locale, 'league.youTag') : row.name;
-          const rowClasses = [
-            'league-row',
-            row.rank <= 3 ? 'is-top3' : '',
-            row.isPlayer ? 'is-player' : '',
-          ]
-            .filter(Boolean)
-            .join(' ');
-          const formattedScore = row.score.toLocaleString(locale);
-
-          const dividerHtml =
-            row.rank === 5
-              ? `<div class="league-promo-divider">${escapeHtml(promoDividerLabel)}</div>`
-              : '';
-
-          return `
-            <div class="${rowClasses}">
-              <div class="league-rank-cell">${rankCellHtml}</div>
-              <div class="league-player-meta">
-                <span class="league-player-name">${escapeHtml(displayName)}</span>
-                <span class="league-player-realm">${escapeHtml(realmLabel)}</span>
-              </div>
-              <div class="league-score-val">${escapeHtml(t(locale, 'league.scoreUnit', { score: formattedScore }))}</div>
-            </div>
-            ${dividerHtml}
-          `;
-        })
-        .join('');
-
-      const rankStatusText = snapshot.inPromotionZone
-        ? t(locale, 'league.inPromoTag')
-        : t(locale, 'league.pointsToTop5', {
-            pts: snapshot.pointsToTop5.toLocaleString(locale),
-          });
-
-      const nativeBtnHtml = this.session.leaderboard.isAvailable()
-        ? `<button type="button" class="btn-reset modal-btn game-btn-porcelain tactile" data-action="open-native-leaderboard">${escapeHtml(t(locale, 'league.nativeBtn'))}</button>`
-        : '';
-
-      cardHtml = `
-        <div class="modal-card game-modal-card is-league">
-          <div class="modal-header">
-            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'league.title'))}</h2>
-            <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'league.close'))}">
-              ${renderCloseSvg()}
-            </button>
-          </div>
-          <div class="modal-body">
-            <div class="league-summary">
-              <div class="league-summary-top">
-                <div class="league-tier-title">
-                  ${renderStudioIcon('crown', 'chip-studio-icon')}
-                  <span>${escapeHtml(tierName)} · ${escapeHtml(t(locale, 'league.weekTag', { week: weekNum }))}</span>
-                </div>
-                <span class="league-countdown-pill">${escapeHtml(countdownText)}</span>
-              </div>
-              <div class="league-summary-sub">
-                <span class="league-rank-pill">${escapeHtml(t(locale, 'league.rankPill', { rank: snapshot.playerRank }))}</span>
-                <span class="league-status-text ${snapshot.inPromotionZone ? 'is-promo' : ''}">${escapeHtml(rankStatusText)}</span>
-              </div>
-            </div>
-            ${rewardCardHtml}
-            <div class="league-list">
-              ${rowsHtml}
-            </div>
-            ${nativeBtnHtml}
-          </div>
-        </div>
-      `;
+      cardHtml = this.renderLeaderboardModal(progress, locale);
     } else if (this.activeModal === 'realms') {
       cardHtml = this.renderRealmsModal(progress, locale);
     } else if (this.activeModal === 'streak') {
@@ -3120,6 +3046,7 @@ export class AppShell {
                     : t(locale, 'ad.mockBody', { seconds: secs }),
                 )}
               </p>
+              <p class="modal-fair-hint">${escapeHtml(t(locale, 'ad.fairRewardHint'))}</p>
             </div>
             <div class="ad-progress-track">
               <div class="ad-progress-fill" style="width: ${pct}%"></div>
@@ -3142,6 +3069,180 @@ export class AppShell {
 
     this.modalBackdropEl.classList.remove('is-hidden');
     this.modalBackdropEl.innerHTML = cardHtml;
+  }
+
+  private renderLeaderboardModal(progress: PlayerProgress, locale: Locale): string {
+    const snapshot = this.session.getWeeklyBracket();
+    const tierName = locale === 'vi' ? snapshot.tier.nameVi : snapshot.tier.nameEn;
+    const weekNum = formatWeekNumber(snapshot.weekId);
+    const { d, h } = formatRemainingDaysHours(snapshot.timeRemainingMs);
+    const countdownText = t(locale, 'league.countdown', { d, h });
+
+    const pending = snapshot.pendingPromotionReward;
+    let rewardCardHtml = '';
+    if (pending) {
+      const toTierDef = getLeagueTierById(pending.toTier);
+      const toTierName = locale === 'vi' ? toTierDef.nameVi : toTierDef.nameEn;
+      const bannerText =
+        pending.fromTier === 4 && pending.toTier === 4
+          ? t(locale, 'league.rewardChampionBanner', {
+              rank: pending.rank,
+              tier: toTierName,
+              stones: pending.spiritStones,
+              hints: pending.hints,
+            })
+          : t(locale, 'league.rewardBanner', {
+              rank: pending.rank,
+              tier: toTierName,
+              stones: pending.spiritStones,
+              hints: pending.hints,
+            });
+      rewardCardHtml = `
+        <div class="league-reward-card">
+          <div class="league-reward-head">
+            ${renderStudioIcon('crown', 'chip-studio-icon')}
+            <span>${escapeHtml(t(locale, 'league.rewardTitle'))}</span>
+          </div>
+          <p class="league-reward-desc">${escapeHtml(bannerText)}</p>
+          <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="claim-weekly-reward">
+            ${renderStudioIcon('stone', 'chip-studio-icon')}
+            <span>${escapeHtml(t(locale, 'league.claimReward'))}</span>
+          </button>
+        </div>
+      `;
+    }
+
+    const customPlayerName = progress.playerName?.trim();
+    const renameBannerHtml = !progress.hasChangedName
+      ? `
+        <div class="league-rename-card">
+          <div class="league-rename-title">${escapeHtml(t(locale, 'league.renameTitle'))}</div>
+          <form class="league-rename-form" data-action="submit-rename">
+            <input
+              type="text"
+              class="league-rename-input"
+              name="playerName"
+              maxlength="18"
+              autocomplete="off"
+              placeholder="${escapeHtml(t(locale, 'league.renamePlaceholder'))}"
+              aria-label="${escapeHtml(t(locale, 'league.renameTitle'))}"
+            />
+            <button type="submit" class="btn-reset league-rename-btn game-btn-gold tactile">
+              ${escapeHtml(t(locale, 'league.renameSubmit'))}
+            </button>
+          </form>
+        </div>
+      `
+      : `
+        <div class="league-rename-sealed">
+          <span class="league-rename-sealed-icon" aria-hidden="true">${renderCheckSvg()}</span>
+          <span class="league-rename-sealed-text">${escapeHtml(
+            t(locale, 'league.renameLocked', {
+              name: customPlayerName && customPlayerName.length > 0 ? customPlayerName : t(locale, 'league.youTag'),
+            }),
+          )}</span>
+        </div>
+      `;
+
+    const promoDividerLabel =
+      snapshot.tierId < 4
+        ? (() => {
+            const nextTier = getLeagueTierById((snapshot.tierId + 1) as LeagueTierId);
+            const nextTierName = locale === 'vi' ? nextTier.nameVi : nextTier.nameEn;
+            return t(locale, 'league.promoZone', {
+              tier: nextTierName,
+              stones: snapshot.tier.promotionReward.spiritStones,
+              hints: snapshot.tier.promotionReward.hints,
+            });
+          })()
+        : t(locale, 'league.championZone', {
+            tier: tierName,
+            stones: snapshot.tier.promotionReward.spiritStones,
+            hints: snapshot.tier.promotionReward.hints,
+          });
+
+    const rowsHtml = snapshot.participants
+      .map((row) => {
+        const realmDef = getRealmById(row.realmId);
+        const realmLabel = locale === 'vi' ? realmDef.nameVi : realmDef.nameEn;
+        const rankCellHtml =
+          row.rank <= 3
+            ? `${svgCrownIcon(row.rank as 1 | 2 | 3)}<span class="league-rank-num is-top3">#${row.rank}</span>`
+            : `<span class="league-rank-num ${row.inPromotionZone ? 'is-promo' : ''}">#${row.rank}</span>`;
+        const displayName = row.isPlayer
+          ? customPlayerName && customPlayerName.length > 0
+            ? customPlayerName
+            : t(locale, 'league.youTag')
+          : row.name;
+        const rowClasses = [
+          'league-row',
+          row.rank <= 3 ? 'is-top3' : '',
+          row.isPlayer ? 'is-player' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const formattedScore = row.score.toLocaleString(locale);
+
+        const dividerHtml =
+          row.rank === 5
+            ? `<div class="league-promo-divider">${escapeHtml(promoDividerLabel)}</div>`
+            : '';
+
+        return `
+          <div class="${rowClasses}">
+            <div class="league-rank-cell">${rankCellHtml}</div>
+            <div class="league-player-meta">
+              <span class="league-player-name">${escapeHtml(displayName)}</span>
+              <span class="league-player-realm">${escapeHtml(realmLabel)}</span>
+            </div>
+            <div class="league-score-val">${escapeHtml(t(locale, 'league.scoreUnit', { score: formattedScore }))}</div>
+          </div>
+          ${dividerHtml}
+        `;
+      })
+      .join('');
+
+    const rankStatusText = snapshot.inPromotionZone
+      ? t(locale, 'league.inPromoTag')
+      : t(locale, 'league.pointsToTop5', {
+          pts: snapshot.pointsToTop5.toLocaleString(locale),
+        });
+
+    const nativeBtnHtml = this.session.leaderboard.isAvailable()
+      ? `<button type="button" class="btn-reset modal-btn game-btn-porcelain tactile" data-action="open-native-leaderboard">${escapeHtml(t(locale, 'league.nativeBtn'))}</button>`
+      : '';
+
+    return `
+      <div class="modal-card game-modal-card is-league">
+        <div class="modal-header">
+          <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'league.title'))}</h2>
+          <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'league.close'))}">
+            ${renderCloseSvg()}
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="league-summary">
+            <div class="league-summary-top">
+              <div class="league-tier-title">
+                ${renderStudioIcon('crown', 'chip-studio-icon')}
+                <span>${escapeHtml(tierName)} · ${escapeHtml(t(locale, 'league.weekTag', { week: weekNum }))}</span>
+              </div>
+              <span class="league-countdown-pill">${escapeHtml(countdownText)}</span>
+            </div>
+            <div class="league-summary-sub">
+              <span class="league-rank-pill">${escapeHtml(t(locale, 'league.rankPill', { rank: snapshot.playerRank }))}</span>
+              <span class="league-status-text ${snapshot.inPromotionZone ? 'is-promo' : ''}">${escapeHtml(rankStatusText)}</span>
+            </div>
+          </div>
+          ${rewardCardHtml}
+          ${renameBannerHtml}
+          <div class="league-list">
+            ${rowsHtml}
+          </div>
+          ${nativeBtnHtml}
+        </div>
+      </div>
+    `;
   }
 
   private renderRealmsModal(progress: PlayerProgress, locale: Locale): string {

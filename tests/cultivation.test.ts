@@ -12,6 +12,8 @@ import {
   getRelicById,
 } from '../src/game/catalog';
 import {
+  PLAYER_NAME_MAX_LEN,
+  PLAYER_NAME_MIN_LEN,
   STAR_CHEST_COST,
   STAR_CHEST_STONES,
   ALCHEMY_REWARDS,
@@ -28,6 +30,8 @@ import {
   canSpinAlchemyFree,
   canSpinAlchemyAd,
   getCultivationBarRatio,
+  sanitizePlayerName,
+  renamePlayerOnce,
 } from '../src/game/cultivation';
 import { MAX_REALM_ID, MAX_SUB_TIER } from '../src/game/types';
 
@@ -101,7 +105,9 @@ describe('createInitialProgress', () => {
     expect(vi.subTier).toBe(0);
     expect(vi.ascensionTier).toBe(0);
     expect(vi.pendingBreakthrough).toBe(false);
-    expect(vi.hintsRemaining).toBe(3);
+    expect(vi.hintsRemaining).toBe(2);
+    expect(vi.hammersRemaining).toBe(1);
+    expect(vi.shufflesRemaining).toBe(1);
     expect(vi.spiritStones).toBe(0);
     expect(vi.streakFreezes).toBe(1);
     expect(vi.claimedChestLevels).toEqual([]);
@@ -110,6 +116,8 @@ describe('createInitialProgress', () => {
     expect(vi.unlockedTrails).toEqual(['azure_dragon']);
     expect(vi.equippedTrail).toBe('azure_dragon');
     expect(vi.relics).toEqual({ gourd: 0, compass: 0, bell: 0 });
+    expect(vi.playerName).toBeNull();
+    expect(vi.hasChangedName).toBe(false);
     expect(vi.locale).toBe('vi');
 
     const en = createInitialProgress('en');
@@ -171,18 +179,18 @@ describe('calculateLevelReward', () => {
 });
 
 describe('cultivation progression and breakthroughs', () => {
-  it('advances 4 sub-tiers (0->1->2->3, +1 hint each), arms pendingBreakthrough at Viên Mãn 100%, and completes Breakthrough', () => {
+  it('advances 4 sub-tiers (0->1->2->3 without spamming hints), arms pendingBreakthrough at Viên Mãn 100%, and grants +1 Hint on Major Breakthrough', () => {
     const initial = createInitialProgress('en');
     const qiPerSub = REALMS[0].qiPerSubTier;
 
-    // Advance from subTier 0 -> 1 -> 2 -> 3 without mutating initial
+    // Advance from subTier 0 -> 1 -> 2 -> 3 without mutating initial or spamming +1 hint per minor sub-tier
     const bonusRes = applyDoubleQiBonus(initial, qiPerSub * 3 + 10, 0);
     expect(initial.subTier).toBe(0);
-    expect(initial.hintsRemaining).toBe(3);
+    expect(initial.hintsRemaining).toBe(2);
 
     expect(bonusRes.nextProgress.realmId).toBe(0);
     expect(bonusRes.nextProgress.subTier).toBe(3);
-    expect(bonusRes.nextProgress.hintsRemaining).toBe(6);
+    expect(bonusRes.nextProgress.hintsRemaining).toBe(2);
     expect(bonusRes.nextProgress.pendingBreakthrough).toBe(false);
     expect(getCultivationBarRatio(bonusRes.nextProgress)).toBeCloseTo(10 / qiPerSub, 5);
 
@@ -479,7 +487,7 @@ describe('Spirit Stone armory & milestone chests', () => {
     expect(claimed.spiritStonesAwarded).toBe(70); // 60 + floor(5/5)*10
     expect(claimed.hintsAwarded).toBe(1);
     expect(claimed.nextProgress.spiritStones).toBe(70);
-    expect(claimed.nextProgress.hintsRemaining).toBe(4);
+    expect(claimed.nextProgress.hintsRemaining).toBe(3);
     expect(claimed.nextProgress.claimedChestLevels).toEqual([5]);
 
     // Duplicate claim fails
@@ -494,8 +502,8 @@ describe('Spirit Stone armory & milestone chests', () => {
 describe('3-Star Mastery, Star Chest & Daily Alchemy Furnace', () => {
   it('initializes power-up, star chest, and alchemy fields cleanly', () => {
     const p = createInitialProgress();
-    expect(p.hammersRemaining).toBe(2);
-    expect(p.shufflesRemaining).toBe(2);
+    expect(p.hammersRemaining).toBe(1);
+    expect(p.shufflesRemaining).toBe(1);
     expect(p.starsTotal).toBe(0);
     expect(p.starChestProgress).toBe(0);
     expect(p.starChestsClaimed).toBe(0);
@@ -690,5 +698,52 @@ describe('3-Star Mastery, Star Chest & Daily Alchemy Furnace', () => {
       durationSec: 20,
     });
     expect(completionWithGourd5.reward.qi).toBe(Math.round(baseReward.qi * 1.3));
+  });
+});
+
+describe('sanitizePlayerName & renamePlayerOnce', () => {
+  it('sanitizes HTML angle brackets, control chars, whitespace, and length limits safely', () => {
+    expect(PLAYER_NAME_MIN_LEN).toBe(2);
+    expect(PLAYER_NAME_MAX_LEN).toBe(18);
+
+    expect(sanitizePlayerName('  Hàn   Lập  ')).toBe('Hàn Lập');
+    expect(sanitizePlayerName('<Lâm>   Phong\u0000\u0007')).toBe('Lâm Phong');
+    expect(sanitizePlayerName('12345678901234567890123')).toBe('123456789012345678');
+
+    // Empty, whitespace-only, single-char, HTML-only, and control-only inputs fail cleanly
+    expect(sanitizePlayerName('')).toBeNull();
+    expect(sanitizePlayerName('   \t\n  ')).toBeNull();
+    expect(sanitizePlayerName('A')).toBeNull();
+    expect(sanitizePlayerName('<<<>>>')).toBeNull();
+    expect(sanitizePlayerName('< >')).toBeNull();
+    expect(sanitizePlayerName('\u0000\u0001\u001f')).toBeNull();
+  });
+
+  it('allows renaming once, blocks invalid names, and rejects a second rename with already_changed', () => {
+    const initial = createInitialProgress('vi');
+
+    const bad = renamePlayerOnce(initial, '<<<>>>');
+    expect(bad.ok).toBe(false);
+    expect(bad.reason).toBe('invalid_name');
+    expect(bad.playerName).toBeNull();
+    expect(bad.nextProgress.hasChangedName).toBe(false);
+    expect(bad.nextProgress.playerName).toBeNull();
+
+    const ok = renamePlayerOnce(initial, '  <Tiêu>   Viêm  ');
+    expect(ok.ok).toBe(true);
+    expect(ok.reason).toBeUndefined();
+    expect(ok.playerName).toBe('Tiêu Viêm');
+    expect(ok.nextProgress.playerName).toBe('Tiêu Viêm');
+    expect(ok.nextProgress.hasChangedName).toBe(true);
+    // Original progress remains unmutated
+    expect(initial.playerName).toBeNull();
+    expect(initial.hasChangedName).toBe(false);
+
+    const second = renamePlayerOnce(ok.nextProgress, 'Hàn Lập');
+    expect(second.ok).toBe(false);
+    expect(second.reason).toBe('already_changed');
+    expect(second.playerName).toBe('Tiêu Viêm');
+    expect(second.nextProgress.playerName).toBe('Tiêu Viêm');
+    expect(second.nextProgress.hasChangedName).toBe(true);
   });
 });

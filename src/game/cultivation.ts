@@ -142,6 +142,71 @@ export interface MilestoneChestResult {
   hintsAwarded: number;
 }
 
+/** Minimum and maximum length for a custom leaderboard cultivator name. */
+export const PLAYER_NAME_MIN_LEN = 2;
+export const PLAYER_NAME_MAX_LEN = 18;
+
+/** Outcome returned by renamePlayerOnce. */
+export interface RenameResult {
+  ok: boolean;
+  reason?: 'already_changed' | 'invalid_name';
+  nextProgress: PlayerProgress;
+  playerName: string | null;
+}
+
+/**
+ * Sanitize a raw player name input: strip `< >` HTML chars & control characters,
+ * collapse repeated whitespace, trim, require >= 2 chars, and cap at 18 chars.
+ */
+export function sanitizePlayerName(raw: string): string | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const cleaned = raw
+    .replace(/[<>]/g, '')
+    // Strip ASCII/Unicode control characters except whitespace collapsed below.
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length < PLAYER_NAME_MIN_LEN) {
+    return null;
+  }
+  const truncated = Array.from(cleaned).slice(0, PLAYER_NAME_MAX_LEN).join('').trim();
+  return truncated.length >= PLAYER_NAME_MIN_LEN ? truncated : null;
+}
+
+/** Allow a player to set their custom Weekly League cultivator name exactly once. */
+export function renamePlayerOnce(progress: PlayerProgress, rawName: string): RenameResult {
+  if (progress.hasChangedName) {
+    return {
+      ok: false,
+      reason: 'already_changed',
+      nextProgress: cloneProgress(progress),
+      playerName: progress.playerName,
+    };
+  }
+
+  const clean = sanitizePlayerName(rawName);
+  if (clean === null) {
+    return {
+      ok: false,
+      reason: 'invalid_name',
+      nextProgress: cloneProgress(progress),
+      playerName: progress.playerName,
+    };
+  }
+
+  const next = cloneProgress(progress);
+  next.playerName = clean;
+  next.hasChangedName = true;
+  return {
+    ok: true,
+    nextProgress: next,
+    playerName: clean,
+  };
+}
+
 /** Create a fresh initial PlayerProgress snapshot for a new player. */
 export function createInitialProgress(locale: Locale = 'vi', now?: Date): PlayerProgress {
   return {
@@ -153,9 +218,9 @@ export function createInitialProgress(locale: Locale = 'vi', now?: Date): Player
     ascensionTier: 0,
     pendingBreakthrough: false,
     spiritStones: 0,
-    hintsRemaining: 3,
-    hammersRemaining: 2,
-    shufflesRemaining: 2,
+    hintsRemaining: 2,
+    hammersRemaining: 1,
+    shufflesRemaining: 1,
     streakFreezes: 1,
     starsTotal: 0,
     starChestProgress: 0,
@@ -173,6 +238,8 @@ export function createInitialProgress(locale: Locale = 'vi', now?: Date): Player
     equippedTrail: 'azure_dragon',
     unlockedAchievements: [],
     relics: { gourd: 0, compass: 0, bell: 0 },
+    playerName: null,
+    hasChangedName: false,
     locale,
     soundEnabled: true,
     musicEnabled: true,
@@ -266,7 +333,6 @@ function advanceCultivationQi(
     if (subTier < MAX_SUB_TIER) {
       qi -= realm.qiPerSubTier;
       subTier = (subTier + 1) as SubTier;
-      next.hintsRemaining += 1;
       subTierAdvanced = true;
     } else {
       qi = realm.qiPerSubTier;

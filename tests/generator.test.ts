@@ -3,13 +3,18 @@ import { type BoardState, type TileColor } from '../src/game/types';
 import { applyTileTap, getValidMoveIds, isBoardWon, isTileClearable } from '../src/game/boardRules';
 import { solveBoard } from '../src/game/solver';
 import { ONBOARDING_LEVELS } from '../src/game/onboardingLevels';
-import { generateDailyLevel, generateLevel } from '../src/game/generator';
+import {
+  generateDailyLevel,
+  generateLevel,
+  getLevelDifficultyTier,
+} from '../src/game/generator';
 
 function replaySolution(board: BoardState, moveIds: number[]): BoardState {
   let current = board;
   for (const id of moveIds) {
     const outcome = applyTileTap(current, id);
     expect(outcome.status).toBe('cleared');
+    expect(outcome.countdownExplodedIds).toHaveLength(0);
     current = outcome.nextBoard;
   }
   return current;
@@ -316,5 +321,74 @@ describe('onboardingLevels & generator', () => {
 
     // Clamping non-positive level IDs safely returns Level 1
     expect(generateLevel(0)).toEqual(generateLevel(1));
+  });
+
+  it('enforces chokepoint tightness, progressive arrow density escalation, and difficulty tier wave spikes', () => {
+    // 1. Verify getLevelDifficultyTier classification across normal, hard, and super_hard stages
+    expect(getLevelDifficultyTier(0)).toBe('normal');
+    for (let id = 1; id <= 8; id++) {
+      expect(getLevelDifficultyTier(id), `Level ${id} should be normal`).toBe('normal');
+    }
+    for (const hardId of [9, 14, 15, 19, 24, 25, 29, 34, 35, 39, 44, 45, 54, 55, 74, 75, 99]) {
+      expect(getLevelDifficultyTier(hardId), `Level ${hardId} should be hard`).toBe('hard');
+    }
+    for (const bossId of [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]) {
+      expect(getLevelDifficultyTier(bossId), `Level ${bossId} should be super_hard`).toBe(
+        'super_hard',
+      );
+    }
+    for (const normalId of [11, 12, 13, 16, 17, 18, 21, 22, 23, 31, 41, 51, 71, 81]) {
+      expect(getLevelDifficultyTier(normalId), `Level ${normalId} should be normal`).toBe('normal');
+    }
+
+    // 2. Measure arrow density & opening freedom ratio across L6-L80
+    const stats: Array<{ id: number; rows: number; arrows: number; open: number; ratio: number }> =
+      [];
+    for (let id = 6; id <= 80; id++) {
+      const def = generateLevel(id);
+      const arrows = def.board.tiles.filter((t) => t.kind === 'arrow').length;
+      const open = getValidMoveIds(def.board).length;
+      stats.push({ id, rows: def.board.rows, arrows, open, ratio: open / arrows });
+
+      // Key progression board-size upgrades
+      if (id >= 26 && id <= 34) {
+        expect(def.board.rows, `Level ${id} should use 6x6 board`).toBe(6);
+      }
+      if (id === 40 || id === 44 || id === 45) {
+        expect(def.board.rows, `Hard/Boss Level ${id} should expand to 7x7`).toBe(7);
+      }
+      if (id >= 55 && id <= 70) {
+        expect(def.board.rows, `Level ${id} should use 7x7 board`).toBe(7);
+      }
+    }
+
+    const avgArrows = (from: number, to: number): number => {
+      const slice = stats.filter((s) => s.id >= from && s.id <= to);
+      return slice.reduce((acc, s) => acc + s.arrows, 0) / slice.length;
+    };
+
+    const avgRatio = (from: number, to: number): number => {
+      const slice = stats.filter((s) => s.id >= from && s.id <= to);
+      return slice.reduce((acc, s) => acc + s.ratio, 0) / slice.length;
+    };
+
+    const avgArrows6to10 = avgArrows(6, 10);
+    const avgArrows11to25 = avgArrows(11, 25);
+    const avgArrows26to45 = avgArrows(26, 45);
+    const avgArrows46to80 = avgArrows(46, 80);
+
+    // Strictly increasing spatial density across progression brackets
+    expect(avgArrows6to10).toBeGreaterThanOrEqual(11);
+    expect(avgArrows6to10).toBeLessThan(avgArrows11to25);
+    expect(avgArrows11to25).toBeLessThan(avgArrows26to45);
+    expect(avgArrows26to45).toBeLessThan(avgArrows46to80);
+
+    // Opening freedom ratio stays genuinely tight across L6-80 (<= 0.30 average)
+    const overallOpenRatio = avgRatio(6, 80);
+    expect(overallOpenRatio).toBeLessThanOrEqual(0.3);
+    expect(avgRatio(6, 10)).toBeLessThanOrEqual(0.3);
+    expect(avgRatio(11, 25)).toBeLessThanOrEqual(0.3);
+    expect(avgRatio(26, 45)).toBeLessThanOrEqual(0.3);
+    expect(avgRatio(46, 80)).toBeLessThanOrEqual(0.3);
   });
 });

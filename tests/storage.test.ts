@@ -178,15 +178,17 @@ describe('StorageService (Review Focus #2)', () => {
     expect(migrated.weeklyLeague?.tierId).toBe(0);
     expect(migrated.weeklyLeague?.weeklyScore).toBe(0);
     expect(migrated.weeklyLeague?.pendingPromotionReward).toBeNull();
-    // New power-up, star mastery, and alchemy fields hydrate safely with defaults
-    expect(migrated.hammersRemaining).toBe(2);
-    expect(migrated.shufflesRemaining).toBe(2);
+    // New power-up, star mastery, alchemy, and leaderboard identity fields hydrate safely with defaults
+    expect(migrated.hammersRemaining).toBe(1);
+    expect(migrated.shufflesRemaining).toBe(1);
     expect(migrated.starsTotal).toBe(0);
     expect(migrated.starChestProgress).toBe(0);
     expect(migrated.starChestsClaimed).toBe(0);
     expect(migrated.levelStars).toEqual({});
     expect(migrated.lastSpinDate).toBeNull();
     expect(migrated.spinsUsedToday).toBe(0);
+    expect(migrated.playerName).toBeNull();
+    expect(migrated.hasChangedName).toBe(false);
   });
 
   it('persists all 12 SUPPORTED_LOCALES and sanitizes star mastery & alchemy fields', () => {
@@ -219,8 +221,8 @@ describe('StorageService (Review Focus #2)', () => {
     });
     const loaded = loadProgress(dirtyStorage);
     expect(loaded.locale).toBe('vi');
-    expect(loaded.hammersRemaining).toBe(2);
-    expect(loaded.shufflesRemaining).toBe(2);
+    expect(loaded.hammersRemaining).toBe(1);
+    expect(loaded.shufflesRemaining).toBe(1);
     expect(loaded.spinsUsedToday).toBe(0);
     expect(loaded.levelStars).toEqual({ 1: 3, 4: 2 });
   });
@@ -290,5 +292,37 @@ describe('StorageService (Review Focus #2)', () => {
     };
     saveProgress(muted, storage);
     expect(loadProgress(storage).musicEnabled).toBe(false);
+  });
+
+  it('persists playerName & hasChangedName, sanitizes dirty names, and migrates legacy saves cleanly', () => {
+    const storage = createMemoryStorage();
+    const named = {
+      ...createInitialProgress('vi'),
+      playerName: 'Lâm Phong',
+      hasChangedName: true,
+    };
+    saveProgress(named, storage);
+    const loaded = loadProgress(storage);
+    expect(loaded.playerName).toBe('Lâm Phong');
+    expect(loaded.hasChangedName).toBe(true);
+
+    // Dirty/HTML/invalid names sanitize safely on load
+    const dirtyHtml = createMemoryStorage({
+      [PROGRESS_STORAGE_KEY]: JSON.stringify({
+        playerName: '  <Hàn>   Lập  ',
+        hasChangedName: true,
+      }),
+    });
+    expect(loadProgress(dirtyHtml).playerName).toBe('Hàn Lập');
+    expect(loadProgress(dirtyHtml).hasChangedName).toBe(true);
+
+    const invalidName = createMemoryStorage({
+      [PROGRESS_STORAGE_KEY]: JSON.stringify({
+        playerName: '<<<>>>',
+        hasChangedName: 'yes',
+      }),
+    });
+    expect(loadProgress(invalidName).playerName).toBeNull();
+    expect(loadProgress(invalidName).hasChangedName).toBe(false);
   });
 });

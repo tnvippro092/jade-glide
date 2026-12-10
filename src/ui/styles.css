@@ -271,6 +271,39 @@ button:focus-visible {
     0 2px 0 #320905;
 }
 
+.stage-ribbon-text.is-hard,
+.stage-ribbon.is-hard {
+  background: linear-gradient(180deg, #d87c32 0%, #9b3e1b 100%);
+  border-color: #ffe3a8;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 2px 0 #5c200b;
+  color: #fff9ea;
+  text-shadow:
+    -1px -1px 0 #531e09,
+    1px -1px 0 #531e09,
+    -1px 1px 0 #531e09,
+    1px 1px 0 #531e09,
+    0 2px 0 #3a1405;
+}
+
+.stage-ribbon-text.is-super-hard,
+.stage-ribbon.is-super-hard {
+  background: linear-gradient(180deg, #d84b34 0%, #8f1d14 60%, #b56c18 100%);
+  border-color: #ffe89e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 200, 0.45),
+    0 0 8px rgba(236, 122, 48, 0.42),
+    0 2px 0 #4e0f08;
+  color: #fff8de;
+  text-shadow:
+    -1px -1px 0 #4a1009,
+    1px -1px 0 #4a1009,
+    -1px 1px 0 #4a1009,
+    1px 1px 0 #4a1009,
+    0 2px 0 #320905;
+}
+
 .praise-callout {
   font-family: var(--font-display);
   font-size: clamp(16px, 4.5vw, 20px);
@@ -1030,6 +1063,27 @@ button:focus-visible {
   background: linear-gradient(180deg, #f6f9f7 0%, #dde6e0 100%);
   border-color: #c7d4cd;
   color: #6b817b;
+}
+
+.path-disc.is-hard-node.is-locked,
+.path-node.is-hard-node {
+  border-color: #d97a46;
+  background: linear-gradient(180deg, #fff8f0 0%, #f4dfc9 100%);
+  color: #8a3e16;
+  box-shadow:
+    0 6px 0 #b87344,
+    0 0 0 2px rgba(217, 122, 70, 0.24),
+    0 10px 18px rgba(154, 72, 30, 0.18);
+}
+
+.path-disc.is-hard-node.is-active {
+  border-color: #ffe3b0;
+  background: linear-gradient(180deg, #ffd88a 0%, #dc7b38 100%);
+  color: #421904;
+  box-shadow:
+    0 6px 0 #994518,
+    0 0 0 6px rgba(232, 126, 62, 0.34),
+    0 12px 24px rgba(186, 78, 28, 0.36);
 }
 
 .path-node-stars {
@@ -2424,6 +2478,19 @@ button:focus-visible {
   line-height: 1.42;
 }
 
+.modal-fair-hint {
+  margin: 2px 0 0;
+  padding: 5px 11px;
+  border-radius: 10px;
+  background: rgba(75, 148, 124, 0.08);
+  border: 1px solid rgba(75, 148, 124, 0.22);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  line-height: 1.38;
+  max-width: 100%;
+}
+
 /* Victory 3-Star Sculpted Crest */
 .victory-stars-crest {
   display: flex;
@@ -3141,6 +3208,124 @@ button:focus-visible {
   font-weight: 600;
   color: #4f3812;
   line-height: 1.35;
+}
+
+.league-rename-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #fffef6 0%, #f6efe0 100%);
+  border: 1.5px solid var(--gold-rim);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 2px 0 rgba(139, 99, 32, 0.28);
+}
+
+.league-rename-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #6b4910;
+  line-height: 1.25;
+}
+
+.league-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.league-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: #fffef9;
+  border: 1.5px solid #c3d2c9;
+  box-shadow: inset 0 1px 2px rgba(22, 38, 35, 0.08);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-pine);
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.league-rename-input::placeholder {
+  color: #82968f;
+  font-weight: 500;
+}
+
+.league-rename-input:focus {
+  outline: none;
+  border-color: var(--jade-primary);
+  box-shadow:
+    inset 0 1px 2px rgba(22, 38, 35, 0.06),
+    0 0 0 3px rgba(75, 148, 124, 0.22);
+}
+
+.league-rename-btn {
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.league-rename-btn.game-btn-gold {
+  box-shadow:
+    inset 0 -2px 3px rgba(139, 86, 12, 0.28),
+    0 3px 0 #8a5a14,
+    0 6px 12px rgba(145, 98, 24, 0.24);
+}
+
+.league-rename-btn.game-btn-gold:active:not(:disabled) {
+  transform: translateY(2px) scale(0.97);
+  box-shadow: 0 1px 0 #8a5a14;
+}
+
+.league-rename-sealed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #f3faf6 0%, #e4f2eb 100%);
+  border: 1.5px solid rgba(75, 148, 124, 0.48);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--jade-deep);
+  line-height: 1.3;
+}
+
+.league-rename-sealed-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #4fa488 0%, #246854 100%);
+  border: 1px solid #c9f0e2;
+  box-shadow: 0 1px 3px rgba(22, 38, 35, 0.16);
+}
+
+.league-rename-sealed-icon .icon-svg {
+  width: 12px;
+  height: 12px;
+}
+
+.league-rename-sealed-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .league-list {

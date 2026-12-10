@@ -31,6 +31,7 @@ export interface InterstitialContext {
   levelsSinceLastAd: number;
   nowMs: number;
   isBreakthroughContext: boolean;
+  isBossContext?: boolean;
   isFirstRestart?: boolean;
 }
 
@@ -67,9 +68,13 @@ export function parseTestDeviceIds(raw: unknown): string[] {
   return Array.from(seen);
 }
 
-const INTERSTITIAL_COOLDOWN_MS = 90_000;
-const MIN_INTERSTITIAL_LEVEL = 5;
-const MIN_LEVELS_BETWEEN_ADS = 3;
+export const MIN_INTERSTITIAL_LEVEL = 6;
+export const EARLY_INTERSTITIAL_END_LEVEL = 14;
+export const EARLY_MIN_LEVELS_BETWEEN_ADS = 4;
+export const EARLY_INTERSTITIAL_COOLDOWN_MS = 120_000;
+export const MIN_LEVELS_BETWEEN_ADS = 3;
+export const INTERSTITIAL_COOLDOWN_MS = 90_000;
+export const REWARDED_GRACE_MS = 75_000;
 
 /**
  * Monetization and consent wrapper bridging Capacitor AdMob on native platforms
@@ -82,6 +87,9 @@ export class AdService {
   private readonly isNative: () => boolean;
   private webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
   private lastInterstitialMs: number | null = null;
+  private lastRewardedMs: number | null = null;
+  private interstitialsShown = 0;
+  private rewardedCompleted = 0;
   private initialized = false;
   private initPromise: Promise<void> | null = null;
   private bannerVisible = false;
@@ -135,6 +143,25 @@ export class AdService {
     return this.lastInterstitialMs;
   }
 
+  /** Return the timestamp (ms) of the last completed rewarded video ad, or null if none. */
+  getLastRewardedMs(): number | null {
+    return this.lastRewardedMs;
+  }
+
+  /** Record a completed rewarded video ad to enforce the post-rewarded interstitial grace period. */
+  recordRewardedCompleted(nowMs = Date.now()): void {
+    this.lastRewardedMs = nowMs;
+    this.rewardedCompleted += 1;
+  }
+
+  /** Return session-level ad counters for telemetry and pacing diagnostics. */
+  getSessionAdStats(): { interstitialsShown: number; rewardedCompleted: number } {
+    return {
+      interstitialsShown: this.interstitialsShown,
+      rewardedCompleted: this.rewardedCompleted,
+    };
+  }
+
   /** Return whether the banner ad is currently requested as visible. */
   isBannerVisible(): boolean {
     return this.bannerVisible;
@@ -157,7 +184,7 @@ export class AdService {
     }
   }
 
-  /** Check whether all pacing, level-gate, and Breakthrough safety rules allow an interstitial. */
+  /** Check whether all pacing, level-gate, Boss, Rewarded grace, and Breakthrough safety rules allow an interstitial. */
   canShowInterstitial(ctx: InterstitialContext): boolean {
     if (ctx.levelId < MIN_INTERSTITIAL_LEVEL) {
       return false;
@@ -165,15 +192,33 @@ export class AdService {
     if (ctx.isBreakthroughContext) {
       return false;
     }
+    if (ctx.isBossContext) {
+      return false;
+    }
     if (ctx.isFirstRestart) {
       return false;
     }
-    if (ctx.levelsSinceLastAd < MIN_LEVELS_BETWEEN_ADS) {
+    if (
+      this.lastRewardedMs !== null &&
+      ctx.nowMs - this.lastRewardedMs < REWARDED_GRACE_MS
+    ) {
+      return false;
+    }
+
+    const isEarly = ctx.levelId <= EARLY_INTERSTITIAL_END_LEVEL;
+    const minLevelsBetweenAds = isEarly
+      ? EARLY_MIN_LEVELS_BETWEEN_ADS
+      : MIN_LEVELS_BETWEEN_ADS;
+    const cooldownMs = isEarly
+      ? EARLY_INTERSTITIAL_COOLDOWN_MS
+      : INTERSTITIAL_COOLDOWN_MS;
+
+    if (ctx.levelsSinceLastAd < minLevelsBetweenAds) {
       return false;
     }
     if (
       this.lastInterstitialMs !== null &&
-      ctx.nowMs - this.lastInterstitialMs < INTERSTITIAL_COOLDOWN_MS
+      ctx.nowMs - this.lastInterstitialMs < cooldownMs
     ) {
       return false;
     }
@@ -189,6 +234,7 @@ export class AdService {
       return false;
     }
     this.lastInterstitialMs = ctx.nowMs;
+    this.interstitialsShown += 1;
     if (this.isNative()) {
       void this.triggerNativeInterstitial();
     }
@@ -198,10 +244,13 @@ export class AdService {
   /** Present a rewarded video placement via Capacitor AdMob on native or mock handler on web. */
   async showRewarded(placement: RewardedPlacement): Promise<{ rewarded: boolean }> {
     if (!this.isNative()) {
-      if (this.webRewardedHandler) {
-        return this.webRewardedHandler(placement);
+      const result = this.webRewardedHandler
+        ? await this.webRewardedHandler(placement)
+        : { rewarded: true };
+      if (result.rewarded) {
+        this.recordRewardedCompleted();
       }
-      return { rewarded: true };
+      return result;
     }
 
     try {
@@ -211,7 +260,11 @@ export class AdService {
         isTesting: this.shouldUseTestingFor('rewarded'),
       });
       const rewardItem = await AdMob.showRewardVideoAd();
-      return { rewarded: Boolean(rewardItem && rewardItem.amount > 0) };
+      const rewarded = Boolean(rewardItem && rewardItem.amount > 0);
+      if (rewarded) {
+        this.recordRewardedCompleted();
+      }
+      return { rewarded };
     } catch {
       return { rewarded: false };
     }

@@ -255,6 +255,10 @@ export interface PlayerProgress {
   equippedTrail: TrailId;
   unlockedAchievements: AchievementId[];
   relics: RelicLevels;
+  /** Optional custom cultivator display name shown on the Weekly League leaderboard (editable once). */
+  playerName: string | null;
+  /** Whether the player has already used their one-time leaderboard rename. */
+  hasChangedName: boolean;
   locale: Locale;
   soundEnabled: boolean;
   musicEnabled: boolean;

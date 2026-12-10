@@ -17,6 +17,7 @@ import {
   type LevelCompletionResult,
   type MilestoneChestResult,
   type RelicUpgradeResult,
+  type RenameResult,
   type StarChestResult,
   applyDoubleQiBonus,
   applyLevelCompletion,
@@ -26,6 +27,7 @@ import {
   claimStarChest as claimStarChestProgress,
   purchaseStreakFreeze,
   purchaseTrail,
+  renamePlayerOnce as renamePlayerOnceProgress,
   spinAlchemyFurnace as spinAlchemyFurnaceProgress,
   upgradeRelic as upgradeRelicProgress,
 } from './cultivation';
@@ -188,6 +190,7 @@ export type SessionEvent =
   | { type: 'theme_changed'; themeId: ThemeId }
   | { type: 'trail_changed'; trailId: TrailId }
   | { type: 'chest_claimed'; milestoneLevel: number; result: MilestoneChestResult }
+  | { type: 'player_renamed'; playerName: string }
   | { type: 'progress_changed'; progress: PlayerProgress };
 
 export interface GameSessionDependencies {
@@ -437,6 +440,7 @@ export class GameSession {
   advanceToNextLevel(nowMs?: number): void {
     const completedLevelId = this.levelDef.id;
     const isDaily = Boolean(this.levelDef.isDaily);
+    const isBossContext = Boolean(this.levelDef.isBossStage || this.isBreakthroughTrial);
     const targetId = this.progress.highestLevel;
     if (!isDaily && !this.isBreakthroughContext()) {
       const shown = this.ads.maybeShowInterstitial({
@@ -444,6 +448,7 @@ export class GameSession {
         levelsSinceLastAd: this.levelsSinceLastAd,
         nowMs: nowMs ?? this.now(),
         isBreakthroughContext: this.isBreakthroughContext(),
+        isBossContext,
       });
       if (shown) {
         this.levelsSinceLastAd = 0;
@@ -1220,6 +1225,7 @@ export class GameSession {
       levelsSinceLastAd: this.levelsSinceLastAd,
       nowMs: nowMs ?? this.now(),
       isBreakthroughContext: this.isBreakthroughContext(),
+      isBossContext: Boolean(this.levelDef.isBossStage || this.isBreakthroughTrial),
       isFirstRestart,
     });
     if (shown) {
@@ -1405,6 +1411,23 @@ export class GameSession {
       this.emit({ type: 'progress_changed', progress: this.getProgress() });
     }
     return this.getProgress();
+  }
+
+  /** Allow the player to customize their Weekly League display name once, persisting if valid. */
+  renamePlayerOnce(rawName: string): RenameResult {
+    const res = renamePlayerOnceProgress(this.progress, rawName);
+    if (!res.ok || !res.playerName) {
+      return res;
+    }
+    this.progress = cloneProgressPayload(res.nextProgress);
+    this.persistProgress();
+    this.haptics.medium();
+    this.emit({ type: 'player_renamed', playerName: res.playerName });
+    this.emit({ type: 'progress_changed', progress: this.getProgress() });
+    return {
+      ...res,
+      nextProgress: this.getProgress(),
+    };
   }
 
   claimWeeklyReward(): ClaimWeeklyRewardResult {
@@ -1643,7 +1666,6 @@ export class GameSession {
   private isBreakthroughContext(): boolean {
     return (
       this.isBreakthroughTrial ||
-      Boolean(this.levelDef.isBossStage) ||
       this.progress.pendingBreakthrough ||
       Boolean(this.lastReward?.breakthroughArmed) ||
       Boolean(this.lastReward?.breakthroughCompleted)

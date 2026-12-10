@@ -55,6 +55,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': 'Hủy',
     'hud.shuffle': 'Hoán Trận',
     'hud.music': 'Nhạc Nền',
+    'hud.hardStage': 'Ải Khó',
+    'hud.superHardStage': 'Siêu Khó',
 
     // Tiên Đồ (Ascension Path)
     'path.title': 'Tiên Đồ',
@@ -196,6 +198,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': 'Địa Bảng',
     'league.tier3': 'Thiên Bảng',
     'league.tier4': 'Tiên Đế Bảng',
+    'league.renameTitle': 'Đổi Đạo Hiệu (1 Lần Miễn Phí)',
+    'league.renamePlaceholder': 'Nhập tên (2–18 ký tự)...',
+    'league.renameSubmit': 'Khắc Tên',
+    'league.renameLocked': 'Đạo Hiệu Đã Khắc: {name}',
+    'league.renameSuccess': 'Đã khắc Đạo Hiệu: {name}',
+    'league.renameInvalid': 'Tên cần từ 2 đến 18 ký tự hợp lệ.',
+    'league.renameAlreadyUsed': 'Mỗi người chơi chỉ được đổi tên 1 lần.',
 
     // Defeat / Revive Modal
     'defeat.title': 'Đan Hỏa Đã Tắt',
@@ -276,6 +285,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': 'Phần thưởng: +1 Lượt Luyện Đan',
     'ad.mockClaim': 'Nhận Linh Thưởng',
     'ad.mockCancel': 'Hủy Bỏ',
+    'ad.fairRewardHint': 'Xem 1 quảng cáo ngắn để nhận vật phẩm hỗ trợ vượt ải.',
   },
 
   en: {
@@ -309,6 +319,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': 'Cancel',
     'hud.shuffle': 'Shuffle',
     'hud.music': 'Music',
+    'hud.hardStage': 'Hard',
+    'hud.superHardStage': 'Super Hard',
 
     // Ascension Path
     'path.title': 'Ascension Path',
@@ -450,6 +462,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': 'Earth League',
     'league.tier3': 'Heaven League',
     'league.tier4': 'Immortal League',
+    'league.renameTitle': 'Set Cultivator Name (1 Free Change)',
+    'league.renamePlaceholder': 'Enter name (2–18 chars)...',
+    'league.renameSubmit': 'Save Name',
+    'league.renameLocked': 'Sealed Name: {name}',
+    'league.renameSuccess': 'Cultivator name sealed: {name}',
+    'league.renameInvalid': 'Name must be 2–18 valid characters.',
+    'league.renameAlreadyUsed': 'Name can only be changed once.',
 
     // Defeat / Revive Modal
     'defeat.title': 'Sparks Exhausted',
@@ -530,6 +549,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': 'Reward: +1 Alchemy Spin',
     'ad.mockClaim': 'Claim Reward',
     'ad.mockCancel': 'Dismiss',
+    'ad.fairRewardHint': 'Watch a short ad for a strategic boost.',
   },
 
   es: {
@@ -561,6 +581,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': 'Cancelar',
     'hud.shuffle': 'Mezclar',
     'hud.music': 'Música',
+    'hud.hardStage': 'Difícil',
+    'hud.superHardStage': 'Muy Difícil',
 
     'path.title': 'Senda Celestial',
     'path.currentRealm': 'Reino Actual',
@@ -692,6 +714,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': 'Liga Terrestre',
     'league.tier3': 'Liga Celestial',
     'league.tier4': 'Liga Inmortal',
+    'league.renameTitle': 'Elegir Nombre (1 Cambio Gratis)',
+    'league.renamePlaceholder': 'Escribe un nombre (2–18 car.)...',
+    'league.renameSubmit': 'Guardar',
+    'league.renameLocked': 'Nombre Sellado: {name}',
+    'league.renameSuccess': 'Nombre sellado: {name}',
+    'league.renameInvalid': 'El nombre debe tener entre 2 y 18 caracteres válidos.',
+    'league.renameAlreadyUsed': 'Solo puedes cambiar el nombre una vez.',
 
     'defeat.title': 'Chispas Agotadas',
     'defeat.subtitle': 'Perdiste el enfoque. Restaura tus chispas para continuar.',
@@ -765,6 +794,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': 'Premio: +1 Giro de Alquimia',
     'ad.mockClaim': 'Cobrar',
     'ad.mockCancel': 'Cerrar',
+    'ad.fairRewardHint': 'Mira un anuncio breve para obtener un impulso estratégico.',
   },
 
   pt: {
@@ -796,6 +826,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': 'Cancelar',
     'hud.shuffle': 'Embaralhar',
     'hud.music': 'Música',
+    'hud.hardStage': 'Difícil',
+    'hud.superHardStage': 'Super Difícil',
 
     'path.title': 'Caminho Celestial',
     'path.currentRealm': 'Reino Atual',
@@ -927,6 +959,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': 'Liga Terrestre',
     'league.tier3': 'Liga Celestial',
     'league.tier4': 'Liga Imortal',
+    'league.renameTitle': 'Definir Nome (1 Troca Grátis)',
+    'league.renamePlaceholder': 'Digite o nome (2–18 car.)...',
+    'league.renameSubmit': 'Salvar',
+    'league.renameLocked': 'Nome Selado: {name}',
+    'league.renameSuccess': 'Nome selado: {name}',
+    'league.renameInvalid': 'O nome deve ter de 2 a 18 caracteres válidos.',
+    'league.renameAlreadyUsed': 'O nome só pode ser alterado uma vez.',
 
     'defeat.title': 'Chamas Apagadas',
     'defeat.subtitle': 'O foco falhou. Restaure suas chamas para continuar.',
@@ -1000,6 +1039,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': 'Prêmio: +1 Giro de Alquimia',
     'ad.mockClaim': 'Resgatar',
     'ad.mockCancel': 'Fechar',
+    'ad.fairRewardHint': 'Assista a um anúncio curto para ganhar um reforço estratégico.',
   },
 
   ja: {
@@ -1031,6 +1071,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': '中止',
     'hud.shuffle': '陣換',
     'hud.music': 'BGM',
+    'hud.hardStage': '難関',
+    'hud.superHardStage': '超難関',
 
     'path.title': '仙道',
     'path.currentRealm': '現在の境界',
@@ -1162,6 +1204,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': '地仙組',
     'league.tier3': '天仙組',
     'league.tier4': '仙帝組',
+    'league.renameTitle': '道号を設定（1回無料）',
+    'league.renamePlaceholder': '道号を入力（2～18文字）…',
+    'league.renameSubmit': '刻銘する',
+    'league.renameLocked': '刻銘済み道号：{name}',
+    'league.renameSuccess': '道号を刻銘しました：{name}',
+    'league.renameInvalid': '2～18文字の有効な名前を入力してください。',
+    'league.renameAlreadyUsed': '道号の変更は1回のみ可能です。',
 
     'defeat.title': '丹火が尽きた',
     'defeat.subtitle': '集中が途切れました。丹火を回復して続けられます。',
@@ -1235,6 +1284,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': '報酬：+1 錬丹回数',
     'ad.mockClaim': '受け取る',
     'ad.mockCancel': '閉じる',
+    'ad.fairRewardHint': '短い広告を視聴して攻略アイテムを獲得できます。',
   },
 
   ko: {
@@ -1266,6 +1316,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': '취소',
     'hud.shuffle': '섞기',
     'hud.music': '배경음',
+    'hud.hardStage': '어려움',
+    'hud.superHardStage': '매우 어려움',
 
     'path.title': '선도',
     'path.currentRealm': '현재 경지',
@@ -1397,6 +1449,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': '지선 리그',
     'league.tier3': '천선 리그',
     'league.tier4': '선제 리그',
+    'league.renameTitle': '도호 설정 (1회 무료)',
+    'league.renamePlaceholder': '이름 입력 (2~18자)...',
+    'league.renameSubmit': '이름 각인',
+    'league.renameLocked': '각인된 도호: {name}',
+    'league.renameSuccess': '도호가 각인되었습니다: {name}',
+    'league.renameInvalid': '이름은 2~18자의 유효한 문자여야 합니다.',
+    'league.renameAlreadyUsed': '이름은 1회만 변경할 수 있습니다.',
 
     'defeat.title': '단화 소진',
     'defeat.subtitle': '집중력이 흐트러졌습니다. 단화를 회복해 이어가세요.',
@@ -1470,6 +1529,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': '보상: +1 연단 횟수',
     'ad.mockClaim': '받기',
     'ad.mockCancel': '닫기',
+    'ad.fairRewardHint': '짧은 광고를 보고 전략 아이템을 받아보세요.',
   },
 
   'zh-Hans': {
@@ -1501,6 +1561,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': '取消',
     'hud.shuffle': '换阵',
     'hud.music': '音乐',
+    'hud.hardStage': '困难',
+    'hud.superHardStage': '极难',
 
     'path.title': '仙途',
     'path.currentRealm': '当前境界',
@@ -1632,6 +1694,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': '地仙榜',
     'league.tier3': '天仙榜',
     'league.tier4': '仙帝榜',
+    'league.renameTitle': '刻录道号（免费1次）',
+    'league.renamePlaceholder': '输入道号（2–18字）...',
+    'league.renameSubmit': '刻录道号',
+    'league.renameLocked': '已刻道号：{name}',
+    'league.renameSuccess': '已刻录道号：{name}',
+    'league.renameInvalid': '道号需为 2–18 个有效字符。',
+    'league.renameAlreadyUsed': '每位修士仅可更改 1 次道号。',
 
     'defeat.title': '丹火熄灭',
     'defeat.subtitle': '神识暂竭，可恢复丹火继续挑战。',
@@ -1705,6 +1774,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': '奖励：+1 炼丹次数',
     'ad.mockClaim': '领取奖励',
     'ad.mockCancel': '取消',
+    'ad.fairRewardHint': '观看一则短广告，即可获得过关助力道具。',
   },
 
   'zh-Hant': {
@@ -1736,6 +1806,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': '取消',
     'hud.shuffle': '換陣',
     'hud.music': '音樂',
+    'hud.hardStage': '困難',
+    'hud.superHardStage': '極難',
 
     'path.title': '仙途',
     'path.currentRealm': '當前境界',
@@ -1867,6 +1939,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': '地仙榜',
     'league.tier3': '天仙榜',
     'league.tier4': '仙帝榜',
+    'league.renameTitle': '刻錄道號（免費1次）',
+    'league.renamePlaceholder': '輸入道號（2–18字）...',
+    'league.renameSubmit': '刻錄道號',
+    'league.renameLocked': '已刻道號：{name}',
+    'league.renameSuccess': '已刻錄道號：{name}',
+    'league.renameInvalid': '道號需為 2–18 個有效字元。',
+    'league.renameAlreadyUsed': '每位修士僅可更改 1 次道號。',
 
     'defeat.title': '丹火熄滅',
     'defeat.subtitle': '神識暫竭，可恢復丹火繼續挑戰。',
@@ -1940,6 +2019,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': '獎勵：+1 煉丹次數',
     'ad.mockClaim': '領取獎勵',
     'ad.mockCancel': '取消',
+    'ad.fairRewardHint': '觀看一則短廣告，即可獲得過關助力道具。',
   },
 
   fr: {
@@ -1971,6 +2051,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': 'Annuler',
     'hud.shuffle': 'Mélanger',
     'hud.music': 'Musique',
+    'hud.hardStage': 'Difficile',
+    'hud.superHardStage': 'Très Difficile',
 
     'path.title': 'Voie Céleste',
     'path.currentRealm': 'Royaume Actuel',
@@ -2102,6 +2184,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': 'Ligue Terrestre',
     'league.tier3': 'Ligue Céleste',
     'league.tier4': 'Ligue Immortelle',
+    'league.renameTitle': 'Définir votre Nom (1 Modif. Gratuite)',
+    'league.renamePlaceholder': 'Entrez un nom (2–18 car.)...',
+    'league.renameSubmit': 'Valider',
+    'league.renameLocked': 'Nom Scellé : {name}',
+    'league.renameSuccess': 'Nom de cultivateur scellé : {name}',
+    'league.renameInvalid': 'Le nom doit contenir 2 à 18 caractères valides.',
+    'league.renameAlreadyUsed': 'Le nom ne peut être modifié qu’une seule fois.',
 
     'defeat.title': 'Flammes Éteintes',
     'defeat.subtitle': 'Votre focus a vacillé. Ravivez la flamme pour continuer.',
@@ -2175,6 +2264,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': 'Gain : +1 Tour d’Alchimie',
     'ad.mockClaim': 'Réclamer',
     'ad.mockCancel': 'Fermer',
+    'ad.fairRewardHint': 'Regardez une courte pub pour un bonus stratégique.',
   },
 
   de: {
@@ -2206,6 +2296,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': 'Abbruch',
     'hud.shuffle': 'Mischen',
     'hud.music': 'Musik',
+    'hud.hardStage': 'Schwer',
+    'hud.superHardStage': 'Sehr Schwer',
 
     'path.title': 'Aufstiegspfad',
     'path.currentRealm': 'Aktuelles Reich',
@@ -2337,6 +2429,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': 'Erd-Liga',
     'league.tier3': 'Himmels-Liga',
     'league.tier4': 'Unsterblichen-Liga',
+    'league.renameTitle': 'Kultivator-Name (1x Gratis ändern)',
+    'league.renamePlaceholder': 'Name eingeben (2–18 Zeichen)...',
+    'league.renameSubmit': 'Speichern',
+    'league.renameLocked': 'Gesiegelter Name: {name}',
+    'league.renameSuccess': 'Kultivator-Name gesiegelt: {name}',
+    'league.renameInvalid': 'Der Name muss 2–18 gültige Zeichen enthalten.',
+    'league.renameAlreadyUsed': 'Der Name kann nur einmal geändert werden.',
 
     'defeat.title': 'Funken Erloschen',
     'defeat.subtitle': 'Fokus verloren. Entfache neue Funken und mach weiter.',
@@ -2410,6 +2509,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': 'Belohnung: +1 Alchemie-Dreh',
     'ad.mockClaim': 'Abholen',
     'ad.mockCancel': 'Schließen',
+    'ad.fairRewardHint': 'Sieh eine kurze Werbung für einen strategischen Boost.',
   },
 
   th: {
@@ -2441,6 +2541,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': 'ยกเลิก',
     'hud.shuffle': 'สลับค่าย',
     'hud.music': 'ดนตรี',
+    'hud.hardStage': 'ด่านยาก',
+    'hud.superHardStage': 'สุดโหด',
 
     'path.title': 'เส้นทางเซียน',
     'path.currentRealm': 'ขอบเขตปัจจุบัน',
@@ -2572,6 +2674,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': 'ทำเนียบปฐพี',
     'league.tier3': 'ทำเนียบสวรรค์',
     'league.tier4': 'ทำเนียบจักรพรรดิ',
+    'league.renameTitle': 'ตั้งฉายาเซียน (เปลี่ยนฟรี 1 ครั้ง)',
+    'league.renamePlaceholder': 'กรอกชื่อ (2–18 ตัวอักษร)...',
+    'league.renameSubmit': 'บันทึกชื่อ',
+    'league.renameLocked': 'ฉายาที่จารึก: {name}',
+    'league.renameSuccess': 'จารึกฉายาแล้ว: {name}',
+    'league.renameInvalid': 'ชื่อต้องมี 2–18 ตัวอักษรที่ถูกต้อง',
+    'league.renameAlreadyUsed': 'เปลี่ยนชื่อได้เพียง 1 ครั้งต่อผู้เล่น',
 
     'defeat.title': 'เพลิงปราณดับ',
     'defeat.subtitle': 'สมาธิขาดห้วง ฟื้นเพลิงปราณเพื่อเล่นต่อ',
@@ -2645,6 +2754,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': 'รางวัล: +1 รอบหลอมโอสถ',
     'ad.mockClaim': 'รับรางวัล',
     'ad.mockCancel': 'ปิด',
+    'ad.fairRewardHint': 'ดูโฆษณาสั้นๆ เพื่อรับไอเท็มช่วยผ่านด่าน',
   },
 
   id: {
@@ -2676,6 +2786,8 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.cancelHammer': 'Batal',
     'hud.shuffle': 'Acak',
     'hud.music': 'Musik',
+    'hud.hardStage': 'Sulit',
+    'hud.superHardStage': 'Super Sulit',
 
     'path.title': 'Jalur Abadi',
     'path.currentRealm': 'Ranah Saat Ini',
@@ -2807,6 +2919,13 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'league.tier2': 'Liga Bumi',
     'league.tier3': 'Liga Langit',
     'league.tier4': 'Liga Abadi',
+    'league.renameTitle': 'Atur Nama Kultivator (1x Gratis)',
+    'league.renamePlaceholder': 'Masukkan nama (2–18 huruf)...',
+    'league.renameSubmit': 'Simpan Nama',
+    'league.renameLocked': 'Nama Tersegel: {name}',
+    'league.renameSuccess': 'Nama kultivator disegel: {name}',
+    'league.renameInvalid': 'Nama harus 2–18 karakter valid.',
+    'league.renameAlreadyUsed': 'Nama hanya dapat diubah 1 kali.',
 
     'defeat.title': 'Api Jiwa Padam',
     'defeat.subtitle': 'Fokus melemah. Pulihkan apimu untuk melanjutkan tahap ini.',
@@ -2880,6 +2999,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'ad.mockPlacementAlchemySpin': 'Hadiah: +1 Putaran Alkimia',
     'ad.mockClaim': 'Klaim',
     'ad.mockCancel': 'Tutup',
+    'ad.fairRewardHint': 'Tonton iklan singkat untuk bantuan strategis.',
   },
 };
 

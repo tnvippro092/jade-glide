@@ -22,7 +22,14 @@ vi.mock('@capacitor-community/admob', async (importOriginal) => {
 
 import {
   AdService,
+  EARLY_INTERSTITIAL_COOLDOWN_MS,
+  EARLY_INTERSTITIAL_END_LEVEL,
+  EARLY_MIN_LEVELS_BETWEEN_ADS,
   GOOGLE_TEST_AD_UNITS,
+  INTERSTITIAL_COOLDOWN_MS,
+  MIN_INTERSTITIAL_LEVEL,
+  MIN_LEVELS_BETWEEN_ADS,
+  REWARDED_GRACE_MS,
   parseTestDeviceIds,
   type RewardedPlacement,
 } from '../src/core/ads/AdService';
@@ -50,9 +57,10 @@ describe('AdService', () => {
     expect(GOOGLE_TEST_AD_UNITS.rewarded).toBe('ca-app-pub-3940256099942544/5224354917');
   });
 
-  it('enforces 0% interstitials on Levels 1 through 4', () => {
+  it('enforces 0% interstitials on Levels 1 through 5 (honeymoon onboarding)', () => {
+    expect(MIN_INTERSTITIAL_LEVEL).toBe(6);
     const ads = new AdService();
-    for (const levelId of [1, 2, 3, 4]) {
+    for (const levelId of [1, 2, 3, 4, 5]) {
       expect(
         ads.canShowInterstitial({
           levelId,
@@ -64,7 +72,7 @@ describe('AdService', () => {
     }
   });
 
-  it('strictly forbids interstitials before or during Breakthrough contexts (Review Focus #3)', () => {
+  it('strictly forbids interstitials before or during Breakthrough and Boss contexts (Review Focus #3)', () => {
     const ads = new AdService();
     expect(
       ads.canShowInterstitial({
@@ -83,10 +91,35 @@ describe('AdService', () => {
     });
     expect(shown).toBe(false);
     expect(ads.getLastInterstitialMs()).toBeNull();
+
+    // Boss victory / Boss stage context: 0% interstitials even on L20 with many levels elapsed
+    expect(
+      ads.canShowInterstitial({
+        levelId: 20,
+        levelsSinceLastAd: 10,
+        nowMs: 500_000,
+        isBreakthroughContext: false,
+        isBossContext: true,
+      }),
+    ).toBe(false);
+    expect(
+      ads.maybeShowInterstitial({
+        levelId: 20,
+        levelsSinceLastAd: 10,
+        nowMs: 500_000,
+        isBreakthroughContext: false,
+        isBossContext: true,
+      }),
+    ).toBe(false);
+    expect(ads.getSessionAdStats().interstitialsShown).toBe(0);
   });
 
-  it('blocks interstitials on first restart and when fewer than 3 levels elapsed since last ad', () => {
-    const ads = new AdService();
+  it('blocks interstitials on first restart and enforces gentle pacing on L6-L14 (4 levels / 120s)', () => {
+    expect(EARLY_INTERSTITIAL_END_LEVEL).toBe(14);
+    expect(EARLY_MIN_LEVELS_BETWEEN_ADS).toBe(4);
+    expect(EARLY_INTERSTITIAL_COOLDOWN_MS).toBe(120_000);
+
+    const ads = new AdService({ isNative: () => false });
     expect(
       ads.canShowInterstitial({
         levelId: 8,
@@ -97,22 +130,76 @@ describe('AdService', () => {
       }),
     ).toBe(false);
 
+    // On L6-L14, 3 levels since last ad is NOT enough (requires 4)
     expect(
       ads.canShowInterstitial({
-        levelId: 8,
-        levelsSinceLastAd: 2,
-        nowMs: 500_000,
+        levelId: 6,
+        levelsSinceLastAd: 3,
+        nowMs: 100_000,
         isBreakthroughContext: false,
       }),
     ).toBe(false);
+    expect(
+      ads.canShowInterstitial({
+        levelId: 14,
+        levelsSinceLastAd: 3,
+        nowMs: 100_000,
+        isBreakthroughContext: false,
+      }),
+    ).toBe(false);
+
+    // 4 levels on L6 allows first interstitial
+    expect(
+      ads.maybeShowInterstitial({
+        levelId: 6,
+        levelsSinceLastAd: 4,
+        nowMs: 100_000,
+        isBreakthroughContext: false,
+      }),
+    ).toBe(true);
+    expect(ads.getLastInterstitialMs()).toBe(100_000);
+
+    // On L10 (early range), 119,999ms later is blocked by 120s cooldown
+    expect(
+      ads.canShowInterstitial({
+        levelId: 10,
+        levelsSinceLastAd: 4,
+        nowMs: 219_999,
+        isBreakthroughContext: false,
+      }),
+    ).toBe(false);
+
+    // Exactly 120,000ms later on L10 is allowed
+    expect(
+      ads.maybeShowInterstitial({
+        levelId: 10,
+        levelsSinceLastAd: 4,
+        nowMs: 220_000,
+        isBreakthroughContext: false,
+      }),
+    ).toBe(true);
+    expect(ads.getSessionAdStats().interstitialsShown).toBe(2);
   });
 
-  it('requires Level 5+, >= 3 levels, and >= 90_000ms cooldown between interstitials', () => {
+  it('applies standard pacing on L15+ (>= 3 levels, >= 90_000ms cooldown)', () => {
+    expect(MIN_LEVELS_BETWEEN_ADS).toBe(3);
+    expect(INTERSTITIAL_COOLDOWN_MS).toBe(90_000);
+
     const ads = new AdService({ isNative: () => false });
 
-    // First eligible interstitial at level 5
+    // Fewer than 3 levels on L15 is blocked
+    expect(
+      ads.canShowInterstitial({
+        levelId: 15,
+        levelsSinceLastAd: 2,
+        nowMs: 100_000,
+        isBreakthroughContext: false,
+      }),
+    ).toBe(false);
+
+    // First eligible interstitial at level 15 with 3 levels
     const first = ads.maybeShowInterstitial({
-      levelId: 5,
+      levelId: 15,
       levelsSinceLastAd: 3,
       nowMs: 100_000,
       isBreakthroughContext: false,
@@ -123,7 +210,7 @@ describe('AdService', () => {
     // 89,999ms later: blocked by 90s cooldown even with >= 3 levels
     expect(
       ads.canShowInterstitial({
-        levelId: 8,
+        levelId: 18,
         levelsSinceLastAd: 3,
         nowMs: 189_999,
         isBreakthroughContext: false,
@@ -131,7 +218,7 @@ describe('AdService', () => {
     ).toBe(false);
     expect(
       ads.maybeShowInterstitial({
-        levelId: 8,
+        levelId: 18,
         levelsSinceLastAd: 3,
         nowMs: 189_999,
         isBreakthroughContext: false,
@@ -141,7 +228,7 @@ describe('AdService', () => {
     // Rapid restart at +10,000ms: still blocked
     expect(
       ads.maybeShowInterstitial({
-        levelId: 8,
+        levelId: 18,
         levelsSinceLastAd: 3,
         nowMs: 110_000,
         isBreakthroughContext: false,
@@ -151,7 +238,7 @@ describe('AdService', () => {
     // Exactly 90,000ms later: allowed
     expect(
       ads.canShowInterstitial({
-        levelId: 8,
+        levelId: 18,
         levelsSinceLastAd: 3,
         nowMs: 190_000,
         isBreakthroughContext: false,
@@ -159,13 +246,61 @@ describe('AdService', () => {
     ).toBe(true);
     expect(
       ads.maybeShowInterstitial({
-        levelId: 8,
+        levelId: 18,
         levelsSinceLastAd: 3,
         nowMs: 190_000,
         isBreakthroughContext: false,
       }),
     ).toBe(true);
     expect(ads.getLastInterstitialMs()).toBe(190_000);
+    expect(ads.getSessionAdStats().interstitialsShown).toBe(2);
+  });
+
+  it('enforces 75s post-Rewarded grace period and tracks session ad stats accurately', async () => {
+    expect(REWARDED_GRACE_MS).toBe(75_000);
+    const ads = new AdService({ isNative: () => false });
+    expect(ads.getLastRewardedMs()).toBeNull();
+    expect(ads.getSessionAdStats()).toEqual({ interstitialsShown: 0, rewardedCompleted: 0 });
+
+    ads.recordRewardedCompleted(200_000);
+    expect(ads.getLastRewardedMs()).toBe(200_000);
+    expect(ads.getSessionAdStats()).toEqual({ interstitialsShown: 0, rewardedCompleted: 1 });
+
+    // Within 75,000ms after Rewarded Ad: blocked even on L25 with 10 levels elapsed
+    expect(
+      ads.canShowInterstitial({
+        levelId: 25,
+        levelsSinceLastAd: 10,
+        nowMs: 274_999,
+        isBreakthroughContext: false,
+      }),
+    ).toBe(false);
+
+    // Exactly 75,000ms later: allowed
+    expect(
+      ads.maybeShowInterstitial({
+        levelId: 25,
+        levelsSinceLastAd: 10,
+        nowMs: 275_000,
+        isBreakthroughContext: false,
+      }),
+    ).toBe(true);
+    expect(ads.getSessionAdStats()).toEqual({ interstitialsShown: 1, rewardedCompleted: 1 });
+
+    // showRewarded automatically calls recordRewardedCompleted when rewarded === true (and NOT when false)
+    let allowReward = false;
+    const webAds = new AdService({
+      isNative: () => false,
+      webRewardedHandler: async () => ({ rewarded: allowReward }),
+    });
+    expect(await webAds.showRewarded('hint')).toEqual({ rewarded: false });
+    expect(webAds.getLastRewardedMs()).toBeNull();
+    expect(webAds.getSessionAdStats().rewardedCompleted).toBe(0);
+
+    allowReward = true;
+    expect(await webAds.showRewarded('hint')).toEqual({ rewarded: true });
+    expect(webAds.getLastRewardedMs()).not.toBeNull();
+    expect(webAds.getSessionAdStats().rewardedCompleted).toBe(1);
   });
 
   it('handles all rewarded placements in web mock mode and custom web overlay handler', async () => {
@@ -325,9 +460,9 @@ describe('AdService', () => {
     await testDeviceAds.showBanner();
     await testDeviceAds.showRewarded('hint');
     testDeviceAds.maybeShowInterstitial({
-      levelId: 6,
-      levelsSinceLastAd: 3,
-      nowMs: 100_000,
+      levelId: 15,
+      levelsSinceLastAd: 4,
+      nowMs: Date.now() + REWARDED_GRACE_MS + 10_000,
       isBreakthroughContext: false,
     });
     await Promise.resolve();

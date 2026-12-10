@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, MAX_RELIC_LEVEL, REALMS, TRAILS } from '../../game/catalog';
-import { createInitialProgress } from '../../game/cultivation';
+import { createInitialProgress, sanitizePlayerName } from '../../game/cultivation';
 import { BRACKET_SIZE } from '../../game/leaderboard';
 import {
   MAX_REALM_ID,
@@ -271,6 +271,12 @@ export function loadProgress(storage?: StorageReader): PlayerProgress {
       ? parsed.lastSpinDate
       : defaults.lastSpinDate;
 
+  const playerName =
+    typeof parsed.playerName === 'string'
+      ? sanitizePlayerName(parsed.playerName)
+      : defaults.playerName;
+  const hasChangedName = readBool(parsed.hasChangedName, defaults.hasChangedName);
+
   return {
     schemaVersion: readInt(parsed.schemaVersion, defaults.schemaVersion, 1),
     highestLevel: readInt(parsed.highestLevel, defaults.highestLevel, 1),
@@ -313,6 +319,8 @@ export function loadProgress(storage?: StorageReader): PlayerProgress {
       defaults.unlockedAchievements,
     ),
     relics: sanitizeRelics(parsed.relics, defaults.relics),
+    playerName,
+    hasChangedName,
     locale: readLocale(parsed.locale, defaults.locale),
     soundEnabled: readBool(parsed.soundEnabled, defaults.soundEnabled),
     musicEnabled: readBool(parsed.musicEnabled, defaults.musicEnabled),

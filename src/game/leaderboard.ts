@@ -283,7 +283,11 @@ export function buildWeeklyBracket(
 
   const rivals = generateDeterministicRivals(weekId, tierId, elapsedFraction);
   const playerScore = Math.max(0, Math.round(league.weeklyScore));
-  const playerName = progress.locale === 'en' ? 'You' : 'Bạn';
+  const playerLabel = progress.locale === 'en' ? 'You' : 'Bạn';
+  const playerName =
+    progress.playerName && progress.playerName.trim().length > 0
+      ? progress.playerName.trim()
+      : playerLabel;
 
   const combined: Omit<LeagueParticipant, 'rank' | 'inPromotionZone'>[] = [
     ...rivals,

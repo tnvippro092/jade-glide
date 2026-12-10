@@ -210,7 +210,7 @@ describe('Weekly League Leaderboard engine', () => {
     expect(claim.spiritStonesAwarded).toBe(100);
     expect(claim.hintsAwarded).toBe(1);
     expect(claim.nextProgress.spiritStones).toBe(100);
-    expect(claim.nextProgress.hintsRemaining).toBe(4);
+    expect(claim.nextProgress.hintsRemaining).toBe(3);
     expect(claim.nextProgress.weeklyLeague?.pendingPromotionReward).toBeNull();
 
     // Duplicate claim fails cleanly
@@ -257,6 +257,26 @@ describe('Weekly League Leaderboard engine', () => {
     expect(res.rankDelta).toBe(res.previousRank - res.newRank);
     expect(res.nextProgress.weeklyLeague?.weeklyScore).toBe(2500);
     expect(res.nextProgress.weeklyLeague?.bestRankThisWeek).toBe(res.newRank);
+  });
+
+  it('displays custom playerName in buildWeeklyBracket and falls back to localized You/Bạn when null', () => {
+    const now = new Date('2026-12-10T12:00:00Z');
+
+    const enDefault = createInitialProgress('en', now);
+    const enBracket = buildWeeklyBracket(enDefault, now);
+    expect(enBracket.participants.find((p) => p.isPlayer)?.name).toBe('You');
+
+    const viDefault = createInitialProgress('vi', now);
+    const viBracket = buildWeeklyBracket(viDefault, now);
+    expect(viBracket.participants.find((p) => p.isPlayer)?.name).toBe('Bạn');
+
+    const customNamed = {
+      ...viDefault,
+      playerName: 'Kiếm Tôn',
+      hasChangedName: true,
+    };
+    const customBracket = buildWeeklyBracket(customNamed, now);
+    expect(customBracket.participants.find((p) => p.isPlayer)?.name).toBe('Kiếm Tôn');
   });
 });
 
