@@ -12,8 +12,12 @@
 - Visual game design: `docs/game-designs/2026-12-10-linh-tien-dot-pha-design.html`
 - VFX juice techniques: `docs/game-designs/2026-12-10-vfx-tech-research.html`
 - 3D Blender + Three.js + Remotion architecture: `docs/game-designs/2026-12-10-blender-threejs-remotion-architecture.html`
+- Studio Art Bible (LOCKED visual truth): `docs/game-designs/2026-12-10-studio-art-bible.html` + concept art plates in `docs/game-designs/art/`
 
 ## Global Constraints
+
+- **Studio Art Direction (Anti-AI-Slop — Celadon Porcelain & Imperial Jade):** Warm sunlit misty sanctuary palette (`#EDF2EF` Sương Ngọc mist, `#4B947C` Men Thanh Ngọc jade, `#C59B52` Đồng Vàng Cổ brushed gold, `#5C93B8` Thiên Thanh & ice crystal, `#2F3437` basalt & pine ink `#162623`). Display typography `Cormorant Garamond` + body `Be Vietnam Pro` (with safe fallback). **ZERO raw Unicode emojis** anywhere in the game UI or HUD — use crisp bespoke inline SVG icons & sculpted 3D meshes only. **ZERO dark-navy neon dashboard cards.** Follow `threejs-aaa-graphics-builder`: authored beveled forms first → PBR materials (`roughness 0.22–0.35`, brushed gold `metalness 0.85`) → `RoomEnvironment` IBL + warm directional morning sunlight → additive VFX ribbons last.
+- **Retention & Gamification Pillars (Duolingo & Candy Crush inspired, 100% copyright-safe original Xianxia):** Winding S-curve **Tiên Đồ (Ascension Path)** home screen with milestone **Rương Cơ Duyên** every 5 levels, daily **Chuỗi Tu Luyện (Streak)** + **Phù Hộ Mệnh (Streak Freeze)** purchasable with Spirit Stones or Rewarded Ad, original companion mascot **Tiểu Ngọc Long** (reacting to Idle / Combo / Near-Miss 1 Đan Hỏa / Breakthrough), and 4-tier praise ladder (*Tinh Tế → Mỹ Diệu → Kinh Diễm → VÔ SONG!* / *Crisp → Radiant → Sublime → ASCENDANT!*).
 
 - **100% original procedural 3D/audio assets:** Zero copyrighted third-party models/textures/audio; Android `.aab` remains lightweight (`< 15 MB` target) because Remotion lives strictly in `studio/` (never bundled into `dist/`).
 - **Zero-blocker 3D asset loading:** `ThreeGameRenderer` loads Blender `.glb` models from `public/models/` when present and seamlessly falls back to matching beveled Three.js PBR procedural geometries when absent — game runs cleanly out-of-the-box without requiring Blender to be pre-installed.
@@ -113,8 +117,8 @@ tests/
   - `Direction = 'up' | 'down' | 'left' | 'right'`, `DIRECTIONS`, `rotateDirectionCW(dir: Direction): Direction`
   - `TileColor = 'jade' | 'azure' | 'gold' | 'violet'`, `TileKind = 'arrow' | 'seal'`
   - `TileState`, `BoardState`, `LevelDefinition`, `cloneBoard(board: BoardState): BoardState`
-  - `RealmId` (`0..7`), `SubTier = 0 | 1 | 2`, `ThemeId` (8 realm themes), `TrailId` (6 trails), `AchievementId` (12 achievements), `Locale = 'vi' | 'en'`
-  - `PlayerStats`, `PlayerProgress`
+  - `RealmId` (`0..7`), `SubTier = 0 | 1 | 2`, `ThemeId` (8 realm themes), `TrailId` (6 trails), `AchievementId` (12 achievements), `Locale = 'vi' | 'en'`, `MascotMood = 'idle' | 'happy' | 'ecstatic' | 'worried'`
+  - `PlayerStats`, `PlayerProgress` (including `streakFreezes: number`, `claimedChestLevels: number[]`)
 
 - [ ] **Step 1: Initialize project manifests (`package.json`, `tsconfig.json`, `vite.config.ts`, `capacitor.config.ts`)**
   - Dependencies: `three`, `@capacitor/core`, `@capacitor/haptics`, `@capacitor-community/admob`.
@@ -216,7 +220,7 @@ describe('game types helpers', () => {
 **Interfaces:**
 - Consumes: `src/game/types.ts`
 - Produces (`src/game/catalog.ts`): `REALMS` (8), `THEMES` (8, with CSS + Three.js hex colors), `TRAILS` (6, costs `0/150/250/400/600/1000`), `ACHIEVEMENTS` (12)
-- Produces (`src/game/cultivation.ts`): `createInitialProgress`, `calculateLevelReward`, `applyLevelCompletion`, `applyDoubleQiBonus`, `purchaseTrail`, `getCultivationBarRatio`
+- Produces (`src/game/cultivation.ts`): `createInitialProgress`, `calculateLevelReward`, `applyLevelCompletion`, `applyDoubleQiBonus`, `purchaseTrail`, `purchaseStreakFreeze`, `claimMilestoneChest`, `getCultivationBarRatio`
 
 - [ ] **Step 1: Write failing tests in `tests/cultivation.test.ts`**
   - Assert catalog counts (8/8/6/12), Perfect Clear `+50%` & Combo x8+ `1.5×` Qi, Peak sub-tier 100% arming `pendingBreakthrough`, clearing Breakthrough Trial advancing Realm + unlocking Theme + `+1` Hint, Spirit Stone purchase validation, and achievement unlock rewards.
@@ -287,7 +291,7 @@ describe('game types helpers', () => {
   - Run: `npx vitest run tests/vfx.test.ts`
   - Expected: FAIL.
 - [ ] **Step 3: Implement `src/game/vfx.ts`, `src/game/assetLoader.ts`, and `src/game/renderer3d.ts`**
-  - `renderer3d.ts`: Stylized 3D isometric orthographic/angled-perspective camera, mystic pedestal stone slab with subtle glowing rune rim, 3-point PBR lighting (key directional light + cool/warm rim light + combo-reactive point light), `renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))`, `ACESFilmicToneMapping`, `THREE.InstancedMesh` or pooled `Points` with `THREE.AdditiveBlending` for 3D sparks/trails/shards, 40ms Anticipation squash → 3D velocity tilt fly-out, damped spring bounce + camera micro-shake, 3D glowing Breakthrough Light Pillar + rotating 3D Realm Emblem, and direct canvas `pointerdown` raycasting.
+  - `renderer3d.ts`: Stylized 3D isometric 38° camera over a sunlit misty Celadon sanctuary sky (`#EDF2EF` → warm ivory mist), carved octagonal limestone & celadon floating pedestal altar with recessed antique-gold trim, `RoomEnvironment` IBL + warm directional sunlight + soft drop shadows, glossy celadon/amber/sky/plum beveled stoneware tiles with raised brushed-gold chevron arrows (`metalness 0.85`), translucent faceted ice crystal shell, rotating antique-bronze compass disk, dark basalt seal monolith bound with glowing golden filaments, `renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))`, `ACESFilmicToneMapping`, pooled 3D additive sparks/trails/gravity-shards, 40ms Anticipation squash → 3D velocity tilt fly-out with golden silk ribbon trail, damped spring bounce + micro-shake, 3D Breakthrough Light Pillar + rotating Realm Emblem, and direct canvas `pointerdown` raycasting.
 - [ ] **Step 4: Run test & typecheck**
   - Run: `npx vitest run tests/vfx.test.ts` and `npx tsc --noEmit`
   - Expected: PASS (0 TS errors).
@@ -343,7 +347,9 @@ describe('game types helpers', () => {
   - Run: `npx vitest run tests/session.test.ts`
   - Expected: FAIL.
 - [ ] **Step 3: Implement `src/game/session.ts`, `index.html`, `src/ui/styles.css`, `src/ui/AppShell.ts`, and `src/main.ts`**
-  - Glassmorphic portrait HUD layered over the full Three.js 3D viewport: Realm badge header, animated **Thanh Tụ Linh**, Hearts + live 3.5s Combo bar, floating praise banners (*Chuẩn Xác / Mượt Mà / Vô Song / Khai Thông*), Undo/Hint/Restart dock with `AD` badges, explicit `>= 16px` safe-zone margin above 50px AdMob Banner dock, Breakthrough Ceremony modal, Victory (`Tụ Linh x2`) & Defeat (`Hoàn Đan +2 Tim`) modals, Deadlock recovery banner, **Tủ Bảo Vật 3-tab Armory Modal**, Daily Challenge, and Settings (VI/EN, Sound, Haptics).
+  - Refined porcelain-and-gold portrait UI layered over the sunlit Three.js 3D viewport (ZERO Unicode emojis — crisp custom inline SVG icons for Đan Hỏa flames, Streak, Jade Gems, Undo/Hint/Restart ceramic seals, and custom animated SVG Tiểu Ngọc Long mascot with 4 emotional states):
+    - **Màn hình Tiên Đồ (Ascension Path Home Screen):** S-curve scrollable stepping-stone path climbing 8 Realms, milestone **Rương Cơ Duyên** chests every 5 levels, **Chuỗi Tu Luyện** streak + **Phù Hộ Mệnh (Streak Freeze)** pill, **Tiểu Ngọc Long** perched beside the current glowing node, and chunky warm-gold Play button.
+    - **Màn hình Trận Pháp (In-Game):** Carved jade medallion header, liquid-gold **Thanh Tụ Linh**, 3 warm lantern **Đan Hỏa** icons, subtle **Tiểu Ngọc Long** companion reacting live to Combo & Near-Miss (1 Đan Hỏa), 4-tier praise ladder (*Tinh Tế / Mỹ Diệu / Kinh Diễm / VÔ SONG!*), 3 sculpted circular ceramic-and-gold Pháp Bảo buttons with `AD` tags when free uses reach 0, explicit `>= 16px` safe-zone margin above 50px AdMob Banner dock, Breakthrough Ceremony modal, Victory (`Tụ Linh x2`) & Defeat (`Hoàn Đan +2 Đan Hỏa`) modals, Deadlock recovery banner, **Tủ Bảo Vật 3-tab Armory Modal**, Daily Challenge, and Settings (VI/EN, Sound, Haptics).
 - [ ] **Step 4: Run tests and production build**
   - Run: `npx vitest run tests/session.test.ts` and `npm run build`
   - Expected: PASS (0 TS errors, `dist/` built cleanly).
