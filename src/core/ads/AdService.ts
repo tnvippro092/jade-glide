@@ -31,9 +31,16 @@ export interface InterstitialContext {
   isFirstRestart?: boolean;
 }
 
+/** Ad unit IDs for banner, interstitial, and rewarded placements. */
+export interface AdUnitIds {
+  banner: string;
+  interstitial: string;
+  rewarded: string;
+}
+
 /** Optional configuration overrides for AdService. */
 export interface AdServiceOptions {
-  adUnits?: Partial<typeof GOOGLE_TEST_AD_UNITS>;
+  adUnits?: Partial<AdUnitIds>;
   isNative?: () => boolean;
   webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
 }
@@ -47,7 +54,7 @@ const MIN_LEVELS_BETWEEN_ADS = 3;
  * with deterministic mock behavior on web/desktop browsers.
  */
 export class AdService {
-  readonly adUnits: { banner: string; interstitial: string; rewarded: string };
+  readonly adUnits: AdUnitIds;
   private readonly isNative: () => boolean;
   private webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
   private lastInterstitialMs: number | null = null;
@@ -198,6 +205,7 @@ export class AdService {
     if (!this.initPromise) {
       this.initPromise = AdMob.initialize({
         initializeForTesting:
+          this.adUnits.banner === GOOGLE_TEST_AD_UNITS.banner ||
           this.adUnits.interstitial === GOOGLE_TEST_AD_UNITS.interstitial ||
           this.adUnits.rewarded === GOOGLE_TEST_AD_UNITS.rewarded,
         tagForChildDirectedTreatment: false,

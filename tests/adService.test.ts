@@ -260,4 +260,40 @@ describe('AdService', () => {
     expect(mockAdMob.initialize).toHaveBeenCalledTimes(3);
     expect(mockAdMob.prepareRewardVideoAd).toHaveBeenCalledTimes(2);
   });
+
+  it('sets initializeForTesting to true when only banner uses a Google test ad unit ID', async () => {
+    const bannerTestAds = new AdService({
+      isNative: () => true,
+      adUnits: {
+        banner: GOOGLE_TEST_AD_UNITS.banner,
+        interstitial: 'ca-app-pub-1111111111111111/2222222222',
+        rewarded: 'ca-app-pub-1111111111111111/3333333333',
+      },
+    });
+
+    await bannerTestAds.showBanner();
+    expect(mockAdMob.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initializeForTesting: true,
+      }),
+    );
+
+    mockAdMob.initialize.mockClear();
+
+    const prodAds = new AdService({
+      isNative: () => true,
+      adUnits: {
+        banner: 'ca-app-pub-1111111111111111/1111111111',
+        interstitial: 'ca-app-pub-1111111111111111/2222222222',
+        rewarded: 'ca-app-pub-1111111111111111/3333333333',
+      },
+    });
+
+    await prodAds.showBanner();
+    expect(mockAdMob.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initializeForTesting: false,
+      }),
+    );
+  });
 });

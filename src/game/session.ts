@@ -270,6 +270,13 @@ export class GameSession {
     };
   }
 
+  getComboState(): { combo: number; comboRemainingMs: number } {
+    return {
+      combo: this.combo,
+      comboRemainingMs: this.comboRemainingMs,
+    };
+  }
+
   getProgress(): PlayerProgress {
     return cloneProgressPayload(this.progress);
   }

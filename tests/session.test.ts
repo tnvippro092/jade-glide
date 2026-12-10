@@ -782,4 +782,40 @@ describe('GameSession', () => {
     expect(session.getState().status).toBe('lost');
     expect(session.getState().board.tiles).toHaveLength(2);
   });
+
+  it('returns live combo state via getComboState() without mutating internal state or cloning the board', () => {
+    const { session } = makeHarness();
+    const getStateSpy = vi.spyOn(session, 'getState');
+
+    session.startCustomBoard({
+      id: 1,
+      seed: 1,
+      board: {
+        rows: 3,
+        cols: 3,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+        ],
+      },
+    });
+
+    expect(session.getComboState()).toEqual({ combo: 0, comboRemainingMs: 0 });
+
+    session.tapTile(1, 1000);
+    const snapshot = session.getComboState();
+    expect(snapshot).toEqual({ combo: 1, comboRemainingMs: 3500 });
+
+    // Mutating the returned object must not affect internal session state
+    snapshot.combo = 99;
+    snapshot.comboRemainingMs = 123;
+    expect(session.getComboState()).toEqual({ combo: 1, comboRemainingMs: 3500 });
+
+    session.tick(1200);
+    expect(session.getComboState()).toEqual({ combo: 1, comboRemainingMs: 2300 });
+
+    session.tick(2300);
+    expect(session.getComboState()).toEqual({ combo: 0, comboRemainingMs: 0 });
+    expect(getStateSpy).not.toHaveBeenCalled();
+  });
 });

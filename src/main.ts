@@ -1,9 +1,18 @@
 import './ui/styles.css';
+import { AdService, GOOGLE_TEST_AD_UNITS } from './core/ads/AdService';
 import { detectLocale } from './core/i18n/i18n';
 import { PROGRESS_STORAGE_KEY, loadProgress } from './core/storage/StorageService';
 import { createInitialProgress } from './game/cultivation';
 import { GameSession } from './game/session';
 import { AppShell } from './ui/AppShell';
+
+function readEnvAdUnit(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : fallback;
+}
 
 function resolveInitialProgress() {
   try {
@@ -25,7 +34,17 @@ async function bootstrap(): Promise<void> {
   const initialProgress = resolveInitialProgress();
   document.documentElement.lang = initialProgress.locale;
 
-  const session = new GameSession({ initialProgress });
+  const ads = new AdService({
+    adUnits: {
+      banner: readEnvAdUnit(import.meta.env.VITE_ADMOB_BANNER_ID, GOOGLE_TEST_AD_UNITS.banner),
+      interstitial: readEnvAdUnit(
+        import.meta.env.VITE_ADMOB_INTERSTITIAL_ID,
+        GOOGLE_TEST_AD_UNITS.interstitial,
+      ),
+      rewarded: readEnvAdUnit(import.meta.env.VITE_ADMOB_REWARDED_ID, GOOGLE_TEST_AD_UNITS.rewarded),
+    },
+  });
+  const session = new GameSession({ initialProgress, ads });
   const shell = new AppShell(root, session);
 
   await shell.mount();

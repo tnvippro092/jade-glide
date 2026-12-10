@@ -893,6 +893,7 @@ button:focus-visible {
 .admob-banner-dock {
   position: relative;
   z-index: 4;
+  flex-shrink: 0;
   width: 100%;
   height: calc(50px + env(safe-area-inset-bottom, 0px));
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -944,6 +945,7 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 18px;
+  padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px));
   pointer-events: auto;
 }
 
@@ -954,7 +956,7 @@ button:focus-visible {
 .modal-card {
   width: 100%;
   max-width: 390px;
-  max-height: calc(100dvh - 80px);
+  max-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   background: var(--surface-porcelain);

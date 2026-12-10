@@ -35,14 +35,14 @@ interface CascadeTileSpec {
 
 const BOARD_TILES: readonly CascadeTileSpec[] = [
   { id: 't1', col: 0, row: 0, dir: 'up', tone: 'jade', launchFrame: 18 },
-  { id: 't2', col: 1, row: 0, dir: 'right', tone: 'gold', launchFrame: 32 },
-  { id: 't3', col: 2, row: 0, dir: 'up', tone: 'azure', launchFrame: 46, frozen: true },
-  { id: 't4', col: 0, row: 1, dir: 'left', tone: 'violet', launchFrame: 60 },
-  { id: 't5', col: 1, row: 1, dir: 'up', tone: 'jade', launchFrame: 72 },
-  { id: 't6', col: 2, row: 1, dir: 'right', tone: 'gold', launchFrame: 84 },
-  { id: 't7', col: 0, row: 2, dir: 'down', tone: 'azure', launchFrame: 96 },
-  { id: 't8', col: 1, row: 2, dir: 'right', tone: 'jade', launchFrame: 106 },
-  { id: 't9', col: 2, row: 2, dir: 'down', tone: 'violet', launchFrame: 116 },
+  { id: 't2', col: 1, row: 0, dir: 'right', tone: 'gold', launchFrame: 29 },
+  { id: 't3', col: 2, row: 0, dir: 'up', tone: 'azure', launchFrame: 40, frozen: true },
+  { id: 't4', col: 0, row: 1, dir: 'left', tone: 'violet', launchFrame: 51 },
+  { id: 't5', col: 1, row: 1, dir: 'up', tone: 'jade', launchFrame: 61 },
+  { id: 't6', col: 2, row: 1, dir: 'right', tone: 'gold', launchFrame: 70 },
+  { id: 't7', col: 0, row: 2, dir: 'down', tone: 'azure', launchFrame: 79 },
+  { id: 't8', col: 1, row: 2, dir: 'right', tone: 'jade', launchFrame: 88 },
+  { id: 't9', col: 2, row: 2, dir: 'down', tone: 'violet', launchFrame: 96 },
 ];
 
 const DIR_VECTOR: Record<TileDirection, [number, number]> = {

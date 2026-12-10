@@ -3,7 +3,7 @@ import { t } from '../core/i18n/i18n';
 import { ACHIEVEMENTS, REALMS, STREAK_FREEZE_COST, THEMES, TRAILS, getRealmById, getThemeById } from '../game/catalog';
 import { type LevelCompletionResult, getCultivationBarRatio } from '../game/cultivation';
 import { ThreeGameRenderer } from '../game/renderer3d';
-import { GameSession, type SessionEvent, getTodayIsoDate } from '../game/session';
+import { COMBO_WINDOW_MS, GameSession, type SessionEvent, getTodayIsoDate } from '../game/session';
 import type { AchievementId, Locale, PlayerProgress, ThemeId, TrailId } from '../game/types';
 import {
   renderArmorySvg,
@@ -658,15 +658,19 @@ export class AppShell {
       this.lastFrameMs = nowMs;
 
       if (this.activeView === 'game' && this.activeModal === null) {
-        const prevState = this.session.getState();
+        const prevCombo = this.session.getComboState();
         this.session.tick(dtMs);
-        const nextState = this.session.getState();
+        const nextCombo = this.session.getComboState();
 
         // Update lightweight combo bar width directly without re-rendering full HUD
-        if (prevState.combo > 0 && nextState.combo > 0) {
+        if (nextCombo.combo > 0 || (prevCombo.combo > 0 && nextCombo.combo === 0)) {
           const fill = this.gameScreenEl.querySelector<HTMLElement>('.combo-bar-fill');
           if (fill) {
-            fill.style.width = `${Math.max(0, Math.min(100, (nextState.comboRemainingMs / 3500) * 100))}%`;
+            const pct =
+              nextCombo.combo > 0
+                ? Math.max(0, Math.min(100, (nextCombo.comboRemainingMs / COMBO_WINDOW_MS) * 100))
+                : 0;
+            fill.style.width = `${pct}%`;
           }
         }
       }
@@ -830,13 +834,15 @@ export class AppShell {
             ? `data-action="play-level" data-level="${level}"`
             : '';
 
+        const isChest = level % 5 === 0;
         const placeRight = xPct < 50;
+        const dragonPlaceRight = isChest ? !placeRight : placeRight;
         const dragonHtml = isActive
-          ? `<div class="path-dragon-perch ${placeRight ? 'is-flipped' : ''}">${renderDragonSvg('happy')}</div>`
+          ? `<div class="path-dragon-perch ${dragonPlaceRight ? 'is-flipped' : ''}">${renderDragonSvg('happy')}</div>`
           : '';
 
         let chestHtml = '';
-        if (level % 5 === 0) {
+        if (isChest) {
           const claimed = progress.claimedChestLevels.includes(level);
           const unlocked = progress.highestLevel > level;
           const chestState = claimed ? 'claimed' : unlocked ? 'ready' : 'locked';
@@ -1035,7 +1041,12 @@ export class AppShell {
             <h2 class="deadlock-title">${escapeHtml(t(locale, 'banner.deadlockTitle'))}</h2>
             <p class="deadlock-body">${escapeHtml(t(locale, 'banner.deadlockBody'))}</p>
             <div class="deadlock-actions">
-              <button type="button" class="btn-reset modal-btn modal-btn-primary tactile" data-action="undo">
+              <button
+                type="button"
+                class="btn-reset modal-btn modal-btn-primary tactile"
+                data-action="undo"
+                ${state.undoStackDepth === 0 ? 'disabled' : ''}
+              >
                 ${escapeHtml(t(locale, 'hud.deadlockUndo'))}
               </button>
               <button type="button" class="btn-reset modal-btn modal-btn-secondary tactile" data-action="restart">
@@ -1140,6 +1151,7 @@ export class AppShell {
             type="button"
             class="btn-reset seal-btn tactile"
             data-action="restart"
+            ${state.status === 'won' ? 'disabled' : ''}
             aria-label="${escapeHtml(t(locale, 'hud.restart'))}"
           >
             ${renderRestartSvg()}
