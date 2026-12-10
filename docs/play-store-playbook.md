@@ -5,7 +5,7 @@ Tài liệu vận hành từng bước trên Windows để xuất mô hình 3D B
 > **Thông số định danh dự án (`capacitor.config.ts`):**
 > - **App ID (Package Name):** `com.jadeglide.arrowpuzzle`
 > - **Global Store Title (EN):** `Jade Glide: Arrow Puzzle` (VI: `Linh Tiễn Đột Phá`)
-> - **App Name:** `Linh Tiễn Đột Phá`
+> - **App Name (`capacitor.config.ts`):** `Jade Glide` *(Store EN: `Jade Glide: Arrow Puzzle`, VI: `Linh Tiễn Đột Phá`)*
 > - **Web Output Directory (`webDir`):** `dist`
 
 ---

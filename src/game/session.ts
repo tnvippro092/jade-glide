@@ -542,6 +542,8 @@ export class GameSession {
       if (completion.breakthroughCompleted) {
         this.audio.playBreakthrough();
         this.haptics.heavy();
+      } else if (this.levelDef.isBossStage) {
+        this.haptics.heavy();
       } else {
         this.audio.playWin();
         this.haptics.medium();
@@ -952,6 +954,7 @@ export class GameSession {
   private isBreakthroughContext(): boolean {
     return (
       this.isBreakthroughTrial ||
+      Boolean(this.levelDef.isBossStage) ||
       this.progress.pendingBreakthrough ||
       Boolean(this.lastReward?.breakthroughArmed) ||
       Boolean(this.lastReward?.breakthroughCompleted)
