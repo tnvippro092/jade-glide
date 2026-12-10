@@ -1,4 +1,25 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const mockAdMob = vi.hoisted(() => ({
+  initialize: vi.fn<() => Promise<void>>(),
+  showBanner: vi.fn<() => Promise<void>>(),
+  hideBanner: vi.fn<() => Promise<void>>(),
+  prepareRewardVideoAd: vi.fn<() => Promise<{ adUnitId: string }>>(),
+  showRewardVideoAd: vi.fn<() => Promise<{ type: string; amount: number }>>(),
+  prepareInterstitial: vi.fn<() => Promise<{ adUnitId: string }>>(),
+  showInterstitial: vi.fn<() => Promise<void>>(),
+  requestConsentInfo: vi.fn<() => Promise<{ status: string; isConsentFormAvailable?: boolean }>>(),
+  showConsentForm: vi.fn<() => Promise<{ status: string }>>(),
+}));
+
+vi.mock('@capacitor-community/admob', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@capacitor-community/admob')>();
+  return {
+    ...actual,
+    AdMob: mockAdMob,
+  };
+});
+
 import {
   AdService,
   GOOGLE_TEST_AD_UNITS,
@@ -6,6 +27,20 @@ import {
 } from '../src/core/ads/AdService';
 
 describe('AdService', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAdMob.initialize.mockResolvedValue(undefined);
+    mockAdMob.showBanner.mockResolvedValue(undefined);
+    mockAdMob.hideBanner.mockResolvedValue(undefined);
+    mockAdMob.prepareRewardVideoAd.mockResolvedValue({ adUnitId: GOOGLE_TEST_AD_UNITS.rewarded });
+    mockAdMob.showRewardVideoAd.mockResolvedValue({ type: 'qi', amount: 1 });
+    mockAdMob.prepareInterstitial.mockResolvedValue({
+      adUnitId: GOOGLE_TEST_AD_UNITS.interstitial,
+    });
+    mockAdMob.showInterstitial.mockResolvedValue(undefined);
+    mockAdMob.requestConsentInfo.mockResolvedValue({ status: 'NOT_REQUIRED' });
+    mockAdMob.showConsentForm.mockResolvedValue({ status: 'OBTAINED' });
+  });
   it('defaults to official Google Test Ad Unit IDs', () => {
     const ads = new AdService();
     expect(ads.adUnits).toEqual(GOOGLE_TEST_AD_UNITS);
@@ -166,5 +201,63 @@ describe('AdService', () => {
     expect(ads.isBannerVisible()).toBe(true);
     await expect(ads.hideBanner()).resolves.toBeUndefined();
     expect(ads.isBannerVisible()).toBe(false);
+  });
+
+  it('awaits a single in-flight AdMob.initialize across concurrent native calls and retries after failure', async () => {
+    let resolveInit!: () => void;
+    let initSettled = false;
+    mockAdMob.initialize.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInit = () => {
+            initSettled = true;
+            resolve();
+          };
+        }),
+    );
+
+    const events: string[] = [];
+    mockAdMob.showBanner.mockImplementation(async () => {
+      events.push(`showBanner:initSettled=${initSettled}`);
+    });
+    mockAdMob.prepareRewardVideoAd.mockImplementation(async () => {
+      events.push(`prepareRewarded:initSettled=${initSettled}`);
+      return { adUnitId: GOOGLE_TEST_AD_UNITS.rewarded };
+    });
+
+    const nativeAds = new AdService({ isNative: () => true });
+
+    const bannerPromise = nativeAds.showBanner();
+    const rewardedPromise = nativeAds.showRewarded('hint');
+
+    // Neither AdMob action should fire while AdMob.initialize is still in flight
+    await Promise.resolve();
+    expect(mockAdMob.initialize).toHaveBeenCalledTimes(1);
+    expect(mockAdMob.showBanner).not.toHaveBeenCalled();
+    expect(mockAdMob.prepareRewardVideoAd).not.toHaveBeenCalled();
+
+    resolveInit();
+    const [, rewardResult] = await Promise.all([bannerPromise, rewardedPromise]);
+
+    expect(rewardResult).toEqual({ rewarded: true });
+    expect(events).toEqual([
+      'showBanner:initSettled=true',
+      'prepareRewarded:initSettled=true',
+    ]);
+
+    // If initialize rejects, initPromise must reset so subsequent calls can retry
+    const retryAds = new AdService({ isNative: () => true });
+    mockAdMob.initialize
+      .mockRejectedValueOnce(new Error('init failed'))
+      .mockResolvedValueOnce(undefined);
+
+    const failedReward = await retryAds.showRewarded('undo');
+    expect(failedReward).toEqual({ rewarded: false });
+    expect(mockAdMob.prepareRewardVideoAd).toHaveBeenCalledTimes(1); // still from first instance
+
+    const retriedReward = await retryAds.showRewarded('undo');
+    expect(retriedReward).toEqual({ rewarded: true });
+    expect(mockAdMob.initialize).toHaveBeenCalledTimes(3);
+    expect(mockAdMob.prepareRewardVideoAd).toHaveBeenCalledTimes(2);
   });
 });

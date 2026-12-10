@@ -52,6 +52,7 @@ export class AdService {
   private webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
   private lastInterstitialMs: number | null = null;
   private initialized = false;
+  private initPromise: Promise<void> | null = null;
   private bannerVisible = false;
 
   constructor(options: AdServiceOptions = {}) {
@@ -194,19 +195,24 @@ export class AdService {
     if (this.initialized || !this.isNative()) {
       return;
     }
-    this.initialized = true;
-    try {
-      await AdMob.initialize({
+    if (!this.initPromise) {
+      this.initPromise = AdMob.initialize({
         initializeForTesting:
           this.adUnits.interstitial === GOOGLE_TEST_AD_UNITS.interstitial ||
           this.adUnits.rewarded === GOOGLE_TEST_AD_UNITS.rewarded,
         tagForChildDirectedTreatment: false,
         tagForUnderAgeOfConsent: false,
         maxAdContentRating: MaxAdContentRating.Teen,
-      });
-    } catch {
-      this.initialized = false;
+      })
+        .then(() => {
+          this.initialized = true;
+        })
+        .catch((err) => {
+          this.initPromise = null;
+          throw err;
+        });
     }
+    await this.initPromise;
   }
 
   private async triggerNativeInterstitial(): Promise<void> {
