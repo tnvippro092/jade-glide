@@ -23,6 +23,7 @@ vi.mock('@capacitor-community/admob', async (importOriginal) => {
 import {
   AdService,
   GOOGLE_TEST_AD_UNITS,
+  parseTestDeviceIds,
   type RewardedPlacement,
 } from '../src/core/ads/AdService';
 
@@ -293,6 +294,66 @@ describe('AdService', () => {
     expect(mockAdMob.initialize).toHaveBeenCalledWith(
       expect.objectContaining({
         initializeForTesting: false,
+      }),
+    );
+    expect(mockAdMob.showBanner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adId: 'ca-app-pub-1111111111111111/1111111111',
+        isTesting: false,
+      }),
+    );
+  });
+
+  it('passes testingDevices to AdMob.initialize and enables safe test mode even with production Ad Unit IDs', async () => {
+    expect(parseTestDeviceIds(' 33BE2250B43518CCDA7DE426D04EE231 , , ABC123, 33BE2250B43518CCDA7DE426D04EE231 ')).toEqual([
+      '33BE2250B43518CCDA7DE426D04EE231',
+      'ABC123',
+    ]);
+    expect(parseTestDeviceIds(undefined)).toEqual([]);
+
+    const testDeviceAds = new AdService({
+      isNative: () => true,
+      adUnits: {
+        banner: 'ca-app-pub-1111111111111111/1111111111',
+        interstitial: 'ca-app-pub-1111111111111111/2222222222',
+        rewarded: 'ca-app-pub-1111111111111111/3333333333',
+      },
+      testingDevices: [' 33BE2250B43518CCDA7DE426D04EE231 ', '33BE2250B43518CCDA7DE426D04EE231'],
+    });
+
+    expect(testDeviceAds.isTestMode()).toBe(true);
+    await testDeviceAds.showBanner();
+    await testDeviceAds.showRewarded('hint');
+    testDeviceAds.maybeShowInterstitial({
+      levelId: 6,
+      levelsSinceLastAd: 3,
+      nowMs: 100_000,
+      isBreakthroughContext: false,
+    });
+    await Promise.resolve();
+
+    expect(mockAdMob.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initializeForTesting: true,
+        testingDevices: ['33BE2250B43518CCDA7DE426D04EE231'],
+      }),
+    );
+    expect(mockAdMob.showBanner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adId: 'ca-app-pub-1111111111111111/1111111111',
+        isTesting: true,
+      }),
+    );
+    expect(mockAdMob.prepareRewardVideoAd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adId: 'ca-app-pub-1111111111111111/3333333333',
+        isTesting: true,
+      }),
+    );
+    expect(mockAdMob.prepareInterstitial).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adId: 'ca-app-pub-1111111111111111/2222222222',
+        isTesting: true,
       }),
     );
   });

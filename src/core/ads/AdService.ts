@@ -41,8 +41,27 @@ export interface AdUnitIds {
 /** Optional configuration overrides for AdService. */
 export interface AdServiceOptions {
   adUnits?: Partial<AdUnitIds>;
+  /** Hashed Android/iOS test device IDs from Logcat ("Use RequestConfiguration.Builder.setTestDeviceIds(...)"). */
+  testingDevices?: string[];
+  /** Force Google test mode even when production Ad Unit IDs are configured. */
+  forceTestMode?: boolean;
   isNative?: () => boolean;
   webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
+}
+
+/** Parse comma-separated test device IDs (e.g. from VITE_ADMOB_TEST_DEVICES) into a deduplicated list. */
+export function parseTestDeviceIds(raw: unknown): string[] {
+  if (typeof raw !== 'string') {
+    return [];
+  }
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (trimmed.length > 0) {
+      seen.add(trimmed);
+    }
+  }
+  return Array.from(seen);
 }
 
 const INTERSTITIAL_COOLDOWN_MS = 90_000;
@@ -55,6 +74,8 @@ const MIN_LEVELS_BETWEEN_ADS = 3;
  */
 export class AdService {
   readonly adUnits: AdUnitIds;
+  readonly testingDevices: readonly string[];
+  readonly forceTestMode: boolean;
   private readonly isNative: () => boolean;
   private webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
   private lastInterstitialMs: number | null = null;
@@ -68,8 +89,35 @@ export class AdService {
       interstitial: options.adUnits?.interstitial ?? GOOGLE_TEST_AD_UNITS.interstitial,
       rewarded: options.adUnits?.rewarded ?? GOOGLE_TEST_AD_UNITS.rewarded,
     };
+    this.testingDevices = Array.from(
+      new Set(
+        (options.testingDevices ?? [])
+          .map((id) => id.trim())
+          .filter((id) => id.length > 0),
+      ),
+    );
+    this.forceTestMode = Boolean(options.forceTestMode);
     this.isNative = options.isNative ?? (() => Capacitor.isNativePlatform());
     this.webRewardedHandler = options.webRewardedHandler;
+  }
+
+  /** Whether AdMob is running in test mode (test units, registered test devices, or forced). */
+  isTestMode(): boolean {
+    return (
+      this.forceTestMode ||
+      this.testingDevices.length > 0 ||
+      this.adUnits.banner === GOOGLE_TEST_AD_UNITS.banner ||
+      this.adUnits.interstitial === GOOGLE_TEST_AD_UNITS.interstitial ||
+      this.adUnits.rewarded === GOOGLE_TEST_AD_UNITS.rewarded
+    );
+  }
+
+  private shouldUseTestingFor(unitType: keyof AdUnitIds): boolean {
+    return (
+      this.forceTestMode ||
+      this.testingDevices.length > 0 ||
+      this.adUnits[unitType] === GOOGLE_TEST_AD_UNITS[unitType]
+    );
   }
 
   /** Register or replace the UI handler invoked for rewarded placements in web mock mode. */
@@ -157,7 +205,7 @@ export class AdService {
       await this.ensureInitialized();
       await AdMob.prepareRewardVideoAd({
         adId: this.adUnits.rewarded,
-        isTesting: this.adUnits.rewarded === GOOGLE_TEST_AD_UNITS.rewarded,
+        isTesting: this.shouldUseTestingFor('rewarded'),
       });
       const rewardItem = await AdMob.showRewardVideoAd();
       return { rewarded: Boolean(rewardItem && rewardItem.amount > 0) };
@@ -178,7 +226,7 @@ export class AdService {
         adId: this.adUnits.banner,
         adSize: BannerAdSize.ADAPTIVE_BANNER,
         position: BannerAdPosition.BOTTOM_CENTER,
-        isTesting: this.adUnits.banner === GOOGLE_TEST_AD_UNITS.banner,
+        isTesting: this.shouldUseTestingFor('banner'),
       });
     } catch {
       // Non-fatal on ad load failure.
@@ -203,11 +251,12 @@ export class AdService {
       return;
     }
     if (!this.initPromise) {
+      const initializeForTesting = this.isTestMode();
       this.initPromise = AdMob.initialize({
-        initializeForTesting:
-          this.adUnits.banner === GOOGLE_TEST_AD_UNITS.banner ||
-          this.adUnits.interstitial === GOOGLE_TEST_AD_UNITS.interstitial ||
-          this.adUnits.rewarded === GOOGLE_TEST_AD_UNITS.rewarded,
+        initializeForTesting,
+        ...(this.testingDevices.length > 0
+          ? { testingDevices: [...this.testingDevices] }
+          : {}),
         tagForChildDirectedTreatment: false,
         tagForUnderAgeOfConsent: false,
         maxAdContentRating: MaxAdContentRating.Teen,
@@ -228,7 +277,7 @@ export class AdService {
       await this.ensureInitialized();
       await AdMob.prepareInterstitial({
         adId: this.adUnits.interstitial,
-        isTesting: this.adUnits.interstitial === GOOGLE_TEST_AD_UNITS.interstitial,
+        isTesting: this.shouldUseTestingFor('interstitial'),
       });
       await AdMob.showInterstitial();
     } catch {

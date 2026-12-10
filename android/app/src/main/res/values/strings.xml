@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Jade Glide</string>
+    <string name="title_activity_main">Jade Glide</string>
+    <string name="package_name">com.jadeglide.arrowpuzzle</string>
+    <string name="custom_url_scheme">com.jadeglide.arrowpuzzle</string>
+</resources>

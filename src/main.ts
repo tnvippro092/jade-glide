@@ -1,5 +1,5 @@
 import './ui/styles.css';
-import { AdService, GOOGLE_TEST_AD_UNITS } from './core/ads/AdService';
+import { AdService, GOOGLE_TEST_AD_UNITS, parseTestDeviceIds } from './core/ads/AdService';
 import { detectLocale } from './core/i18n/i18n';
 import { PROGRESS_STORAGE_KEY, loadProgress } from './core/storage/StorageService';
 import { createInitialProgress } from './game/cultivation';
@@ -43,6 +43,8 @@ async function bootstrap(): Promise<void> {
       ),
       rewarded: readEnvAdUnit(import.meta.env.VITE_ADMOB_REWARDED_ID, GOOGLE_TEST_AD_UNITS.rewarded),
     },
+    testingDevices: parseTestDeviceIds(import.meta.env.VITE_ADMOB_TEST_DEVICES),
+    forceTestMode: String(import.meta.env.VITE_ADMOB_TEST_MODE ?? '').trim().toLowerCase() === 'true',
   });
   const session = new GameSession({ initialProgress, ads });
   const shell = new AppShell(root, session);
