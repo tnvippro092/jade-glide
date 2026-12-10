@@ -1,21 +1,23 @@
-"""Render 16:9 YouTube (1920x1080) and 9:16 Vertical (1080x1920) CH Play promo trailers with original Xianxia BGM."""
-import math
-import struct
+"""Render dramatic, beat-synced 16:9 YouTube (26s) and 9:16 Vertical (22s) CH Play trailers
+with GPU-captured smooth 3D gameplay, golden flash transitions, Ken Burns motion, and cinematic Xianxia drum + SFX score."""
 import subprocess
 import wave
 from pathlib import Path
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(r"E:\dailuu\10languagesoneword")
 ASSETS = ROOT / "play-store-assets"
 RAW = ASSETS / "raw-screenshots"
+GPU_CLIPS = RAW / "gpu-clips"
 OUT_DIR = ASSETS / "video"
-TMP_DIR = OUT_DIR / "_tmp"
+TMP_DIR = OUT_DIR / "_tmp_v2"
 FONTS_DIR = Path(r"C:\Windows\Fonts")
 
 FEATURE_CLEAN = ASSETS / "02-feature-graphic-1024x500-clean.png"
 ICON_PATH = ASSETS / "01-app-icon-512x512.png"
-RAW_VIDEO = RAW / "raw_gameplay_clean.mp4"
+CLIP_FLOW = GPU_CLIPS / "clip3_stage3_flow.webm"
+CLIP_BOSS = GPU_CLIPS / "clip2_boss_clash.webm"
 
 
 def load_font(names: list[str], size: int) -> ImageFont.FreeTypeFont:
@@ -31,114 +33,276 @@ F_SANS_B = ["segoeuib.ttf", "arialbd.ttf"]
 F_SANS = ["segoeui.ttf", "arial.ttf"]
 
 
-def synthesize_xianxia_bgm(wav_path: Path, duration_sec: float = 24.5, sr: int = 44100) -> None:
-    """Synthesize warm, click-free, royalty-free Xianxia pentatonic Guzheng + Dizi + Pad soundtrack."""
-    n_samples = int(duration_sec * sr)
-    left = [0.0] * n_samples
-    right = [0.0] * n_samples
+# =============================================================================
+# 1. CINEMATIC XIANXIA ACTION-PUZZLE SOUNDTRACK + BEAT-SYNCED SFX (48 kHz)
+# =============================================================================
+def add_stereo(L: np.ndarray, R: np.ndarray, start_s: float, sig: np.ndarray, sr: int, gain: float = 1.0, pan: float = 0.0) -> None:
+    """Mix mono signal into stereo buffers with constant-power pan (-1..+1)."""
+    idx0 = int(round(start_s * sr))
+    if idx0 >= len(L) or idx0 + len(sig) <= 0:
+        return
+    src0 = max(0, -idx0)
+    dst0 = max(0, idx0)
+    n = min(len(sig) - src0, len(L) - dst0)
+    if n <= 0:
+        return
+    angle = (pan + 1.0) * 0.25 * np.pi
+    gl = gain * np.cos(angle)
+    gr = gain * np.sin(angle)
+    chunk = sig[src0 : src0 + n]
+    L[dst0 : dst0 + n] += chunk * gl
+    R[dst0 : dst0 + n] += chunk * gr
 
-    # D major pentatonic: D4, E4, F#4, A4, B4, D5, E5, F#5, A5
-    notes = {
-        "D3": 146.83, "A3": 220.00, "B3": 246.94,
-        "D4": 293.66, "E4": 329.63, "F#4": 369.99, "A4": 440.00, "B4": 493.88,
-        "D5": 587.33, "E5": 659.25, "F#5": 739.99, "A5": 880.00,
+
+def synth_taiko(sr: int, pitch_hz: float = 62.0, dur: float = 0.55, punch: float = 1.0) -> np.ndarray:
+    t = np.arange(int(dur * sr)) / sr
+    # Pitch drops swiftly from 2.4x to base pitch -> chest-thumping Taiko boom
+    freq_env = pitch_hz * (1.0 + 1.45 * np.exp(-t * 26.0))
+    phase = 2.0 * np.pi * np.cumsum(freq_env) / sr
+    body = np.sin(phase) * np.exp(-t * 6.2)
+    sub = np.sin(2.0 * np.pi * (pitch_hz * 0.72) * t) * np.exp(-t * 4.2) * 0.55
+    # Tight leather attack click
+    rng = np.random.default_rng(int(pitch_hz * 100))
+    noise = rng.standard_normal(len(t))
+    slap = noise * np.exp(-t * 75.0) * 0.35
+    sig = (body + sub + slap) * np.minimum(1.0, t / 0.004)
+    return np.tanh(sig * 1.4) * punch
+
+
+def synth_woodblock(sr: int, freq: float = 920.0) -> np.ndarray:
+    t = np.arange(int(0.09 * sr)) / sr
+    sig = (np.sin(2.0 * np.pi * freq * t) + 0.45 * np.sin(2.0 * np.pi * freq * 2.13 * t)) * np.exp(-t * 48.0)
+    return sig * np.minimum(1.0, t / 0.002)
+
+
+def synth_gong(sr: int, base_hz: float = 146.83, dur: float = 2.8) -> np.ndarray:
+    t = np.arange(int(dur * sr)) / sr
+    ratios = [1.0, 1.41, 1.98, 2.57, 3.31, 4.18]
+    amps = [0.45, 0.32, 0.25, 0.18, 0.12, 0.08]
+    decays = [1.1, 1.4, 1.9, 2.4, 3.2, 4.1]
+    sig = np.zeros_like(t)
+    for r, a, d in zip(ratios, amps, decays):
+        sig += a * np.sin(2.0 * np.pi * (base_hz * r) * t) * np.exp(-t * d)
+    # Shimmer swell
+    swell = 0.8 + 0.2 * np.sin(2.0 * np.pi * 4.5 * t)
+    att = np.minimum(1.0, t / 0.015)
+    return sig * swell * att
+
+
+def synth_pluck(sr: int, freq: float, dur: float = 1.15, bright: float = 0.45) -> np.ndarray:
+    t = np.arange(int(dur * sr)) / sr
+    att = np.minimum(1.0, t / 0.006)
+    sig = (
+        np.sin(2.0 * np.pi * freq * t) * np.exp(-t * 3.2)
+        + bright * np.sin(2.0 * np.pi * freq * 2.0 * t) * np.exp(-t * 5.8)
+        + (bright * 0.45) * np.sin(2.0 * np.pi * freq * 3.0 * t) * np.exp(-t * 8.5)
+        + (bright * 0.2) * np.sin(2.0 * np.pi * freq * 4.0 * t) * np.exp(-t * 12.0)
+    )
+    return sig * att
+
+
+def synth_flute(sr: int, freq: float, dur: float = 1.4) -> np.ndarray:
+    t = np.arange(int(dur * sr)) / sr
+    att = np.minimum(1.0, t / 0.14)
+    rel = np.minimum(1.0, np.maximum(0.0, (dur - t) / 0.22))
+    vib = 1.0 + 0.0065 * np.sin(2.0 * np.pi * 5.6 * t) * np.minimum(1.0, t / 0.25)
+    phase = 2.0 * np.pi * np.cumsum(freq * vib) / sr
+    sig = 0.78 * np.sin(phase) + 0.22 * np.sin(2.0 * phase) + 0.06 * np.sin(3.0 * phase)
+    return sig * att * rel
+
+
+def synth_sword_whoosh(sr: int, dur: float = 0.34, rise: bool = True) -> np.ndarray:
+    t = np.arange(int(dur * sr)) / sr
+    f0, f1 = (320.0, 2100.0) if rise else (1800.0, 380.0)
+    f = f0 + (f1 - f0) * (t / dur) ** 1.4
+    phase = 2.0 * np.pi * np.cumsum(f) / sr
+    rng = np.random.default_rng(42 if rise else 99)
+    air = rng.standard_normal(len(t)) * 0.22
+    env = np.sin(np.pi * t / dur) ** 1.2
+    return (0.55 * np.sin(phase) + air) * env
+
+
+def synth_jade_chime(sr: int, freq: float = 1174.66) -> np.ndarray:
+    t = np.arange(int(0.45 * sr)) / sr
+    sig = (
+        np.sin(2.0 * np.pi * freq * t) * np.exp(-t * 7.5)
+        + 0.45 * np.sin(2.0 * np.pi * freq * 2.76 * t) * np.exp(-t * 14.0)
+    )
+    return sig * np.minimum(1.0, t / 0.003)
+
+
+def synth_riser(sr: int, dur: float = 1.2) -> np.ndarray:
+    t = np.arange(int(dur * sr)) / sr
+    u = t / dur
+    f = 180.0 * (8.5 ** u)
+    phase = 2.0 * np.pi * np.cumsum(f) / sr
+    rng = np.random.default_rng(777)
+    shimmer = rng.standard_normal(len(t)) * 0.25
+    env = (u ** 2.2) * np.minimum(1.0, (dur - t) / 0.04)
+    return (0.45 * np.sin(phase) + shimmer) * env
+
+
+def build_cinematic_score(wav_path: Path, duration: float, cut_times: list[float], cta_time: float, sr: int = 48000) -> None:
+    """Compose dramatic 128 BPM Xianxia action-puzzle trailer score synced to exact visual cuts."""
+    n = int(round(duration * sr))
+    L = np.zeros(n, dtype=np.float64)
+    R = np.zeros(n, dtype=np.float64)
+
+    # D minor / D pentatonic dramatic scale (heroic Xianxia battle + puzzle energy)
+    N = {
+        "D2": 73.42, "A2": 110.00, "C3": 130.81, "D3": 146.83, "F3": 174.61, "G3": 196.00, "A3": 220.00,
+        "C4": 261.63, "D4": 293.66, "E4": 329.63, "F4": 349.23, "G4": 392.00, "A4": 440.00, "C5": 523.25,
+        "D5": 587.33, "E5": 659.25, "F5": 698.46, "G5": 783.99, "A5": 880.00, "C6": 1046.50, "D6": 1174.66,
     }
 
-    # 1) Warm ambient jade pad (D3 + A3 + F#4 subtle breathing chord)
-    pad_freqs = [(notes["D3"], 0.14), (notes["A3"], 0.10), (notes["F#4"], 0.06)]
-    for i in range(n_samples):
-        t = i / sr
-        env = min(1.0, t / 1.5) * min(1.0, max(0.0, (duration_sec - t) / 2.0))
-        lfo = 0.85 + 0.15 * math.sin(2.0 * math.pi * 0.22 * t)
-        val = 0.0
-        for f, amp in pad_freqs:
-            val += amp * math.sin(2.0 * math.pi * f * t)
-        s = val * env * lfo
-        left[i] += s * 0.96
-        right[i] += s * 1.04
+    # 1) Epic Warm Low Drone / Pad across the entire trailer
+    t_all = np.arange(n) / sr
+    pad_env = np.minimum(1.0, t_all / 0.6) * np.minimum(1.0, np.maximum(0.0, (duration - t_all) / 1.4))
+    pad = (
+        0.16 * np.sin(2.0 * np.pi * N["D2"] * t_all)
+        + 0.12 * np.sin(2.0 * np.pi * N["A2"] * t_all)
+        + 0.08 * np.sin(2.0 * np.pi * N["D3"] * t_all)
+    ) * pad_env * (0.88 + 0.12 * np.sin(2.0 * np.pi * 0.5 * t_all))
+    L += pad * 0.95
+    R += pad * 1.05
 
-    # 2) Guzheng pentatonic arpeggio plucks (92 BPM -> step = 0.326s)
-    step = 60.0 / 92.0 / 2.0
-    melody = [
-        "D4", "F#4", "A4", "D5", "E5", "D5", "A4", "F#4",
-        "B3", "D4", "F#4", "B4", "D5", "B4", "F#4", "D4",
-        "A3", "E4", "A4", "E5", "F#5", "E5", "A4", "E4",
-        "D4", "A4", "D5", "F#5", "A5", "F#5", "D5", "A4",
+    # 2) Opening Hook Impact (0.04s): Massive Taiko + Bronze Gong + Guzheng Glissando sweep!
+    add_stereo(L, R, 0.04, synth_taiko(sr, 54.0, 0.85, 1.0), sr, gain=0.85, pan=0.0)
+    add_stereo(L, R, 0.06, synth_gong(sr, N["D3"], 2.8), sr, gain=0.45, pan=0.0)
+    gliss = ["D4", "F4", "G4", "A4", "C5", "D5", "F5", "G5", "A5", "C6", "D6"]
+    for i, note in enumerate(gliss):
+        add_stereo(L, R, 0.35 + i * 0.075, synth_pluck(sr, N[note], 1.1, 0.55), sr, gain=0.28, pan=-0.5 + i * 0.1)
+
+    # Pre-drop riser into gameplay start (cut_times[0])
+    drop0 = cut_times[0]
+    add_stereo(L, R, max(0.2, drop0 - 1.05), synth_riser(sr, 1.05), sr, gain=0.42, pan=0.0)
+
+    # 3) Driving 128 BPM Action-Puzzle Pulse from drop0 -> cta_time
+    beat = 60.0 / 128.0  # 0.46875s per beat
+    half_beat = beat / 2.0
+
+    # Syncopated Taiko + Woodblock percussion engine
+    t_cur = drop0
+    step_i = 0
+    while t_cur < cta_time - 0.15:
+        bar_pos = step_i % 8
+        in_climax = t_cur >= cut_times[-1] - 0.1  # Fast showcase double-time rolls!
+        if bar_pos == 0:
+            add_stereo(L, R, t_cur, synth_taiko(sr, 56.0, 0.50, 1.0), sr, gain=0.72, pan=0.0)
+        elif bar_pos == 3:
+            add_stereo(L, R, t_cur, synth_taiko(sr, 68.0, 0.36, 0.85), sr, gain=0.52, pan=-0.22)
+        elif bar_pos == 4:
+            add_stereo(L, R, t_cur, synth_taiko(sr, 58.0, 0.45, 0.92), sr, gain=0.66, pan=0.18)
+        elif bar_pos == 6:
+            add_stereo(L, R, t_cur, synth_taiko(sr, 76.0, 0.30, 0.80), sr, gain=0.48, pan=-0.15)
+        elif in_climax and bar_pos in (2, 5, 7):
+            # Energetic Taiko double-time roll during rapid showcase cuts!
+            add_stereo(L, R, t_cur, synth_taiko(sr, 84.0, 0.22, 0.7), sr, gain=0.38, pan=0.28 if bar_pos % 2 else -0.28)
+
+        # Crisp rhythmic woodblock accents
+        if bar_pos in (2, 6) or (in_climax and bar_pos % 2 == 1):
+            add_stereo(L, R, t_cur, synth_woodblock(sr, 960.0 if bar_pos == 2 else 1180.0), sr, gain=0.22, pan=0.32 if bar_pos == 2 else -0.32)
+
+        t_cur += half_beat
+        step_i += 1
+
+    # Energetic Guzheng / Pipa heroic ostinato riff (eighth-note bounce)
+    riff = [
+        "D4", "A4", "F4", "A4", "G4", "A4", "C5", "A4",
+        "D4", "A4", "F4", "A4", "G4", "F4", "E4", "C4",
+        "C4", "G4", "E4", "G4", "A4", "G4", "C5", "G4",
+        "A3", "E4", "A4", "C5", "D5", "C5", "A4", "G4",
     ]
-    t_cur = 0.25
+    t_cur = drop0
     idx = 0
-    while t_cur < duration_sec - 1.2:
-        freq = notes[melody[idx % len(melody)]]
-        dur = 1.6
-        pan = 0.5 + 0.24 * math.sin(idx * 0.7)
-        amp = 0.20 if (idx % 4 == 0) else 0.14
-        start_i = int(t_cur * sr)
-        end_i = min(n_samples, start_i + int(dur * sr))
-        for i in range(start_i, end_i):
-            dt = (i - start_i) / sr
-            att = min(1.0, dt / 0.012)
-            dec = math.exp(-dt * 3.1)
-            # Warm plucked string: fundamental + gentle 2nd & 3rd harmonics
-            sig = (
-                math.sin(2.0 * math.pi * freq * dt)
-                + 0.32 * math.sin(2.0 * math.pi * freq * 2.0 * dt) * math.exp(-dt * 4.5)
-                + 0.10 * math.sin(2.0 * math.pi * freq * 3.0 * dt) * math.exp(-dt * 6.5)
-            ) * att * dec * amp
-            left[i] += sig * (1.0 - pan * 0.45)
-            right[i] += sig * (0.55 + pan * 0.45)
-        t_cur += step
+    while t_cur < cta_time - 0.1:
+        note = riff[idx % len(riff)]
+        accent = 0.30 if (idx % 4 == 0) else 0.19
+        pan = -0.35 if (idx % 2 == 0) else 0.35
+        add_stereo(L, R, t_cur, synth_pluck(sr, N[note], 0.55, 0.62), sr, gain=accent, pan=pan)
+        t_cur += half_beat
         idx += 1
 
-    # 3) Singing Dizi bamboo flute long lyrical phrases
-    flute_phrases = [
-        (2.0, 2.2, "A5"), (4.4, 1.8, "F#5"), (6.5, 2.0, "E5"), (8.7, 2.4, "D5"),
-        (12.2, 2.0, "F#5"), (14.4, 1.8, "A5"), (16.5, 2.2, "F#5"), (19.2, 3.2, "D5"),
+    # Soaring Heroic Bamboo Flute (Dizi) Melody across Gameplay & Boss Battle
+    flute_notes = [
+        (drop0 + 0.0, 1.2, "A5"), (drop0 + 1.35, 0.7, "C6"), (drop0 + 2.1, 1.3, "D6"),
+        (drop0 + 3.6, 0.8, "C6"), (drop0 + 4.45, 1.3, "A5"),
+        (cut_times[1] + 0.1, 1.4, "D6"), (cut_times[1] + 1.6, 0.9, "C6"), (cut_times[1] + 2.6, 1.2, "A5"),
+        (cut_times[1] + 3.9, 0.9, "G5"), (cut_times[1] + 4.9, 1.4, "A5"),
     ]
-    for start_t, dur, n_name in flute_phrases:
-        freq = notes[n_name]
-        start_i = int(start_t * sr)
-        end_i = min(n_samples, start_i + int(dur * sr))
-        for i in range(start_i, end_i):
-            dt = (i - start_i) / sr
-            att = min(1.0, dt / 0.22)
-            rel = min(1.0, max(0.0, (dur - dt) / 0.35))
-            vib = 1.0 + 0.005 * math.sin(2.0 * math.pi * 5.2 * dt) * min(1.0, dt / 0.4)
-            sig = (
-                0.78 * math.sin(2.0 * math.pi * freq * vib * dt)
-                + 0.22 * math.sin(2.0 * math.pi * freq * 2.0 * vib * dt)
-            ) * att * rel * 0.11
-            left[i] += sig * 0.92
-            right[i] += sig * 1.08
+    for st, dur_n, nn in flute_notes:
+        if st < cta_time - 0.4:
+            add_stereo(L, R, st, synth_flute(sr, N[nn], dur_n), sr, gain=0.22, pan=0.08)
 
-    # Soft peak limit + normalize cleanly to -1.8 dBFS (zero clipping!)
-    peak = max(max(abs(x) for x in left), max(abs(x) for x in right), 1e-6)
-    gain = 0.80 / peak
-    fade_out_samples = int(1.6 * sr)
+    # 4) Beat-Synced Tactile Gameplay SFX (Jade Chime Combos + Sword Slashes!)
+    combo_ladder = ["D5", "E5", "G5", "A5", "C6", "D6"]
+    # Flow gameplay combo pops
+    for i, nn in enumerate(combo_ladder):
+        t_hit = drop0 + 0.85 + i * 0.68
+        if t_hit < cut_times[1] - 0.3:
+            add_stereo(L, R, t_hit, synth_jade_chime(sr, N[nn]), sr, gain=0.24, pan=-0.3 + i * 0.12)
+    add_stereo(L, R, drop0 + 2.55, synth_sword_whoosh(sr, 0.34, rise=True), sr, gain=0.32, pan=-0.2)
+    add_stereo(L, R, drop0 + 4.35, synth_sword_whoosh(sr, 0.36, rise=False), sr, gain=0.34, pan=0.2)
+
+    # Boss Clash dramatic sword slashes & combo chimes
+    boss_t = cut_times[1]
+    for i, nn in enumerate(combo_ladder):
+        t_hit = boss_t + 0.95 + i * 0.78
+        if t_hit < cut_times[2] - 0.3:
+            add_stereo(L, R, t_hit, synth_jade_chime(sr, N[nn]), sr, gain=0.25, pan=0.3 - i * 0.12)
+    add_stereo(L, R, boss_t + 2.2, synth_sword_whoosh(sr, 0.38, rise=True), sr, gain=0.38, pan=0.0)
+    add_stereo(L, R, boss_t + 4.5, synth_sword_whoosh(sr, 0.38, rise=False), sr, gain=0.38, pan=0.0)
+
+    # 5) Monumental Cut-Synced Drum Impacts + Whooshes on EVERY Scene Transition!
+    for ci, ct in enumerate(cut_times):
+        add_stereo(L, R, max(0.0, ct - 0.22), synth_sword_whoosh(sr, 0.28, rise=True), sr, gain=0.34, pan=0.0)
+        add_stereo(L, R, ct, synth_taiko(sr, 52.0 if ci < 2 else 64.0, 0.75, 1.0), sr, gain=0.88, pan=0.0)
+        if ci == 1:  # Boss Entry Gong!
+            add_stereo(L, R, ct + 0.02, synth_gong(sr, N["A2"] * 1.5, 2.2), sr, gain=0.36, pan=0.0)
+
+    # 6) Grand Finale Riser -> CTA Imperial Gong + Golden Chord Resolve!
+    add_stereo(L, R, max(0.0, cta_time - 0.95), synth_riser(sr, 0.95), sr, gain=0.48, pan=0.0)
+    add_stereo(L, R, cta_time, synth_taiko(sr, 50.0, 1.1, 1.0), sr, gain=0.92, pan=0.0)
+    add_stereo(L, R, cta_time + 0.02, synth_gong(sr, N["D3"], 3.2), sr, gain=0.52, pan=0.0)
+    for i, nn in enumerate(["D4", "A4", "D5", "F#5" if False else "A5", "D6"]):
+        add_stereo(L, R, cta_time + 0.06 + i * 0.06, synth_pluck(sr, N[nn], 2.2, 0.5), sr, gain=0.30, pan=-0.4 + i * 0.2)
+    add_stereo(L, R, cta_time + 0.25, synth_jade_chime(sr, N["D6"]), sr, gain=0.28, pan=0.0)
+
+    # Mastering stage: gentle warm saturation + clean peak normalization to -1.2 dBFS + smooth fade out
+    L = np.tanh(L * 0.85)
+    R = np.tanh(R * 0.85)
+    peak = max(float(np.max(np.abs(L))), float(np.max(np.abs(R))), 1e-6)
+    gain = 0.87 / peak
+    L *= gain
+    R *= gain
+
+    fade_n = int(0.8 * sr)
+    fade = np.linspace(1.0, 0.0, fade_n)
+    L[-fade_n:] *= fade
+    R[-fade_n:] *= fade
+
+    interleaved = np.empty(n * 2, dtype=np.int16)
+    interleaved[0::2] = np.clip(L * 32767.0, -32767, 32767).astype(np.int16)
+    interleaved[1::2] = np.clip(R * 32767.0, -32767, 32767).astype(np.int16)
 
     wav_path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(wav_path), "w") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
         wf.setframerate(sr)
-        frames = bytearray()
-        for i in range(n_samples):
-            fo = 1.0
-            if i > n_samples - fade_out_samples:
-                fo = max(0.0, (n_samples - i) / fade_out_samples)
-            l_val = max(-0.98, min(0.98, left[i] * gain * fo))
-            r_val = max(-0.98, min(0.98, right[i] * gain * fo))
-            frames.extend(struct.pack("<hh", int(l_val * 32767), int(r_val * 32767)))
-        wf.writeframes(bytes(frames))
-    print(f"Synthesized soundtrack: {wav_path.name} ({duration_sec:.1f}s)")
+        wf.writeframes(interleaved.tobytes())
+    print(f"Synthesized cinematic score: {wav_path.name} ({duration:.1f}s @ 48kHz)")
 
 
+# =============================================================================
+# 2. VISUAL CARD BUILDERS (DYNAMIC HIGH-CONTRAST EDITORIAL COMPOSITIONS)
+# =============================================================================
 def make_gradient(size: tuple[int, int], c1: tuple[int, int, int], c2: tuple[int, int, int]) -> Image.Image:
     w, h = size
-    g = Image.new("RGB", (1, h))
-    for y in range(h):
-        t = y / max(1, h - 1)
-        g.putpixel((0, y), tuple(int(c1[k] + (c2[k] - c1[k]) * t) for k in range(3)))
-    return g.resize((w, h), Image.Resampling.BILINEAR).convert("RGBA")
+    arr = np.zeros((h, 1, 3), dtype=np.uint8)
+    for k in range(3):
+        arr[:, 0, k] = np.linspace(c1[k], c2[k], h).astype(np.uint8)
+    return Image.fromarray(arr, mode="RGB").resize((w, h), Image.Resampling.BILINEAR).convert("RGBA")
 
 
 def rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
@@ -147,155 +311,203 @@ def rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
     return m
 
 
-def draw_centered(draw: ImageDraw.ImageDraw, cx: int, y: int, text: str, font, fill, stroke=0, sfill=(12, 46, 36, 230)):
+def draw_centered(draw: ImageDraw.ImageDraw, cx: int, y: int, text: str, font, fill, stroke=0, sfill=(10, 38, 30, 240)):
     bb = draw.textbbox((0, 0), text, font=font, stroke_width=stroke)
     tw = bb[2] - bb[0]
     x = int(cx - tw / 2)
-    draw.text((x, y + 4), text, font=font, fill=(8, 28, 22, 180), stroke_width=stroke, stroke_fill=(8, 28, 22, 180))
+    draw.text((x, y + 5), text, font=font, fill=(6, 22, 18, 195), stroke_width=stroke, stroke_fill=(6, 22, 18, 195))
     draw.text((x, y), text, font=font, fill=fill, stroke_width=stroke, stroke_fill=sfill)
 
 
-def build_landscape_cards() -> dict[str, Path]:
+def build_landscape_assets() -> dict[str, Path]:
     TMP_DIR.mkdir(parents=True, exist_ok=True)
     W, H = 1920, 1080
 
-    # Card 1: Intro Hero Card (1920x1080)
+    # 1. Hook Intro Card (oversampled cleanly for smooth zoompan)
     feat = Image.open(FEATURE_CLEAN).convert("RGBA").resize((W, H), Image.Resampling.LANCZOS)
     scrim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sd = ImageDraw.Draw(scrim)
-    for y in range(740, H):
-        a = int(((y - 740) / (H - 740)) * 185)
-        sd.line([(0, y), (W, y)], fill=(12, 46, 36, a))
+    for y in range(690, H):
+        a = int(((y - 690) / (H - 690)) * 210)
+        sd.line([(0, y), (W, y)], fill=(10, 38, 30, a))
     intro = Image.alpha_composite(feat, scrim)
     d = ImageDraw.Draw(intro)
-    draw_centered(d, W // 2, 795, "JADE GLIDE: ARROW PUZZLE", load_font(F_SERIF, 88), (255, 245, 206, 255), stroke=3)
-    draw_centered(d, W // 2, 912, "LINH TIỄN ĐỘT PHÁ  ·  SLIDE JADE ARROWS · ASCEND 12 REALMS", load_font(F_SANS_B, 34), (228, 248, 238, 255))
-    intro_p = TMP_DIR / "land_intro.png"
-    intro.convert("RGB").save(intro_p)
+    draw_centered(d, W // 2, 745, "JADE GLIDE: ARROW PUZZLE", load_font(F_SERIF, 92), (255, 244, 196, 255), stroke=3)
+    draw_centered(d, W // 2, 868, "SLIDE JADE ARROWS · UNLEASH KOI & SWORD DANCE · ASCEND 12 REALMS", load_font(F_SANS_B, 34), (228, 250, 238, 255))
+    p_intro = TMP_DIR / "l_intro.png"
+    intro.convert("RGB").save(p_intro)
 
-    # Card 2: Gameplay Stage Backdrop (1920x1080) — phone video overlays on left (x=150..650), rich feature callouts on right
-    bg = make_gradient((W, H), (16, 70, 56), (44, 126, 102))
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse([(80, 40), (880, 1040)], fill=(255, 244, 204, 58))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=95))
-    bg = Image.alpha_composite(bg, glow)
-    d = ImageDraw.Draw(bg)
+    # 2. Gameplay Backdrop A — Flow Combos & Spirit Dances (phone video slot: 518x920 at x=196, y=80)
+    def make_gp_backdrop(fname: str, c1, c2, badge_txt: str, title1: str, title2: str, bullets: list[tuple[str, str]], accent_rgb) -> Path:
+        bg = make_gradient((W, H), c1, c2)
+        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(glow).ellipse([(60, 20), (880, 1060)], fill=(*accent_rgb, 68))
+        ImageDraw.Draw(glow).ellipse([(1020, 120), (1860, 960)], fill=(255, 236, 178, 34))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=95))
+        bg = Image.alpha_composite(bg, glow)
+        d = ImageDraw.Draw(bg)
+        # Gold-trimmed phone bezel (outer: 180,64 .. 730,1016; inner video 518x920 at 196,80)
+        d.rounded_rectangle([(180, 64), (730, 1016)], radius=48, fill=(12, 34, 28, 255), outline=(232, 192, 98, 255), width=6)
 
-    # Sleek gold-rimmed phone shell positioned at x=190, y=54 (inner video slot: 486x924 -> x=206, y=70)
-    d.rounded_rectangle([(190, 54), (708, 1026)], radius=48, fill=(14, 38, 32, 255), outline=(222, 184, 96, 255), width=6)
+        rx = 1325
+        # Kicker pill
+        f_k = load_font(F_SANS_B, 28)
+        kb = d.textbbox((0, 0), badge_txt, font=f_k)
+        kw = kb[2] - kb[0]
+        d.rounded_rectangle([(rx - kw // 2 - 32, 126), (rx + kw // 2 + 32, 182)], radius=28, fill=(14, 52, 42, 230), outline=(236, 196, 102, 255), width=3)
+        draw_centered(d, rx, 136, badge_txt, f_k, (255, 240, 186, 255))
 
-    # Right editorial callout panel
-    rx = 1320
-    draw_centered(d, rx, 175, "LIVE 3D GAMEPLAY", load_font(F_SANS_B, 30), (255, 234, 168, 255))
-    draw_centered(d, rx, 238, "SLIDE & UNLOCK", load_font(F_SERIF, 74), (255, 250, 232, 255), stroke=2)
-    draw_centered(d, rx, 330, "EVERY PATH", load_font(F_SERIF, 74), (255, 238, 178, 255), stroke=2)
+        draw_centered(d, rx, 212, title1, load_font(F_SERIF, 76), (255, 250, 232, 255), stroke=3)
+        draw_centered(d, rx, 304, title2, load_font(F_SERIF, 76), (255, 228, 148, 255), stroke=3)
 
-    bullets = [
-        ("100+ Handcrafted & Endless 3D Stages", "Lối chơi lướt mũi tên ngọc sắc nét"),
-        ("Koi Fish Dance & Flying Sword Combos", "Hiệu ứng múa cá chép & kiếm trận 3D"),
-        ("4 Sanctuary Tools & Spirit Relics", "4 vật phẩm hỗ trợ & 3 Pháp Bảo tiên gia"),
-    ]
-    by = 485
-    f_b1 = load_font(F_SANS_B, 34)
-    f_b2 = load_font(F_SANS, 26)
-    for b_en, b_vi in bullets:
-        d.rounded_rectangle([(850, by), (1790, by + 124)], radius=24, fill=(14, 54, 44, 195), outline=(212, 174, 88, 190), width=2)
-        d.ellipse([(884, by + 44), (918, by + 78)], fill=(238, 196, 98, 255))
-        d.text((942, by + 22), b_en, font=f_b1, fill=(255, 248, 224, 255))
-        d.text((942, by + 68), b_vi, font=f_b2, fill=(208, 238, 226, 255))
-        by += 152
+        by = 456
+        f1 = load_font(F_SANS_B, 34)
+        f2 = load_font(F_SANS, 26)
+        for en_t, vi_t in bullets:
+            d.rounded_rectangle([(845, by), (1805, by + 132)], radius=24, fill=(10, 44, 36, 205), outline=(224, 184, 92, 210), width=2)
+            d.ellipse([(880, by + 48), (916, by + 84)], fill=(*accent_rgb, 255))
+            d.text((942, by + 24), en_t, font=f1, fill=(255, 248, 224, 255))
+            d.text((942, by + 74), vi_t, font=f2, fill=(210, 240, 228, 255))
+            by += 158
+        out_p = TMP_DIR / fname
+        bg.convert("RGB").save(out_p)
+        return out_p
 
-    gameplay_bg_p = TMP_DIR / "land_gameplay_bg.png"
-    bg.convert("RGB").save(gameplay_bg_p)
+    p_gp_flow = make_gp_backdrop(
+        "l_gp_flow.png",
+        (14, 68, 60), (36, 122, 108),
+        "SILKY 60 FPS 3D GAMEPLAY",
+        "CHAIN FLOW", "COMBOS x2!",
+        [
+            ("3D Koi Fish Spirit Dance", "Dọn trọn hàng ngang kích hoạt Múa Cá Chép 3D"),
+            ("Triple Flying Sword Dance", "Dọn trọn cột dọc phóng Kiếm Trận rực rỡ"),
+            ("Fever x2 Score Cascade", "Tích đầy Kiếm Ý nhân đôi điểm cực đã tay"),
+        ],
+        (124, 240, 206),
+    )
 
-    # Card 3: 3-Screen Showcase Montage (Realms + Armory + Weekly League)
-    m_bg = make_gradient((W, H), (18, 76, 62), (48, 132, 108))
-    d = ImageDraw.Draw(m_bg)
-    draw_centered(d, W // 2, 46, "12 REALMS · SPIRIT RELICS · WEEKLY LEAGUE", load_font(F_SERIF, 58), (255, 247, 214, 255), stroke=2)
-    draw_centered(d, W // 2, 122, "Tu luyện 12 Cảnh Giới · Rèn Pháp Bảo · Tranh Top 5 Tiên Đế Bảng", load_font(F_SANS_B, 30), (218, 244, 232, 255))
+    p_gp_boss = make_gp_backdrop(
+        "l_gp_boss.png",
+        (42, 48, 34), (86, 72, 34),
+        "EPIC BREAKTHROUGH TRIALS",
+        "OUTSMART", "ROAMING BOSSES",
+        [
+            ("Azure Tiger, Phoenix & Dragon", "Yêu Thú tuần tra sinh động khắp bàn cờ 3D"),
+            ("Stun Boss with Fever Slash", "Tung Kiếm Ý phản đòn phá phong ấn lôi điện"),
+            ("Frost, Mirrors, Twins & Armor", "Độ khó leo thang kịch tính qua hơn 100 màn"),
+        ],
+        (250, 198, 92),
+    )
 
-    showcase_files = [
-        (RAW / "clean_realms.png", 170),
-        (RAW / "clean_armory.png", 745),
-        (RAW / "clean_league.png", 1320),
-    ]
-    cw, ch = 430, 815
-    for sp, x0 in showcase_files:
-        raw = Image.open(sp).convert("RGBA")
+    # 3. Three Beat-Synced Feature Showcase Cards (single bold zoom-in per card!)
+    def make_feature_card(fname: str, raw_img: Path, kicker: str, head: str, sub: str, c1, c2) -> Path:
+        bg = make_gradient((W, H), c1, c2)
+        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(glow).ellipse([(160, 40), (1040, 1040)], fill=(255, 242, 196, 62))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
+        bg = Image.alpha_composite(bg, glow)
+        d = ImageDraw.Draw(bg)
+
+        raw = Image.open(raw_img).convert("RGBA")
         crop = raw.crop((0, int(raw.height * 0.056), raw.width, int(raw.height * 0.903)))
-        scr = crop.resize((cw - 24, ch - 24), Image.Resampling.LANCZOS)
-        d.rounded_rectangle([(x0, 198), (x0 + cw, 198 + ch)], radius=38, fill=(14, 38, 32, 255), outline=(220, 182, 92, 255), width=4)
-        m_bg.paste(scr, (x0 + 12, 198 + 12), rounded_mask((cw - 24, ch - 24), 28))
-    montage_p = TMP_DIR / "land_montage.png"
-    m_bg.convert("RGB").save(montage_p)
+        sw, sh = 472, 888
+        scr = crop.resize((sw, sh), Image.Resampling.LANCZOS)
+        fx, fy = 210, 76
+        d.rounded_rectangle([(fx, fy), (fx + sw + 32, fy + sh + 32)], radius=46, fill=(14, 38, 32, 255), outline=(232, 192, 98, 255), width=6)
+        bg.paste(scr, (fx + 16, fy + 16), rounded_mask((sw, sh), 34))
 
-    # Card 4: CTA Outro Card (1920x1080)
-    outro = make_gradient((W, H), (16, 66, 54), (36, 110, 88))
+        rx = 1320
+        draw_centered(d, rx, 310, kicker, load_font(F_SANS_B, 32), (255, 232, 152, 255))
+        draw_centered(d, rx, 376, head, load_font(F_SERIF, 82), (255, 250, 232, 255), stroke=3)
+        draw_centered(d, rx, 496, sub, load_font(F_SANS_B, 34), (218, 246, 234, 255))
+
+        out_p = TMP_DIR / fname
+        bg.convert("RGB").save(out_p)
+        return out_p
+
+    p_f1 = make_feature_card("l_feat1.png", RAW / "clean_realms.png", "XIANXIA PROGRESSION", "12 REALMS", "Luyện Khí → Phi Thăng Tiên Đế · Tiến hóa Rồng", (18, 72, 62), (44, 126, 104))
+    p_f2 = make_feature_card("l_feat2.png", RAW / "clean_armory.png", "SANCTUARY ARMORY", "3 SPIRIT RELICS", "Rèn Hồ Lô Linh Khí · La Bàn · Chuông Chấn Lôi", (22, 66, 58), (58, 118, 92))
+    p_f3 = make_feature_card("l_feat3.png", RAW / "clean_league.png", "WEEKLY COMPETITION", "5 SECT LEAGUES", "Tranh Top 5 từ Phàm Nhân Bảng lên Tiên Đế Bảng", (16, 68, 66), (40, 118, 112))
+
+    # 4. Grand Outro CTA Card
+    outro = make_gradient((W, H), (14, 62, 50), (36, 112, 88))
     glow2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(glow2).ellipse([(540, 80), (1380, 860)], fill=(255, 238, 178, 72))
-    glow2 = glow2.filter(ImageFilter.GaussianBlur(radius=90))
+    ImageDraw.Draw(glow2).ellipse([(480, 40), (1440, 920)], fill=(255, 236, 166, 86))
+    glow2 = glow2.filter(ImageFilter.GaussianBlur(radius=95))
     outro = Image.alpha_composite(outro, glow2)
-    icon = Image.open(ICON_PATH).convert("RGBA").resize((330, 330), Image.Resampling.LANCZOS)
-    ix = (W - 330) // 2
-    outro.paste(icon, (ix, 145), rounded_mask((330, 330), 68))
+    icon = Image.open(ICON_PATH).convert("RGBA").resize((340, 340), Image.Resampling.LANCZOS)
+    ix = (W - 340) // 2
+    outro.paste(icon, (ix, 130), rounded_mask((340, 340), 70))
     d = ImageDraw.Draw(outro)
-    d.rounded_rectangle([(ix, 145), (ix + 330, 475)], radius=68, outline=(238, 200, 108, 255), width=6)
-    draw_centered(d, W // 2, 520, "JADE GLIDE: ARROW PUZZLE", load_font(F_SERIF, 76), (255, 248, 218, 255), stroke=3)
-    draw_centered(d, W // 2, 622, "Linh Tiễn Đột Phá  ·  12 Languages  ·  Relaxing Xianxia Soundtrack", load_font(F_SANS, 34), (222, 246, 236, 255))
-    # CTA Button pill
-    d.rounded_rectangle([(620, 742), (1300, 862)], radius=60, fill=(224, 172, 66, 255), outline=(255, 240, 190, 255), width=4)
-    draw_centered(d, W // 2, 774, "PLAY FREE ON GOOGLE PLAY", load_font(F_SANS_B, 42), (20, 44, 34, 255), stroke=0)
-    outro_p = TMP_DIR / "land_outro.png"
-    outro.convert("RGB").save(outro_p)
+    d.rounded_rectangle([(ix, 130), (ix + 340, 470)], radius=70, outline=(244, 206, 112, 255), width=7)
+    draw_centered(d, W // 2, 514, "JADE GLIDE: ARROW PUZZLE", load_font(F_SERIF, 80), (255, 248, 214, 255), stroke=3)
+    draw_centered(d, W // 2, 620, "Linh Tiễn Đột Phá  ·  12 Languages  ·  Free to Play", load_font(F_SANS_B, 34), (222, 248, 236, 255))
+    d.rounded_rectangle([(600, 738), (1320, 864)], radius=63, fill=(232, 178, 64, 255), outline=(255, 244, 198, 255), width=5)
+    draw_centered(d, W // 2, 772, "PLAY FREE ON GOOGLE PLAY", load_font(F_SANS_B, 44), (18, 42, 32, 255))
+    p_outro = TMP_DIR / "l_outro.png"
+    outro.convert("RGB").save(p_outro)
 
     return {
-        "intro": intro_p,
-        "gameplay_bg": gameplay_bg_p,
-        "montage": montage_p,
-        "outro": outro_p,
+        "intro": p_intro,
+        "gp_flow": p_gp_flow,
+        "gp_boss": p_gp_boss,
+        "feat1": p_f1,
+        "feat2": p_f2,
+        "feat3": p_f3,
+        "outro": p_outro,
     }
 
 
-def build_vertical_cards() -> dict[str, Path]:
+def build_vertical_assets() -> dict[str, Path]:
     W, H = 1080, 1920
-    # Intro from full-screen splash
+
+    # Vertical Intro (Splash with bold hook)
     sp = Image.open(RAW / "clean_splash.png").convert("RGBA")
-    sp_crop = sp.crop((0, int(sp.height * 0.05), sp.width, int(sp.height * 0.96))).resize((W, H), Image.Resampling.LANCZOS)
+    sp_c = sp.crop((0, int(sp.height * 0.05), sp.width, int(sp.height * 0.96))).resize((W, H), Image.Resampling.LANCZOS)
     scrim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sd = ImageDraw.Draw(scrim)
-    for y in range(1400, H):
-        a = int(((y - 1400) / (H - 1400)) * 205)
-        sd.line([(0, y), (W, y)], fill=(12, 46, 36, a))
-    v_intro = Image.alpha_composite(sp_crop, scrim)
-    d = ImageDraw.Draw(v_intro)
-    draw_centered(d, W // 2, 1510, "JADE GLIDE", load_font(F_SERIF, 96), (255, 246, 210, 255), stroke=3)
-    draw_centered(d, W // 2, 1632, "ARROW PUZZLE · LINH TIỄN ĐỘT PHÁ", load_font(F_SANS_B, 34), (228, 248, 238, 255))
-    v_intro_p = TMP_DIR / "vert_intro.png"
-    v_intro.convert("RGB").save(v_intro_p)
+    for y in range(1340, H):
+        a = int(((y - 1340) / (H - 1340)) * 220)
+        sd.line([(0, y), (W, y)], fill=(10, 40, 32, a))
+    vi = Image.alpha_composite(sp_c, scrim)
+    d = ImageDraw.Draw(vi)
+    draw_centered(d, W // 2, 1468, "JADE GLIDE", load_font(F_SERIF, 102), (255, 244, 198, 255), stroke=3)
+    draw_centered(d, W // 2, 1598, "LINH TIỄN ĐỘT PHÁ · ARROW PUZZLE", load_font(F_SANS_B, 34), (228, 250, 238, 255))
+    p_vi = TMP_DIR / "v_intro.png"
+    vi.convert("RGB").save(p_vi)
 
-    # Vertical gameplay backdrop (video slot: 800x1520 at x=140, y=318)
-    v_bg = make_gradient((W, H), (16, 70, 56), (44, 126, 102))
-    d = ImageDraw.Draw(v_bg)
-    draw_centered(d, W // 2, 74, "SLIDE JADE ARROWS", load_font(F_SERIF, 68), (255, 248, 220, 255), stroke=2)
-    draw_centered(d, W // 2, 166, "Chain Combos · Unleash Koi & Sword Dance", load_font(F_SANS_B, 32), (222, 246, 236, 255))
-    d.rounded_rectangle([(124, 302), (956, 1854)], radius=52, fill=(14, 38, 32, 255), outline=(222, 184, 96, 255), width=6)
-    v_bg_p = TMP_DIR / "vert_gameplay_bg.png"
-    v_bg.convert("RGB").save(v_bg_p)
+    # Vertical Gameplay Frame Overlays (header banner + bezel around 864x1536 live gameplay video at x=108, y=310)
+    def make_vert_gp(fname: str, c1, c2, badge: str, head: str) -> Path:
+        bg = make_gradient((W, H), c1, c2)
+        d = ImageDraw.Draw(bg)
+        draw_centered(d, W // 2, 68, badge, load_font(F_SANS_B, 32), (255, 234, 152, 255))
+        draw_centered(d, W // 2, 126, head, load_font(F_SERIF, 72), (255, 250, 232, 255), stroke=3)
+        d.rounded_rectangle([(92, 294), (988, 1862)], radius=52, fill=(12, 34, 28, 255), outline=(232, 192, 98, 255), width=6)
+        p = TMP_DIR / fname
+        bg.convert("RGB").save(p)
+        return p
+
+    p_vg1 = make_vert_gp("v_gp1.png", (14, 68, 60), (36, 122, 108), "SILKY 3D COMBO ACTION", "KOI & SWORD DANCE!")
+    p_vg2 = make_vert_gp("v_gp2.png", (42, 48, 34), (86, 72, 34), "STAGE 4 · BREAKTHROUGH", "DEFEAT ROAMING BOSS!")
 
     # Vertical Outro CTA
-    v_out = make_gradient((W, H), (16, 66, 54), (38, 114, 92))
-    icon = Image.open(ICON_PATH).convert("RGBA").resize((360, 360), Image.Resampling.LANCZOS)
-    v_out.paste(icon, (360, 420), rounded_mask((360, 360), 74))
-    d = ImageDraw.Draw(v_out)
-    d.rounded_rectangle([(360, 420), (720, 780)], radius=74, outline=(238, 200, 108, 255), width=6)
-    draw_centered(d, W // 2, 850, "JADE GLIDE", load_font(F_SERIF, 88), (255, 248, 218, 255), stroke=3)
-    draw_centered(d, W // 2, 965, "ARROW PUZZLE · 12 REALMS", load_font(F_SANS_B, 36), (224, 246, 236, 255))
-    d.rounded_rectangle([(165, 1140), (915, 1268)], radius=64, fill=(224, 172, 66, 255), outline=(255, 240, 190, 255), width=4)
-    draw_centered(d, W // 2, 1178, "DOWNLOAD ON GOOGLE PLAY", load_font(F_SANS_B, 42), (20, 44, 34, 255))
-    v_out_p = TMP_DIR / "vert_outro.png"
-    v_out.convert("RGB").save(v_out_p)
+    vo = make_gradient((W, H), (14, 62, 50), (36, 112, 88))
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([(140, 260), (940, 1060)], fill=(255, 236, 166, 86))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=90))
+    vo = Image.alpha_composite(vo, glow)
+    icon = Image.open(ICON_PATH).convert("RGBA").resize((370, 370), Image.Resampling.LANCZOS)
+    vo.paste(icon, (355, 410), rounded_mask((370, 370), 76))
+    d = ImageDraw.Draw(vo)
+    d.rounded_rectangle([(355, 410), (725, 780)], radius=76, outline=(244, 206, 112, 255), width=7)
+    draw_centered(d, W // 2, 854, "JADE GLIDE", load_font(F_SERIF, 92), (255, 248, 214, 255), stroke=3)
+    draw_centered(d, W // 2, 976, "LINH TIỄN ĐỘT PHÁ · 12 REALMS", load_font(F_SANS_B, 36), (224, 248, 236, 255))
+    d.rounded_rectangle([(150, 1148), (930, 1280)], radius=66, fill=(232, 178, 64, 255), outline=(255, 244, 198, 255), width=5)
+    draw_centered(d, W // 2, 1188, "PLAY FREE ON GOOGLE PLAY", load_font(F_SANS_B, 44), (18, 42, 32, 255))
+    p_vo = TMP_DIR / "v_outro.png"
+    vo.convert("RGB").save(p_vo)
 
-    return {"intro": v_intro_p, "gameplay_bg": v_bg_p, "outro": v_out_p}
+    return {"intro": p_vi, "gp1": p_vg1, "gp2": p_vg2, "outro": p_vo}
 
 
 def run_ffmpeg(args: list[str]) -> None:
@@ -305,115 +517,190 @@ def run_ffmpeg(args: list[str]) -> None:
         raise RuntimeError(f"ffmpeg failed:\n{res.stderr}")
 
 
-def render_trailers() -> None:
+def render_zoom_card(img_path: Path, out_mp4: Path, w: int, h: int, dur: float, z_step: float = 0.0014, fps: int = 30) -> None:
+    """Render smooth Ken Burns zoom-in video segment from a still card."""
+    frames = int(round(dur * fps))
+    run_ffmpeg([
+        "-loop", "1", "-i", str(img_path),
+        "-vf",
+        f"scale={w*2}:{h*2},zoompan=z='min(1.14,zoom+{z_step:.5f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={w}x{h}:fps={fps},format=yuv420p",
+        "-t", f"{dur:.3f}", "-c:v", "libx264", "-preset", "medium", "-crf", "19", str(out_mp4),
+    ])
+
+
+def chain_with_flash_xfade(clips: list[tuple[Path, float]], out_video: Path, trans_dur: float = 0.22) -> None:
+    """Chain segments with punchy golden-white flash transitions (fadewhite) right on musical beats."""
+    inputs: list[str] = []
+    for p, _ in clips:
+        inputs.extend(["-i", str(p)])
+
+    filters: list[str] = []
+    cur_label = "0:v"
+    cur_offset = clips[0][1] - trans_dur
+    for i in range(1, len(clips)):
+        out_label = f"v{i}"
+        filters.append(
+            f"[{cur_label}][{i}:v]xfade=transition=fadewhite:duration={trans_dur:.3f}:offset={cur_offset:.3f}[{out_label}]"
+        )
+        cur_label = out_label
+        cur_offset += clips[i][1] - trans_dur
+
+    filters.append(f"[{cur_label}]format=yuv420p[vout]")
+    run_ffmpeg([
+        *inputs,
+        "-filter_complex", ";".join(filters),
+        "-map", "[vout]", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+        str(out_video),
+    ])
+
+
+def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    bgm_24 = TMP_DIR / "xianxia_bgm_24s.wav"
-    bgm_20 = TMP_DIR / "xianxia_bgm_20s.wav"
-    synthesize_xianxia_bgm(bgm_24, duration_sec=24.0)
-    synthesize_xianxia_bgm(bgm_20, duration_sec=20.0)
+    la = build_landscape_assets()
+    va = build_vertical_assets()
 
-    lc = build_landscape_cards()
-    vc = build_vertical_cards()
+    # =========================================================================
+    # A. 16:9 YOUTUBE / CH PLAY TRAILER (1920x1080, 26.0s, Dramatic Beat-Synced)
+    # =========================================================================
+    T = 0.22  # golden flash xfade overlap
+    # Segment durations chosen so cut timestamps land cleanly on dramatic beats!
+    # Effective timeline with 0.22s overlap:
+    # S1 intro: 3.22s -> cut 1 at 3.00s
+    # S2 flow gameplay: 6.22s -> cut 2 at 9.00s
+    # S3 boss clash: 7.22s -> cut 3 at 16.00s
+    # S4 feat1 Realms: 2.02s -> cut 4 at 17.80s
+    # S5 feat2 Relics: 2.02s -> cut 5 at 19.60s
+    # S6 feat3 League: 2.12s -> cut 6 (CTA) at 21.50s
+    # S7 outro CTA: 4.50s -> total = 26.00s
+    s1 = TMP_DIR / "ls1_intro.mp4"
+    s2 = TMP_DIR / "ls2_flow.mp4"
+    s3 = TMP_DIR / "ls3_boss.mp4"
+    s4 = TMP_DIR / "ls4_f1.mp4"
+    s5 = TMP_DIR / "ls5_f2.mp4"
+    s6 = TMP_DIR / "ls6_f3.mp4"
+    s7 = TMP_DIR / "ls7_outro.mp4"
 
-    # 1) 16:9 YouTube Promo Trailer (1920x1080, 24s)
-    # Segment A (4s): Intro card subtle zoom-in
-    seg_a = TMP_DIR / "land_a.mp4"
+    render_zoom_card(la["intro"], s1, 1920, 1080, 3.22, z_step=0.0012)
+
+    # S2: Real GPU Stage 3 Flow + Koi + Sword Dance (starts at 1.4s right as gameplay launches, 1.05x snappy speed!)
     run_ffmpeg([
-        "-loop", "1", "-t", "4", "-i", str(lc["intro"]),
-        "-vf", "scale=1920:1080,fade=t=in:st=0:d=0.45,fade=t=out:st=3.55:d=0.45,format=yuv420p",
-        "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20", str(seg_a),
-    ])
-
-    # Segment B (11s): Real recorded gameplay cropped clean (no status bar / no test ad!) overlaid in phone shell
-    seg_b = TMP_DIR / "land_b.mp4"
-    run_ffmpeg([
-        "-loop", "1", "-t", "11", "-i", str(lc["gameplay_bg"]),
-        "-t", "11", "-i", str(RAW_VIDEO),
+        "-loop", "1", "-t", "6.22", "-i", str(la["gp_flow"]),
+        "-ss", "1.40", "-i", str(CLIP_FLOW),
         "-filter_complex",
-        "[1:v]crop=1080:2032:0:134,scale=486:940:flags=lanczos,fps=30[phone];"
-        "[0:v][phone]overlay=206:70:shortest=1,fade=t=in:st=0:d=0.4,fade=t=out:st=10.6:d=0.4,format=yuv420p[out]",
-        "-map", "[out]", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20", str(seg_b),
+        "[1:v]setpts=0.95*PTS,scale=518:920:flags=lanczos,fps=30[gp];"
+        "[0:v][gp]overlay=196:80:shortest=1,format=yuv420p[out]",
+        "-map", "[out]", "-t", "6.22", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "19", str(s2),
     ])
 
-    # Segment C (5s): 3-Screen Showcase Montage (Realms, Armory, League)
-    seg_c = TMP_DIR / "land_c.mp4"
+    # S3: Real GPU Stage 4 Breakthrough Boss Clash (Roaming Tiger Boss + Twin Koi + Sword Dance!)
     run_ffmpeg([
-        "-loop", "1", "-t", "5", "-i", str(lc["montage"]),
-        "-vf", "scale=1920:1080,fade=t=in:st=0:d=0.4,fade=t=out:st=4.6:d=0.4,format=yuv420p",
-        "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20", str(seg_c),
+        "-loop", "1", "-t", "7.22", "-i", str(la["gp_boss"]),
+        "-ss", "1.80", "-i", str(CLIP_BOSS),
+        "-filter_complex",
+        "[1:v]setpts=0.96*PTS,scale=518:920:flags=lanczos,fps=30[gp];"
+        "[0:v][gp]overlay=196:80:shortest=1,format=yuv420p[out]",
+        "-map", "[out]", "-t", "7.22", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "19", str(s3),
     ])
 
-    # Segment D (4s): End CTA Card
-    seg_d = TMP_DIR / "land_d.mp4"
-    run_ffmpeg([
-        "-loop", "1", "-t", "4", "-i", str(lc["outro"]),
-        "-vf", "scale=1920:1080,fade=t=in:st=0:d=0.4,fade=t=out:st=3.5:d=0.5,format=yuv420p",
-        "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20", str(seg_d),
-    ])
+    render_zoom_card(la["feat1"], s4, 1920, 1080, 2.02, z_step=0.0016)
+    render_zoom_card(la["feat2"], s5, 1920, 1080, 2.02, z_step=0.0016)
+    render_zoom_card(la["feat3"], s6, 1920, 1080, 2.12, z_step=0.0016)
+    render_zoom_card(la["outro"], s7, 1920, 1080, 4.50, z_step=0.0008)
 
-    concat_land = TMP_DIR / "concat_land.txt"
-    concat_land.write_text(
-        f"file '{seg_a.as_posix()}'\nfile '{seg_b.as_posix()}'\nfile '{seg_c.as_posix()}'\nfile '{seg_d.as_posix()}'\n",
-        encoding="utf-8",
+    land_vid_only = TMP_DIR / "land_video_only.mp4"
+    chain_with_flash_xfade(
+        [(s1, 3.22), (s2, 6.22), (s3, 7.22), (s4, 2.02), (s5, 2.02), (s6, 2.12), (s7, 4.50)],
+        land_vid_only,
+        trans_dur=T,
     )
+
+    land_wav = TMP_DIR / "score_16x9.wav"
+    build_cinematic_score(
+        land_wav,
+        duration=26.0,
+        cut_times=[3.0, 9.0, 16.0, 17.8, 19.6],
+        cta_time=21.5,
+    )
+
     out_16x9 = OUT_DIR / "jade-glide-trailer-16x9-youtube.mp4"
     run_ffmpeg([
-        "-f", "concat", "-safe", "0", "-i", str(concat_land),
-        "-i", str(bgm_24),
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
+        "-i", str(land_vid_only), "-i", str(land_wav),
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "224k", "-shortest", "-movflags", "+faststart",
         str(out_16x9),
     ])
-    print(f"Rendered 16:9 YouTube Trailer: {out_16x9} ({out_16x9.stat().st_size // 1024} KB)")
+    print(f"Rendered Dramatic 16:9 YouTube Trailer: {out_16x9} ({out_16x9.stat().st_size // 1024} KB)")
 
-    # 2) 9:16 Vertical Promo Trailer (1080x1920, 20s) for Shorts / TikTok / Google UAC
-    va = TMP_DIR / "vert_a.mp4"
+    # =========================================================================
+    # B. 9:16 VERTICAL TRAILER (1080x1920, 22.0s — Shorts / TikTok / Google UAC)
+    # =========================================================================
+    # Timeline with 0.22s flash overlap:
+    # V1 intro: 2.82s -> cut 1 at 2.60s
+    # V2 flow gameplay: 5.82s -> cut 2 at 8.20s
+    # V3 boss clash: 6.52s -> cut 3 at 14.50s
+    # V4 realms slide: 1.97s -> cut 4 at 16.25s
+    # V5 league slide: 1.97s -> cut 5 (CTA) at 18.00s
+    # V6 outro CTA: 4.00s -> total = 22.00s
+    v1 = TMP_DIR / "vs1_intro.mp4"
+    v2 = TMP_DIR / "vs2_flow.mp4"
+    v3 = TMP_DIR / "vs3_boss.mp4"
+    v4 = TMP_DIR / "vs4_realms.mp4"
+    v5 = TMP_DIR / "vs5_league.mp4"
+    v6 = TMP_DIR / "vs6_outro.mp4"
+
+    render_zoom_card(va["intro"], v1, 1080, 1920, 2.82, z_step=0.0014)
+
     run_ffmpeg([
-        "-loop", "1", "-t", "3", "-i", str(vc["intro"]),
-        "-vf", "scale=1080:1920,fade=t=in:st=0:d=0.35,fade=t=out:st=2.65:d=0.35,format=yuv420p",
-        "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "21", str(va),
-    ])
-    vb = TMP_DIR / "vert_b.mp4"
-    run_ffmpeg([
-        "-loop", "1", "-t", "10", "-i", str(vc["gameplay_bg"]),
-        "-t", "10", "-i", str(RAW_VIDEO),
+        "-loop", "1", "-t", "5.82", "-i", str(va["gp1"]),
+        "-ss", "1.45", "-i", str(CLIP_FLOW),
         "-filter_complex",
-        "[1:v]crop=1080:2032:0:134,scale=800:1520:flags=lanczos,fps=30[phone];"
-        "[0:v][phone]overlay=140:318:shortest=1,fade=t=in:st=0:d=0.35,fade=t=out:st=9.65:d=0.35,format=yuv420p[out]",
-        "-map", "[out]", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "21", str(vb),
-    ])
-    vc_slide = TMP_DIR / "vert_c.mp4"
-    run_ffmpeg([
-        "-loop", "1", "-t", "3.5", "-i", str(ASSETS / "screenshots-vi" / "03-jade-glide-vi.png"),
-        "-vf", "scale=1080:1920,fade=t=in:st=0:d=0.35,fade=t=out:st=3.15:d=0.35,format=yuv420p",
-        "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "21", str(vc_slide),
-    ])
-    vd = TMP_DIR / "vert_d.mp4"
-    run_ffmpeg([
-        "-loop", "1", "-t", "3.5", "-i", str(vc["outro"]),
-        "-vf", "scale=1080:1920,fade=t=in:st=0:d=0.35,fade=t=out:st=3.0:d=0.5,format=yuv420p",
-        "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "21", str(vd),
+        "[1:v]setpts=0.95*PTS,scale=864:1536:flags=lanczos,fps=30[gp];"
+        "[0:v][gp]overlay=108:310:shortest=1,format=yuv420p[out]",
+        "-map", "[out]", "-t", "5.82", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20", str(v2),
     ])
 
-    concat_vert = TMP_DIR / "concat_vert.txt"
-    concat_vert.write_text(
-        f"file '{va.as_posix()}'\nfile '{vb.as_posix()}'\nfile '{vc_slide.as_posix()}'\nfile '{vd.as_posix()}'\n",
-        encoding="utf-8",
+    run_ffmpeg([
+        "-loop", "1", "-t", "6.52", "-i", str(va["gp2"]),
+        "-ss", "1.85", "-i", str(CLIP_BOSS),
+        "-filter_complex",
+        "[1:v]setpts=0.95*PTS,scale=864:1536:flags=lanczos,fps=30[gp];"
+        "[0:v][gp]overlay=108:310:shortest=1,format=yuv420p[out]",
+        "-map", "[out]", "-t", "6.52", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20", str(v3),
+    ])
+
+    render_zoom_card(ASSETS / "screenshots-vi" / "03-jade-glide-vi.png", v4, 1080, 1920, 1.97, z_step=0.0016)
+    render_zoom_card(ASSETS / "screenshots-vi" / "05-jade-glide-vi.png", v5, 1080, 1920, 1.97, z_step=0.0016)
+    render_zoom_card(va["outro"], v6, 1080, 1920, 4.00, z_step=0.0009)
+
+    vert_vid_only = TMP_DIR / "vert_video_only.mp4"
+    chain_with_flash_xfade(
+        [(v1, 2.82), (v2, 5.82), (v3, 6.52), (v4, 1.97), (v5, 1.97), (v6, 4.00)],
+        vert_vid_only,
+        trans_dur=T,
     )
+
+    vert_wav = TMP_DIR / "score_9x16.wav"
+    build_cinematic_score(
+        vert_wav,
+        duration=22.0,
+        cut_times=[2.6, 8.2, 14.5, 16.25],
+        cta_time=18.0,
+    )
+
     out_9x16 = OUT_DIR / "jade-glide-trailer-9x16-vertical.mp4"
     run_ffmpeg([
-        "-f", "concat", "-safe", "0", "-i", str(concat_vert),
-        "-i", str(bgm_20),
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
+        "-i", str(vert_vid_only), "-i", str(vert_wav),
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "224k", "-shortest", "-movflags", "+faststart",
         str(out_9x16),
     ])
-    print(f"Rendered 9:16 Vertical Trailer: {out_9x16} ({out_9x16.stat().st_size // 1024} KB)")
+    print(f"Rendered Dramatic 9:16 Vertical Trailer: {out_9x16} ({out_9x16.stat().st_size // 1024} KB)")
 
-    # Extract 2 preview frames from rendered 16:9 trailer to visually verify our video output!
-    run_ffmpeg(["-ss", "6.5", "-i", str(out_16x9), "-vframes", "1", str(TMP_DIR / "preview_16x9_gameplay.png")])
-    run_ffmpeg(["-ss", "17.0", "-i", str(out_16x9), "-vframes", "1", str(TMP_DIR / "preview_16x9_montage.png")])
-    run_ffmpeg(["-ss", "21.5", "-i", str(out_16x9), "-vframes", "1", str(TMP_DIR / "preview_16x9_outro.png")])
-    print("Extracted video QA preview frames.")
+    # Extract 4 verification frames across both trailers!
+    run_ffmpeg(["-ss", "4.8", "-i", str(out_16x9), "-frames:v", "1", "-update", "1", str(TMP_DIR / "qa_16x9_flow.png")])
+    run_ffmpeg(["-ss", "11.2", "-i", str(out_16x9), "-frames:v", "1", "-update", "1", str(TMP_DIR / "qa_16x9_boss.png")])
+    run_ffmpeg(["-ss", "16.8", "-i", str(out_16x9), "-frames:v", "1", "-update", "1", str(TMP_DIR / "qa_16x9_realms.png")])
+    run_ffmpeg(["-ss", "10.6", "-i", str(out_9x16), "-frames:v", "1", "-update", "1", str(TMP_DIR / "qa_9x16_boss.png")])
+    print("Extracted 4 QA preview frames.")
 
 
 if __name__ == "__main__":
-    render_trailers()
+    main()
