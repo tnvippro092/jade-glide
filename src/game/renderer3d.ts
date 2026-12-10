@@ -2,9 +2,18 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { getThemeById, getTrailById, TRAILS, type ThemeDef } from './catalog';
 import { loadGameModels, type LoadedAssets3D } from './assetLoader';
+import {
+  type BiomeAnimator,
+  createFlyingSwordGroup,
+  createLightningCrestGeometry,
+  createSpiritGuardianRig,
+  populateBiomeGroup,
+  type SpiritGuardianRig,
+} from './biomes3d';
 import type {
   BoardState,
   Direction,
+  PortalPair,
   ThemeId,
   TileColor,
   TileState,
@@ -16,6 +25,19 @@ const CELL_SPACING = 1.04;
 const TILE_TOP_Y = 0.205;
 const MAX_RIBBONS = 6;
 const RIBBON_SEGMENTS = 12;
+const BASE_ALTAR_RADIUS = 3.7024;
+const LIGHTNING_POINT_COUNT = 9;
+
+export interface LoadBoardOptions {
+  tutorialHintTileId?: number;
+  isBreakthroughTrial?: boolean;
+  isBossStage?: boolean;
+}
+
+export interface TileExitOptions {
+  usedPortalId?: number | null;
+  triggerSwordClash?: boolean;
+}
 
 const DIRECTION_TO_YAW: Record<Direction, number> = {
   up: 0,
@@ -49,6 +71,7 @@ interface TileVisualEntry {
   shadowMesh: THREE.Mesh;
   sealBands: THREE.Mesh[];
   keyGroup: THREE.Group | null;
+  lightningGroup: THREE.Group | null;
   currentYaw: number;
   spinElapsed: number;
   spinDuration: number;
@@ -68,7 +91,36 @@ interface TileVisualEntry {
   exitDir: Direction | null;
   exitRibbonIdx: number;
   exitOrbsSpawned: boolean;
+  hasPortalWarp: boolean;
+  portalWarped: boolean;
+  portalEntryX: number;
+  portalEntryZ: number;
+  portalExitX: number;
+  portalExitZ: number;
+  portalColorHex: number;
+  portalPairRef: PortalVisualEntry | null;
+  triggerSwordClash: boolean;
+  swordSpawned: boolean;
   onExitComplete?: () => void;
+}
+
+interface PortalVisualEntry {
+  portal: PortalPair;
+  colorHex: number;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  outerA: THREE.Object3D;
+  innerA: THREE.Object3D;
+  outerB: THREE.Object3D;
+  innerB: THREE.Object3D;
+  pulseTimer: number;
+}
+
+interface LightningVisualEntry {
+  line: THREE.Line;
+  positions: Float32Array;
 }
 
 interface RibbonSlot {
@@ -187,6 +239,10 @@ function disposeObjectSubtree(root: THREE.Object3D): void {
     }
     if (obj instanceof THREE.InstancedMesh) {
       obj.dispose();
+    }
+    if (obj instanceof THREE.Sprite) {
+      obj.geometry?.dispose();
+      obj.material?.dispose();
     }
     if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
       obj.geometry?.dispose();
@@ -385,17 +441,46 @@ export class ThreeGameRenderer {
   private shadowPlaneGeo: THREE.PlaneGeometry | null = null;
   private sealBandGeo: THREE.CylinderGeometry | null = null;
   private keyCollarGeo: THREE.CylinderGeometry | null = null;
+  private lightningCrestGeo: THREE.BufferGeometry | null = null;
+  private portalDiscGeo: THREE.CircleGeometry | null = null;
+  private portalBezelGeo: THREE.RingGeometry | null = null;
+  private portalOuterRingGeo: THREE.RingGeometry | null = null;
+  private portalInnerVortexGeo: THREE.RingGeometry | null = null;
+
+  private lightningMat: THREE.MeshStandardMaterial | null = null;
+  private portalDiscMaterials: Record<TileColor, THREE.MeshBasicMaterial> | null = null;
+  private portalVortexMaterials: Record<TileColor, THREE.MeshBasicMaterial> | null = null;
+  private swordBladeMat: THREE.MeshPhysicalMaterial | null = null;
+  private swordAuraMat: THREE.MeshBasicMaterial | null = null;
 
   private sanctuaryGroup: THREE.Group | null = null;
   private altarGroup: THREE.Group | null = null;
   private boardGroup: THREE.Group | null = null;
+  private portalsGroup: THREE.Group | null = null;
   private backdropGroup: THREE.Group | null = null;
+  private biomeGroup: THREE.Group | null = null;
+  private biomeAnimators: BiomeAnimator[] = [];
   private clouds: CloudCluster[] = [];
+  private portalVisuals: PortalVisualEntry[] = [];
 
   private sunLight: THREE.DirectionalLight | null = null;
   private comboRimLight: THREE.PointLight | null = null;
   private comboLevel = 0;
   private isBreakthroughTrial = false;
+  private isBossStage = false;
+
+  private spiritGuardian: SpiritGuardianRig | null = null;
+  private bossHpRatio = 1;
+  private bossTargetHpRatio = 1;
+  private bossOpacity = 0;
+  private bossEphemeralTimer = 0;
+  private bossHitFlashTimer = 0;
+  private bossShattered = false;
+  private readonly bossRecoilOffset = new THREE.Vector3();
+  private bossFinaleActive = false;
+  private bossFinaleElapsed = 0;
+  private bossFinaleShattered = false;
+  private bossFinaleOnComplete?: () => void;
 
   private hintGroup: THREE.Group | null = null;
   private hintTileId: number | null = null;
@@ -411,8 +496,11 @@ export class ThreeGameRenderer {
   private dustMotes: DustMote[] = [];
   private pillarVisuals: PillarVisual[] = [];
   private ribbonSlots: RibbonSlot[] = [];
+  private swordVisuals: THREE.Group[] = [];
+  private lightningVisuals: LightningVisualEntry[] = [];
 
   private readonly tilesById = new Map<number, TileVisualEntry>();
+  private readonly tileCoordsById = new Map<number, { x: number; z: number }>();
   private readonly tapHandlers = new Set<(tileId: number) => void>();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
@@ -436,6 +524,10 @@ export class ThreeGameRenderer {
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpEuler = new THREE.Euler();
   private readonly tmpColor = new THREE.Color();
+  private readonly tmpColor2 = new THREE.Color();
+  private readonly tmpVec3 = new THREE.Vector3();
+  private readonly tmpRollQuat = new THREE.Quaternion();
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
 
   private readonly onPointerDownBound = (event: PointerEvent): void => {
     this.handlePointerDown(event);
@@ -510,15 +602,19 @@ export class ThreeGameRenderer {
     this.initPooledVfxMeshes(scene);
     this.buildHintHalo(scene);
     this.buildBreakthroughEmblem(scene);
+    this.buildSpiritGuardian(scene);
 
     this.sanctuaryGroup = new THREE.Group();
     this.altarGroup = new THREE.Group();
     this.boardGroup = new THREE.Group();
+    this.portalsGroup = new THREE.Group();
+    this.boardGroup.add(this.portalsGroup);
     this.sanctuaryGroup.add(this.altarGroup);
     this.sanctuaryGroup.add(this.boardGroup);
     scene.add(this.sanctuaryGroup);
 
     this.rebuildAltar(this.currentBoardRows, this.currentBoardCols);
+    this.rescaleBiomeAndBoss();
     this.updateCameraFraming();
 
     canvas.addEventListener('pointerdown', this.onPointerDownBound);
@@ -732,30 +828,82 @@ export class ThreeGameRenderer {
     this.sealBandGeo.rotateY(Math.PI / 8);
 
     this.keyCollarGeo = new THREE.CylinderGeometry(0.085, 0.1, 0.036, 12);
+    this.lightningCrestGeo = createLightningCrestGeometry();
+
+    this.lightningMat = new THREE.MeshStandardMaterial({
+      color: 0x9ce9ff,
+      emissive: 0x5cc8f5,
+      emissiveIntensity: 0.72,
+      roughness: 0.18,
+      metalness: 0.32,
+    });
+
+    this.portalDiscGeo = new THREE.CircleGeometry(0.34, 24);
+    this.portalDiscGeo.rotateX(-Math.PI / 2);
+
+    this.portalBezelGeo = new THREE.RingGeometry(0.33, 0.415, 8);
+    this.portalBezelGeo.rotateX(-Math.PI / 2);
+    this.portalBezelGeo.rotateY(Math.PI / 8);
+
+    this.portalOuterRingGeo = new THREE.RingGeometry(0.22, 0.3, 6);
+    this.portalOuterRingGeo.rotateX(-Math.PI / 2);
+
+    this.portalInnerVortexGeo = new THREE.RingGeometry(0.1, 0.19, 18);
+    this.portalInnerVortexGeo.rotateX(-Math.PI / 2);
+
+    const makePortalDiscMat = (hex: number): THREE.MeshBasicMaterial =>
+      new THREE.MeshBasicMaterial({
+        color: hex,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+
+    const makePortalVortexMat = (hex: number): THREE.MeshBasicMaterial =>
+      new THREE.MeshBasicMaterial({
+        color: hex,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+
+    this.portalDiscMaterials = {
+      jade: makePortalDiscMat(c.jade),
+      azure: makePortalDiscMat(c.azure),
+      gold: makePortalDiscMat(c.gold),
+      violet: makePortalDiscMat(c.violet),
+    };
+
+    this.portalVortexMaterials = {
+      jade: makePortalVortexMat(c.jade),
+      azure: makePortalVortexMat(c.azure),
+      gold: makePortalVortexMat(c.gold),
+      violet: makePortalVortexMat(c.violet),
+    };
+
+    this.swordBladeMat = new THREE.MeshPhysicalMaterial({
+      color: 0x6cd9b0,
+      emissive: 0x359e79,
+      emissiveIntensity: 0.65,
+      roughness: 0.14,
+      metalness: 0.18,
+      clearcoat: 0.88,
+    });
+
+    this.swordAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xb7fae0,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
   }
 
   private buildSanctuaryEnvironment(scene: THREE.Scene): void {
     const backdrop = new THREE.Group();
     this.backdropGroup = backdrop;
-
-    // Distant layered celadon mountain silhouettes in a quiet sanctuary arc
-    const peakConfigs = [
-      { x: -15.5, y: -2.4, z: -15.0, r: 4.8, h: 9.5 },
-      { x: -9.5, y: -2.8, z: -18.5, r: 6.2, h: 11.2 },
-      { x: -2.2, y: -3.2, z: -21.0, r: 7.4, h: 10.6 },
-      { x: 5.8, y: -2.8, z: -19.5, r: 6.6, h: 12.0 },
-      { x: 13.5, y: -2.4, z: -15.5, r: 5.4, h: 10.4 },
-      { x: -19.5, y: -2.6, z: -6.5, r: 4.6, h: 7.8 },
-      { x: 18.2, y: -2.8, z: -5.5, r: 4.8, h: 8.2 },
-    ];
-
-    for (const cfg of peakConfigs) {
-      const peakGeo = new THREE.ConeGeometry(cfg.r, cfg.h, 6);
-      const peak = new THREE.Mesh(peakGeo, this.mountainMaterial!);
-      peak.position.set(cfg.x, cfg.y + cfg.h * 0.42, cfg.z);
-      peak.rotation.y = cfg.x * 0.27;
-      backdrop.add(peak);
-    }
 
     // Drifting volumetric cloud puffs below the floating altar
     const puffGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -784,6 +932,11 @@ export class ThreeGameRenderer {
     }
 
     scene.add(backdrop);
+
+    // Dedicated evolving 3D world biome diorama (disposed cleanly on theme change & destroy)
+    this.biomeGroup = new THREE.Group();
+    scene.add(this.biomeGroup);
+    this.rebuildBiome();
   }
 
   private initPooledVfxMeshes(scene: THREE.Scene): void {
@@ -971,6 +1124,37 @@ export class ThreeGameRenderer {
         positions,
       });
     }
+
+    // 8. Pooled 3D Xianxia Flying Swords (12 capacity)
+    for (let i = 0; i < this.vfx.maxSwords; i += 1) {
+      const swordGroup = createFlyingSwordGroup(
+        this.swordBladeMat!,
+        this.goldMaterial!,
+        this.swordAuraMat!,
+      );
+      swordGroup.visible = false;
+      scene.add(swordGroup);
+      this.swordVisuals.push(swordGroup);
+    }
+
+    // 9. Pooled 3D midpoint-displacement fractal lightning arcs (8 capacity)
+    for (let i = 0; i < this.vfx.maxLightningArcs; i += 1) {
+      const positions = new Float32Array(LIGHTNING_POINT_COUNT * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: 0x8be4ff,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const line = new THREE.Line(geo, mat);
+      line.visible = false;
+      line.frustumCulled = false;
+      scene.add(line);
+      this.lightningVisuals.push({ line, positions });
+    }
   }
 
   private buildHintHalo(scene: THREE.Scene): void {
@@ -1020,6 +1204,60 @@ export class ThreeGameRenderer {
 
     scene.add(mesh);
     this.breakthroughEmblemMesh = mesh;
+  }
+
+  private buildSpiritGuardian(scene: THREE.Scene): void {
+    const rig = createSpiritGuardianRig({
+      porcelainVeinTex: this.porcelainVeinTex,
+      brushedGoldTex: this.brushedGoldTex,
+    });
+    scene.add(rig.root);
+    this.spiritGuardian = rig;
+  }
+
+  private getAltarRadius(): number {
+    const halfGridX = this.currentBoardCols * CELL_SPACING * 0.5;
+    const halfGridZ = this.currentBoardRows * CELL_SPACING * 0.5;
+    const maxHalf = Math.max(halfGridX, halfGridZ);
+    return maxHalf * 1.53 + 0.52;
+  }
+
+  private getBossTargetCoords(): { x: number; y: number; z: number } {
+    return {
+      x: 0,
+      y: 3.8,
+      z: -this.getAltarRadius() - 1.4,
+    };
+  }
+
+  private rebuildBiome(): void {
+    if (!this.biomeGroup) return;
+    this.biomeAnimators.length = 0;
+    disposeObjectSubtree(this.biomeGroup);
+    this.biomeGroup.clear();
+
+    populateBiomeGroup(
+      this.activeTheme.id,
+      this.biomeGroup,
+      {
+        porcelainVeinTex: this.porcelainVeinTex,
+        brushedGoldTex: this.brushedGoldTex,
+      },
+      this.biomeAnimators,
+    );
+    this.rescaleBiomeAndBoss();
+  }
+
+  private rescaleBiomeAndBoss(): void {
+    const altarRadius = this.getAltarRadius();
+    if (this.biomeGroup) {
+      const scale = altarRadius / BASE_ALTAR_RADIUS;
+      this.biomeGroup.scale.setScalar(scale);
+    }
+    if (this.spiritGuardian) {
+      const { x, y, z } = this.getBossTargetCoords();
+      this.spiritGuardian.root.position.set(x, y, z);
+    }
   }
 
   private rebuildAltar(rows: number, cols: number): void {
@@ -1223,6 +1461,10 @@ export class ThreeGameRenderer {
       this.tmpColor.setHex(theme.fogHex).lerp(new THREE.Color(0x7c9b8f), 0.35);
       this.mountainMaterial.color.copy(this.tmpColor);
     }
+    if (this.cloudMaterial) {
+      this.tmpColor.setHex(theme.fogHex).lerp(new THREE.Color(0xffffff), 0.72);
+      this.cloudMaterial.color.copy(this.tmpColor);
+    }
 
     const colors: TileColor[] = ['jade', 'azure', 'gold', 'violet'];
     for (const c of colors) {
@@ -1235,7 +1477,15 @@ export class ThreeGameRenderer {
         this.keyAccentMaterials[c].color.setHex(theme.tileColors[c]);
         this.keyAccentMaterials[c].emissive.setHex(theme.tileColors[c]);
       }
+      if (this.portalDiscMaterials?.[c]) {
+        this.portalDiscMaterials[c].color.setHex(theme.tileColors[c]);
+      }
+      if (this.portalVortexMaterials?.[c]) {
+        this.portalVortexMaterials[c].color.setHex(theme.tileColors[c]);
+      }
     }
+
+    this.rebuildBiome();
   }
 
   /** Set active Spirit Arrow flight trail cosmetic colors from catalog TRAILS. */
@@ -1248,15 +1498,54 @@ export class ThreeGameRenderer {
     }
   }
 
-  /** Build/replace the live 3D board tiles from a BoardState. */
+  /** Build/replace the live 3D board tiles & twin portals from a BoardState. */
+  loadBoard(board: BoardState, options?: LoadBoardOptions): void;
   loadBoard(
     board: BoardState,
     tutorialHintTileId?: number,
-    isBreakthroughTrial = false,
+    isBreakthroughTrialOrOptions?: boolean | LoadBoardOptions,
+  ): void;
+  loadBoard(
+    board: BoardState,
+    tutorialHintTileIdOrOptions?: number | LoadBoardOptions,
+    isBreakthroughTrialOrOptions: boolean | LoadBoardOptions = false,
   ): void {
-    if (!this.boardGroup || !this.assets) return;
+    let tutorialHintTileId: number | undefined;
+    let isBreakthroughTrial = false;
+    let isBossStage = false;
+
+    if (typeof tutorialHintTileIdOrOptions === 'object' && tutorialHintTileIdOrOptions !== null) {
+      tutorialHintTileId = tutorialHintTileIdOrOptions.tutorialHintTileId;
+      isBreakthroughTrial = Boolean(tutorialHintTileIdOrOptions.isBreakthroughTrial);
+      isBossStage = Boolean(tutorialHintTileIdOrOptions.isBossStage || isBreakthroughTrial);
+    } else {
+      tutorialHintTileId = tutorialHintTileIdOrOptions;
+      if (typeof isBreakthroughTrialOrOptions === 'object' && isBreakthroughTrialOrOptions !== null) {
+        tutorialHintTileId = isBreakthroughTrialOrOptions.tutorialHintTileId ?? tutorialHintTileId;
+        isBreakthroughTrial = Boolean(isBreakthroughTrialOrOptions.isBreakthroughTrial);
+        isBossStage = Boolean(isBreakthroughTrialOrOptions.isBossStage || isBreakthroughTrial);
+      } else {
+        isBreakthroughTrial = Boolean(isBreakthroughTrialOrOptions);
+        isBossStage = isBreakthroughTrial;
+      }
+    }
 
     this.isBreakthroughTrial = isBreakthroughTrial;
+    this.isBossStage = isBossStage;
+    this.bossFinaleActive = false;
+    this.bossFinaleElapsed = 0;
+    this.bossFinaleShattered = false;
+    this.bossFinaleOnComplete = undefined;
+    this.bossTargetHpRatio = 1;
+    this.bossHpRatio = 1;
+    this.bossShattered = false;
+    this.bossEphemeralTimer = 0;
+    this.bossHitFlashTimer = 0;
+    this.bossRecoilOffset.set(0, 0, 0);
+    this.bossOpacity = isBossStage ? 1 : 0;
+
+    if (!this.boardGroup || !this.assets) return;
+
     this.vfx.reset();
     this.clearActiveRibbons();
     this.showHintHighlight(null);
@@ -1274,22 +1563,88 @@ export class ThreeGameRenderer {
       this.rebuildAltar(board.rows, board.cols);
       this.updateCameraFraming();
     }
+    this.rescaleBiomeAndBoss();
 
     // Remove existing tile groups cleanly (shared geometries & shared materials stay alive)
     for (const entry of this.tilesById.values()) {
       this.boardGroup.remove(entry.group);
     }
     this.tilesById.clear();
+    this.tileCoordsById.clear();
+
+    // Rebuild recessed Twin Portals (Cổng Càn Khôn) using shared geometries & materials
+    this.portalVisuals.length = 0;
+    if (this.portalsGroup) {
+      this.portalsGroup.clear();
+      if (board.portals && board.portals.length > 0) {
+        for (const portal of board.portals) {
+          const pVis = this.createPortalPairVisual(portal, board.rows, board.cols);
+          this.portalVisuals.push(pVis);
+        }
+      }
+    }
 
     for (const tile of board.tiles) {
       const entry = this.createTileVisual(tile, board.rows, board.cols);
       this.tilesById.set(tile.id, entry);
+      this.tileCoordsById.set(tile.id, { x: entry.baseX, z: entry.baseZ });
       this.boardGroup.add(entry.group);
     }
 
     if (tutorialHintTileId !== undefined) {
       this.showHintHighlight(tutorialHintTileId);
     }
+  }
+
+  private createPortalPairVisual(
+    portal: PortalPair,
+    rows: number,
+    cols: number,
+  ): PortalVisualEntry {
+    const posA = boardToWorld(portal.a.row, portal.a.col, rows, cols);
+    const posB = boardToWorld(portal.b.row, portal.b.col, rows, cols);
+    const discMat = this.portalDiscMaterials![portal.color];
+    const vortexMat = this.portalVortexMaterials![portal.color];
+
+    const buildNode = (x: number, z: number): { outer: THREE.Object3D; inner: THREE.Object3D } => {
+      const pGroup = new THREE.Group();
+      pGroup.position.set(x, 0.012, z);
+
+      const disc = new THREE.Mesh(this.portalDiscGeo!, discMat);
+      pGroup.add(disc);
+
+      const bezel = new THREE.Mesh(this.portalBezelGeo!, this.altarTrimGoldMaterial!);
+      bezel.position.y = 0.002;
+      pGroup.add(bezel);
+
+      const outer = new THREE.Mesh(this.portalOuterRingGeo!, vortexMat);
+      outer.position.y = 0.004;
+      pGroup.add(outer);
+
+      const inner = new THREE.Mesh(this.portalInnerVortexGeo!, vortexMat);
+      inner.position.y = 0.006;
+      pGroup.add(inner);
+
+      this.portalsGroup!.add(pGroup);
+      return { outer, inner };
+    };
+
+    const nodeA = buildNode(posA.x, posA.z);
+    const nodeB = buildNode(posB.x, posB.z);
+
+    return {
+      portal,
+      colorHex: this.activeTheme.tileColors[portal.color],
+      ax: posA.x,
+      az: posA.z,
+      bx: posB.x,
+      bz: posB.z,
+      outerA: nodeA.outer,
+      innerA: nodeA.inner,
+      outerB: nodeB.outer,
+      innerB: nodeB.inner,
+      pulseTimer: 0,
+    };
   }
 
   private createTileVisual(tile: TileState, rows: number, cols: number): TileVisualEntry {
@@ -1313,6 +1668,7 @@ export class ThreeGameRenderer {
     let iceMesh: THREE.Mesh | null = null;
     let frostBadge: THREE.Sprite | null = null;
     let keyGroup: THREE.Group | null = null;
+    let lightningGroup: THREE.Group | null = null;
     const initialYaw = tile.dir ? DIRECTION_TO_YAW[tile.dir] : 0;
 
     if (tile.kind === 'seal') {
@@ -1371,6 +1727,24 @@ export class ThreeGameRenderer {
 
         bodyGroup.add(keyGroup);
       }
+
+      if (tile.lightning && this.lightningCrestGeo && this.lightningMat) {
+        lightningGroup = new THREE.Group();
+        lightningGroup.position.set(-0.24, TILE_TOP_Y + 0.022, 0.24);
+        lightningGroup.rotation.set(-0.34, -Math.PI / 5, 0);
+
+        const collar = new THREE.Mesh(this.keyCollarGeo!, this.goldMaterial!);
+        collar.position.y = 0.014;
+        collar.scale.setScalar(0.85);
+        lightningGroup.add(collar);
+
+        const crestMesh = new THREE.Mesh(this.lightningCrestGeo, this.lightningMat);
+        crestMesh.position.y = 0.11;
+        crestMesh.castShadow = true;
+        lightningGroup.add(crestMesh);
+
+        bodyGroup.add(lightningGroup);
+      }
     }
 
     if (tile.frozen > 0) {
@@ -1404,6 +1778,7 @@ export class ThreeGameRenderer {
       shadowMesh,
       sealBands,
       keyGroup,
+      lightningGroup,
       currentYaw: initialYaw,
       spinElapsed: 0,
       spinDuration: 0.24,
@@ -1423,6 +1798,16 @@ export class ThreeGameRenderer {
       exitDir: null,
       exitRibbonIdx: -1,
       exitOrbsSpawned: false,
+      hasPortalWarp: false,
+      portalWarped: false,
+      portalEntryX: 0,
+      portalEntryZ: 0,
+      portalExitX: 0,
+      portalExitZ: 0,
+      portalColorHex: 0x5c93b8,
+      portalPairRef: null,
+      triggerSwordClash: false,
+      swordSpawned: false,
       onExitComplete: undefined,
     };
   }
@@ -1442,9 +1827,15 @@ export class ThreeGameRenderer {
 
   /**
    * 40ms Anticipation squash -> upward lift & velocity-tilted glide off the altar
-   * with silk trail ribbon, additive sparks, and 3D Bezier Qi orbs.
+   * with silk trail ribbon, additive sparks, 3D Bezier Qi orbs, Twin Portal warp,
+   * and optional Flying-Sword combat clash against the Spirit Guardian.
    */
-  animateTileExit(tileId: number, dir: Direction, onComplete?: () => void): void {
+  animateTileExit(
+    tileId: number,
+    dir: Direction,
+    onComplete?: () => void,
+    options?: TileExitOptions,
+  ): void {
     const entry = this.tilesById.get(tileId);
     if (!entry) {
       onComplete?.();
@@ -1458,12 +1849,87 @@ export class ThreeGameRenderer {
       this.showHintHighlight(null);
     }
 
+    const usedPortalId = options?.usedPortalId ?? null;
+    let portalEntryX = 0;
+    let portalEntryZ = 0;
+    let portalExitX = 0;
+    let portalExitZ = 0;
+    let portalColorHex = this.trailPrimaryHex;
+    let portalRef: PortalVisualEntry | null = null;
+    let hasPortalWarp = false;
+
+    if (usedPortalId !== null && usedPortalId !== undefined) {
+      const pVis = this.portalVisuals.find((p) => p.portal.id === usedPortalId) ?? null;
+      if (pVis) {
+        const dr = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
+        const dc = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
+        const dRowA = pVis.portal.a.row - entry.row;
+        const dColA = pVis.portal.a.col - entry.col;
+        const distA = dRowA * dr + dColA * dc;
+        const alignedA = dRowA * dc - dColA * dr === 0 && distA > 0;
+
+        const dRowB = pVis.portal.b.row - entry.row;
+        const dColB = pVis.portal.b.col - entry.col;
+        const distB = dRowB * dr + dColB * dc;
+        const alignedB = dRowB * dc - dColB * dr === 0 && distB > 0;
+
+        let enterA = alignedA;
+        if (alignedA && alignedB) {
+          enterA = distA <= distB;
+        }
+        hasPortalWarp = true;
+        portalRef = pVis;
+        portalColorHex = pVis.colorHex;
+        portalEntryX = enterA ? pVis.ax : pVis.bx;
+        portalEntryZ = enterA ? pVis.az : pVis.bz;
+        portalExitX = enterA ? pVis.bx : pVis.ax;
+        portalExitZ = enterA ? pVis.bz : pVis.az;
+      }
+    }
+
+    const shouldSwordClash = options?.triggerSwordClash ?? this.isBossStage;
+    if (shouldSwordClash && !this.isBossStage) {
+      this.bossShattered = false;
+      this.bossEphemeralTimer = 2.2;
+    }
+
     entry.exiting = true;
     entry.exitElapsed = 0;
     entry.exitDir = dir;
     entry.exitOrbsSpawned = false;
+    entry.hasPortalWarp = hasPortalWarp;
+    entry.portalWarped = false;
+    entry.portalEntryX = portalEntryX;
+    entry.portalEntryZ = portalEntryZ;
+    entry.portalExitX = portalExitX;
+    entry.portalExitZ = portalExitZ;
+    entry.portalColorHex = portalColorHex;
+    entry.portalPairRef = portalRef;
+    entry.triggerSwordClash = shouldSwordClash;
+    entry.swordSpawned = false;
     entry.onExitComplete = onComplete;
     entry.exitRibbonIdx = this.allocateRibbonSlot(entry.baseX, 0.16, entry.baseZ);
+  }
+
+  /**
+   * Spawn crackling 3D midpoint-displacement electric arcs from a cleared Lightning tile
+   * to each struck adjacent frozen tile, plus sky-gold shockwaves.
+   */
+  animateLightningArc(sourceTileId: number, targetTileIds: number[]): void {
+    const src = this.tileCoordsById.get(sourceTileId);
+    if (!src) return;
+
+    this.vfx.spawnShockwave3D(src.x, 0.18, src.z, 1.35, 0xf2cf7e);
+    this.vfx.spawnBurst3D(src.x, 0.36, src.z, 14, 0x8be4ff, 3.2);
+
+    for (const targetId of targetTileIds) {
+      const dst = this.tileCoordsById.get(targetId);
+      if (!dst) continue;
+      this.vfx.spawnLightningArc3D(src.x, 0.36, src.z, dst.x, 0.36, dst.z, 0x8be4ff, 0.38);
+      this.vfx.spawnLightningArc3D(src.x, 0.38, src.z, dst.x, 0.38, dst.z, 0xf7de8a, 0.32);
+      this.vfx.spawnShockwave3D(dst.x, 0.16, dst.z, 1.05, 0x8be4ff);
+      this.vfx.spawnBurst3D(dst.x, 0.34, dst.z, 12, 0xf2cf7e, 2.8);
+    }
   }
 
   /** Damped spring lunge toward blocking obstacle + micro camera shake. */
@@ -1594,6 +2060,104 @@ export class ThreeGameRenderer {
       const normalized = Math.min(1, this.comboLevel / 8);
       this.comboRimLight.intensity = normalized * 2.2;
     }
+  }
+
+  /** Update Boss / Spirit Guardian normalized HP ratio [0..1] for tension & aura scaling. */
+  setBossHpRatio(ratio: number): void {
+    this.bossTargetHpRatio = Math.max(0, Math.min(1, ratio));
+  }
+
+  /**
+   * Trigger the 1.8s Xianxia Sword-Array Boss Finale: 6 jade-and-gold Flying Swords spiral
+   * from the altar rim to converge on the Spirit Guardian, shattering it in a golden lotus burst.
+   */
+  playBossDefeatFinale(onComplete?: () => void): void {
+    if (!this.renderer || !this.scene) {
+      onComplete?.();
+      return;
+    }
+
+    this.bossFinaleActive = true;
+    this.bossFinaleElapsed = 0;
+    this.bossFinaleShattered = false;
+    this.bossFinaleOnComplete = onComplete;
+    this.bossShattered = false;
+    this.bossOpacity = 1;
+    this.bossEphemeralTimer = 2.4;
+
+    const altarR = this.getAltarRadius() * 0.9;
+    const { x: tx, y: ty, z: tz } = this.getBossTargetCoords();
+
+    for (let i = 0; i < 6; i += 1) {
+      const angle = (i / 6) * Math.PI * 2 + 0.3;
+      const sx = Math.cos(angle) * altarR;
+      const sz = Math.sin(angle) * altarR;
+      const isGold = i % 2 === 1;
+      this.vfx.spawnFlyingSword3D(sx, 0.42, sz, tx, ty, tz, {
+        color: isGold ? 0xd4a14e : 0x5cc49c,
+        trailColor: isGold ? 0xf7e19c : 0x8ef2cc,
+        duration: 0.62,
+        delay: i * 0.08,
+        scale: 1.25,
+        arcOffsetX: Math.cos(angle + Math.PI * 0.35) * 1.35,
+        arcHeight: 1.75,
+        onImpact: () => {
+          this.vfx.spawnShockwave3D(tx, ty, tz, 1.4, isGold ? 0xf5d68a : 0x7ef0c4);
+          this.vfx.spawnBurst3D(tx, ty, tz, 16, 0xf7e19c, 3.8);
+          this.bossHitFlashTimer = 0.16;
+          this.bossRecoilOffset.set(0.06, 0.22, -0.35);
+        },
+      });
+    }
+  }
+
+  /** Immediately finish any active 1.8s Boss Finale (1-tap skip) without double-firing callback. */
+  skipBossFinale(): void {
+    if (!this.bossFinaleActive) return;
+    if (!this.bossFinaleShattered) {
+      this.bossFinaleShattered = true;
+      this.bossShattered = true;
+      if (this.spiritGuardian) {
+        this.spiritGuardian.root.visible = false;
+      }
+    }
+    this.finishBossFinale();
+  }
+
+  private finishBossFinale(): void {
+    this.bossFinaleActive = false;
+    const cb = this.bossFinaleOnComplete;
+    this.bossFinaleOnComplete = undefined;
+    cb?.();
+  }
+
+  private triggerBossShatterBurst(): void {
+    this.bossFinaleShattered = true;
+    this.bossShattered = true;
+    if (this.spiritGuardian) {
+      this.spiritGuardian.root.visible = false;
+    }
+
+    const { x: tx, y: ty, z: tz } = this.getBossTargetCoords();
+    this.vfx.triggerHitstop(3);
+    this.vfx.triggerShake(0.38);
+    this.vfx.spawnBreakthroughPillar(tx, 0, tz, 8.5, 0xe5b85c);
+    this.vfx.spawnShockwave3D(tx, ty, tz, 3.6, 0xf5d68a);
+    this.vfx.spawnShockwave3D(tx, ty, tz, 2.5, 0x7ef0c4);
+    this.vfx.spawnBurst3D(tx, ty, tz, 72, 0xf5d68a, 5.4);
+    this.vfx.spawnShards3D(tx, ty, tz, 34, 0x624380);
+    this.vfx.spawnShards3D(tx, ty, tz, 28, 0xf7dce2);
+  }
+
+  private handleSwordImpact(tx: number, ty: number, tz: number, tileHex: number): void {
+    this.vfx.triggerHitstop(3);
+    this.vfx.triggerShake(0.22);
+    this.vfx.spawnShockwave3D(tx, ty, tz, 1.55, 0x7ef0c4);
+    this.vfx.spawnShockwave3D(tx, ty, tz, 1.15, 0xf2cf7e);
+    this.vfx.spawnBurst3D(tx, ty, tz, 22, 0xf5d68a, 4.2);
+    this.vfx.spawnBurst3D(tx, ty, tz, 14, tileHex, 3.4);
+    this.bossHitFlashTimer = 0.18;
+    this.bossRecoilOffset.set(0.08, 0.28, -0.45);
   }
 
   /** Trigger full Realm Breakthrough Light Pillar + rotating 3D Realm Emblem + golden petals. */
@@ -1740,8 +2304,11 @@ export class ThreeGameRenderer {
       if (stepped) {
         this.updateTileAnimations(dt);
         this.updateRibbons(dt);
+        this.updatePortals(dt);
         this.updateBackdropAndAmbient(dt);
         this.updateBreakthroughEmblem(dt);
+        this.updateBossAndFinale(dt);
+        this.emitFlyingSwordTrails();
       }
 
       this.updateHintPulse();
@@ -1759,11 +2326,19 @@ export class ThreeGameRenderer {
   private updateTileAnimations(dt: number): void {
     const completedIds: number[] = [];
 
+    if (this.lightningMat) {
+      this.lightningMat.emissiveIntensity = 0.65 + 0.35 * Math.sin(this.elapsedSec * 6.5);
+    }
+
     for (const entry of this.tilesById.values()) {
-      // 1. Key emblem subtle bob
+      // 1. Key & Lightning emblem subtle bob
       if (entry.keyGroup && !entry.exiting) {
         entry.keyGroup.position.y =
           TILE_TOP_Y + 0.025 + Math.sin(this.elapsedSec * 2.8 + entry.id) * 0.02;
+      }
+      if (entry.lightningGroup && !entry.exiting) {
+        entry.lightningGroup.position.y =
+          TILE_TOP_Y + 0.024 + Math.cos(this.elapsedSec * 3.6 + entry.id) * 0.018;
       }
 
       // 2. Spinner rotation
@@ -1817,11 +2392,10 @@ export class ThreeGameRenderer {
         }
       }
 
-      // 5. Exit flight: 40ms Anticipation squash -> velocity-tilted arc glide
+      // 5. Exit flight: 40ms Anticipation squash -> normal or Twin Portal warp glide
       if (entry.exiting && entry.exitDir) {
         entry.exitElapsed += dt;
         const anticipationSec = 0.04;
-        const flightSec = 0.32;
 
         if (entry.exitElapsed < anticipationSec) {
           const ap = entry.exitElapsed / anticipationSec;
@@ -1829,7 +2403,73 @@ export class ThreeGameRenderer {
           const stretchXZ = 1 + 0.1 * Math.sin(ap * Math.PI * 0.5);
           entry.bodyGroup.scale.set(stretchXZ, squashY, stretchXZ);
           entry.bodyGroup.position.y = -0.02 * ap;
+        } else if (entry.hasPortalWarp) {
+          const warpInSec = 0.13;
+          const warpOutSec = 0.31;
+          const afterAntic = entry.exitElapsed - anticipationSec;
+
+          if (afterAntic < warpInSec) {
+            const pIn = afterAntic / warpInSec;
+            const easedIn = pIn * pIn;
+            entry.group.position.set(
+              entry.baseX + (entry.portalEntryX - entry.baseX) * easedIn,
+              0.04 + Math.sin(pIn * Math.PI) * 0.18,
+              entry.baseZ + (entry.portalEntryZ - entry.baseZ) * easedIn,
+            );
+            entry.bodyGroup.position.set(0, 0, 0);
+            entry.bodyGroup.rotation.set(0, pIn * Math.PI * 0.65, 0);
+            entry.bodyGroup.scale.setScalar(Math.max(0.18, 1 - pIn * 0.78));
+            entry.shadowMesh.scale.setScalar(Math.max(0.1, 1 - pIn * 0.8));
+            this.advanceExitRibbon(entry);
+          } else {
+            if (!entry.portalWarped) {
+              entry.portalWarped = true;
+              this.vfx.spawnShockwave3D(entry.portalEntryX, 0.12, entry.portalEntryZ, 1.0, entry.portalColorHex);
+              this.vfx.spawnBurst3D(entry.portalEntryX, 0.2, entry.portalEntryZ, 12, entry.portalColorHex, 2.8);
+              this.vfx.spawnShockwave3D(entry.portalExitX, 0.14, entry.portalExitZ, 1.2, 0xffffff);
+              this.vfx.spawnBurst3D(entry.portalExitX, 0.24, entry.portalExitZ, 18, entry.portalColorHex, 3.3);
+              if (entry.portalPairRef) {
+                entry.portalPairRef.pulseTimer = 0.38;
+              }
+              this.resetRibbonToPoint(entry, entry.portalExitX, 0.14, entry.portalExitZ);
+              this.spawnExitOrbsFrom(entry, entry.portalExitX, entry.portalExitZ);
+              this.launchClashSwordFrom(entry, entry.portalExitX, 0.34, entry.portalExitZ);
+            }
+
+            const fp = Math.min(1, (afterAntic - warpInSec) / warpOutSec);
+            const easeOut = fp * fp * (1.8 - 0.8 * fp);
+            const [vx, vz] = DIRECTION_VECTORS[entry.exitDir];
+            const dist = easeOut * this.currentExitDist * 0.82;
+            const liftY = 0.12 + Math.sin(Math.min(1, fp * 1.15) * Math.PI * 0.5) * 1.45 + fp * 0.85;
+
+            entry.group.position.set(entry.portalExitX + vx * dist, liftY, entry.portalExitZ + vz * dist);
+            entry.bodyGroup.position.set(0, 0, 0);
+            const tiltAngle = -0.36 * Math.min(1, fp * 2.5);
+            entry.bodyGroup.rotation.set(vz * -tiltAngle, 0, vx * tiltAngle);
+
+            const emergeScale = fp < 0.22 ? 0.28 + (fp / 0.22) * 0.72 : fp > 0.72 ? Math.max(0.05, 1 - (fp - 0.72) / 0.28) : 1;
+            entry.bodyGroup.scale.setScalar(emergeScale);
+            entry.shadowMesh.visible = false;
+
+            if (fp < 0.88) {
+              this.vfx.spawnBurst3D(
+                entry.group.position.x,
+                entry.group.position.y + 0.1,
+                entry.group.position.z,
+                2,
+                fp % 0.1 > 0.05 ? entry.portalColorHex : this.trailSecondaryHex,
+                1.2,
+              );
+            }
+            this.advanceExitRibbon(entry);
+
+            if (fp >= 1) {
+              this.fadeExitRibbon(entry);
+              completedIds.push(entry.id);
+            }
+          }
         } else {
+          const flightSec = 0.32;
           const fp = Math.min(1, (entry.exitElapsed - anticipationSec) / flightSec);
           const easeInOut = fp * fp * (1.8 - 0.8 * fp);
           const [vx, vz] = DIRECTION_VECTORS[entry.exitDir];
@@ -1839,45 +2479,18 @@ export class ThreeGameRenderer {
           entry.group.position.set(entry.baseX + vx * dist, liftY, entry.baseZ + vz * dist);
           entry.bodyGroup.position.set(0, 0, 0);
 
-          // Velocity pitch tilt into direction of travel
           const tiltAngle = -0.36 * Math.min(1, fp * 2.5);
           entry.bodyGroup.rotation.set(vz * -tiltAngle, 0, vx * tiltAngle);
 
-          // Subtle stretch along flight direction & fade scale near exit horizon
           const scaleFade = fp > 0.72 ? Math.max(0.05, 1 - (fp - 0.72) / 0.28) : 1;
           entry.bodyGroup.scale.setScalar(scaleFade);
           const shadowScale = Math.max(0, 1 - fp * 3.2);
           entry.shadowMesh.scale.setScalar(shadowScale);
           entry.shadowMesh.visible = shadowScale > 0.02;
 
-          // Spawn 3D Bezier Qi orbs toward top-center HUD gauge at launch onset
-          if (!entry.exitOrbsSpawned) {
-            entry.exitOrbsSpawned = true;
-            const hudScale = Math.max(
-              1,
-              (Math.max(this.currentBoardRows, this.currentBoardCols) * CELL_SPACING) / 4.16,
-            );
-            this.vfx.spawnBurst3D(
-              entry.baseX,
-              0.25,
-              entry.baseZ,
-              14,
-              this.trailPrimaryHex,
-              3.0,
-            );
-            this.vfx.spawnQiOrbs3D(
-              entry.baseX,
-              0.38,
-              entry.baseZ,
-              -2.0 * hudScale,
-              4.4 * hudScale,
-              -3.0 * hudScale,
-              3,
-              this.trailSecondaryHex,
-            );
-          }
+          this.spawnExitOrbsFrom(entry, entry.baseX, entry.baseZ);
+          this.launchClashSwordFrom(entry, entry.baseX, 0.32, entry.baseZ);
 
-          // Emit trail sparks along flight path
           if (fp < 0.88) {
             this.vfx.spawnBurst3D(
               entry.group.position.x,
@@ -1889,30 +2502,10 @@ export class ThreeGameRenderer {
             );
           }
 
-          // Update silk trail ribbon head
-          if (entry.exitRibbonIdx >= 0) {
-            const ribbon = this.ribbonSlots[entry.exitRibbonIdx];
-            if (ribbon && ribbon.active) {
-              for (let s = ribbon.points.length - 1; s > 0; s -= 1) {
-                ribbon.points[s].copy(ribbon.points[s - 1]);
-              }
-              ribbon.points[0].set(
-                entry.group.position.x,
-                entry.group.position.y + 0.12,
-                entry.group.position.z,
-              );
-              this.rebuildRibbonGeometry(ribbon);
-            }
-          }
+          this.advanceExitRibbon(entry);
 
           if (fp >= 1) {
-            if (entry.exitRibbonIdx >= 0) {
-              const ribbon = this.ribbonSlots[entry.exitRibbonIdx];
-              if (ribbon) {
-                ribbon.fading = true;
-                ribbon.age = 0;
-              }
-            }
+            this.fadeExitRibbon(entry);
             completedIds.push(entry.id);
           }
         }
@@ -1927,6 +2520,97 @@ export class ThreeGameRenderer {
       const cb = entry.onExitComplete;
       entry.onExitComplete = undefined;
       cb?.();
+    }
+  }
+
+  private spawnExitOrbsFrom(entry: TileVisualEntry, ox: number, oz: number): void {
+    if (entry.exitOrbsSpawned) return;
+    entry.exitOrbsSpawned = true;
+    const hudScale = Math.max(
+      1,
+      (Math.max(this.currentBoardRows, this.currentBoardCols) * CELL_SPACING) / 4.16,
+    );
+    this.vfx.spawnBurst3D(ox, 0.25, oz, 14, this.trailPrimaryHex, 3.0);
+    this.vfx.spawnQiOrbs3D(
+      ox,
+      0.38,
+      oz,
+      -2.0 * hudScale,
+      4.4 * hudScale,
+      -3.0 * hudScale,
+      3,
+      this.trailSecondaryHex,
+    );
+  }
+
+  private launchClashSwordFrom(
+    entry: TileVisualEntry,
+    sx: number,
+    sy: number,
+    sz: number,
+  ): void {
+    if (!entry.triggerSwordClash || entry.swordSpawned) return;
+    entry.swordSpawned = true;
+    const tileHex = this.activeTheme.tileColors[entry.color];
+    const target = this.getBossTargetCoords();
+    this.vfx.spawnFlyingSword3D(sx, sy, sz, target.x, target.y, target.z, {
+      color: tileHex,
+      trailColor: this.trailPrimaryHex,
+      duration: 0.38,
+      scale: 1.05,
+      onImpact: () => this.handleSwordImpact(target.x, target.y, target.z, tileHex),
+    });
+  }
+
+  private advanceExitRibbon(entry: TileVisualEntry): void {
+    if (entry.exitRibbonIdx < 0) return;
+    const ribbon = this.ribbonSlots[entry.exitRibbonIdx];
+    if (!ribbon || !ribbon.active) return;
+    for (let s = ribbon.points.length - 1; s > 0; s -= 1) {
+      ribbon.points[s].copy(ribbon.points[s - 1]);
+    }
+    ribbon.points[0].set(
+      entry.group.position.x,
+      entry.group.position.y + 0.12,
+      entry.group.position.z,
+    );
+    this.rebuildRibbonGeometry(ribbon);
+  }
+
+  private resetRibbonToPoint(entry: TileVisualEntry, x: number, y: number, z: number): void {
+    if (entry.exitRibbonIdx < 0) return;
+    const ribbon = this.ribbonSlots[entry.exitRibbonIdx];
+    if (!ribbon || !ribbon.active) return;
+    for (let s = 0; s < ribbon.points.length; s += 1) {
+      ribbon.points[s].set(x, y, z);
+    }
+    this.rebuildRibbonGeometry(ribbon);
+  }
+
+  private fadeExitRibbon(entry: TileVisualEntry): void {
+    if (entry.exitRibbonIdx < 0) return;
+    const ribbon = this.ribbonSlots[entry.exitRibbonIdx];
+    if (ribbon) {
+      ribbon.fading = true;
+      ribbon.age = 0;
+    }
+  }
+
+  private updatePortals(dt: number): void {
+    for (const p of this.portalVisuals) {
+      let speed = 1.6;
+      if (p.pulseTimer > 0) {
+        p.pulseTimer = Math.max(0, p.pulseTimer - dt);
+        speed = 7.2;
+      }
+      p.outerA.rotation.y += dt * speed;
+      p.innerA.rotation.y -= dt * speed * 1.65;
+      p.outerB.rotation.y += dt * speed;
+      p.innerB.rotation.y -= dt * speed * 1.65;
+
+      const pulseScale = p.pulseTimer > 0 ? 1 + Math.sin((p.pulseTimer / 0.38) * Math.PI) * 0.25 : 1 + Math.sin(this.elapsedSec * 3.4) * 0.05;
+      p.innerA.scale.setScalar(pulseScale);
+      p.innerB.scale.setScalar(pulseScale);
     }
   }
 
@@ -1973,6 +2657,96 @@ export class ThreeGameRenderer {
         this.dustInstanced.setMatrixAt(i, this.tmpMat4);
       }
       this.dustInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    for (let i = 0; i < this.biomeAnimators.length; i += 1) {
+      this.biomeAnimators[i](dt, this.elapsedSec);
+    }
+  }
+
+  private updateBossAndFinale(dt: number): void {
+    if (this.bossFinaleActive) {
+      this.bossFinaleElapsed += dt;
+      if (!this.bossFinaleShattered && this.bossFinaleElapsed >= 0.96) {
+        this.triggerBossShatterBurst();
+      }
+      if (this.bossFinaleElapsed >= 1.8) {
+        this.finishBossFinale();
+      }
+    }
+
+    if (!this.spiritGuardian) return;
+
+    this.bossHpRatio += (this.bossTargetHpRatio - this.bossHpRatio) * Math.min(1, dt * 8);
+
+    if (!this.isBossStage && this.bossEphemeralTimer > 0) {
+      this.bossEphemeralTimer = Math.max(0, this.bossEphemeralTimer - dt);
+    }
+
+    const wantVisible =
+      !this.bossShattered && (this.isBossStage || this.bossEphemeralTimer > 0 || this.bossFinaleActive);
+    const fadeSpeed = wantVisible ? 5.2 : 2.6;
+    const targetOpacity = wantVisible ? 1 : 0;
+    if (this.bossOpacity < targetOpacity) {
+      this.bossOpacity = Math.min(targetOpacity, this.bossOpacity + dt * fadeSpeed);
+    } else if (this.bossOpacity > targetOpacity) {
+      this.bossOpacity = Math.max(targetOpacity, this.bossOpacity - dt * fadeSpeed);
+    }
+
+    if (this.bossOpacity <= 0.01) {
+      this.spiritGuardian.root.visible = false;
+      return;
+    }
+
+    this.spiritGuardian.root.visible = true;
+
+    if (this.bossHitFlashTimer > 0) {
+      this.bossHitFlashTimer = Math.max(0, this.bossHitFlashTimer - dt);
+    }
+    this.bossRecoilOffset.multiplyScalar(Math.exp(-12 * dt));
+
+    const { x: bx, y: by, z: bz } = this.getBossTargetCoords();
+    const bobY = Math.sin(this.elapsedSec * 2.2) * 0.14;
+    this.spiritGuardian.root.position.set(
+      bx + this.bossRecoilOffset.x,
+      by + bobY + this.bossRecoilOffset.y,
+      bz + this.bossRecoilOffset.z,
+    );
+
+    const altarScale = 0.88 + Math.max(0, this.getAltarRadius() - BASE_ALTAR_RADIUS) * 0.08;
+    const hpScale = 0.88 + 0.15 * this.bossHpRatio;
+    const flashPop = 1 + (this.bossHitFlashTimer / 0.18) * 0.08;
+    this.spiritGuardian.root.scale.setScalar(altarScale * hpScale * flashPop);
+
+    const tension = 1 + (1 - this.bossHpRatio) * 1.15;
+    this.spiritGuardian.orbitRing.rotation.z += dt * 1.15 * tension;
+    this.spiritGuardian.orbitRing.rotation.y = Math.sin(this.elapsedSec * 1.4) * 0.25;
+    this.spiritGuardian.tailGroup.rotation.x = Math.sin(this.elapsedSec * 3.1) * 0.14;
+    this.spiritGuardian.bodyPivot.rotation.z =
+      -this.bossRecoilOffset.z * 0.22 + Math.sin(this.elapsedSec * 1.5) * 0.04;
+
+    const flashMix = this.bossHitFlashTimer > 0 ? this.bossHitFlashTimer / 0.18 : 0;
+    this.tmpColor2.setHex(0xfff0b8);
+    for (const entry of this.spiritGuardian.materials) {
+      entry.material.opacity = entry.baseOpacity * this.bossOpacity;
+      entry.material.emissive.copy(entry.baseEmissive).lerp(this.tmpColor2, flashMix);
+      entry.material.emissiveIntensity = entry.baseEmissiveIntensity + flashMix * 2.2;
+    }
+  }
+
+  private emitFlyingSwordTrails(): void {
+    const swords = this.vfx.getSwords();
+    for (let i = 0; i < swords.length; i += 1) {
+      const s = swords[i];
+      if (!s.active || s.delay > 0) continue;
+      this.vfx.spawnBurst3D(
+        s.x - s.fx * 0.28,
+        s.y - s.fy * 0.28,
+        s.z - s.fz * 0.28,
+        1,
+        i % 2 === 0 ? s.trailColor : 0x7ef0c4,
+        1.1,
+      );
     }
   }
 
@@ -2137,6 +2911,49 @@ export class ThreeGameRenderer {
       (vis.boltLine.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
       (vis.boltLine.material as THREE.LineBasicMaterial).opacity = 0.95 * data.alpha;
     }
+
+    // 6. Pooled 3D Flying Swords
+    const swords = this.vfx.getSwords();
+    for (let i = 0; i < this.swordVisuals.length; i += 1) {
+      const vis = this.swordVisuals[i];
+      const data = swords[i];
+      if (!data || !data.active || data.delay > 0) {
+        vis.visible = false;
+        continue;
+      }
+
+      vis.visible = true;
+      vis.position.set(data.x, data.y, data.z);
+      this.tmpVec3.set(data.fx, data.fy, data.fz).normalize();
+      this.tmpQuat.setFromUnitVectors(this.upAxis, this.tmpVec3);
+      this.tmpRollQuat.setFromAxisAngle(this.upAxis, data.roll + this.elapsedSec * 5.2);
+      vis.quaternion.copy(this.tmpQuat).multiply(this.tmpRollQuat);
+      vis.scale.setScalar(data.scale);
+    }
+
+    // 7. Pooled 3D Midpoint-Displacement Lightning Arcs
+    const arcs = this.vfx.getLightningArcs();
+    for (let i = 0; i < this.lightningVisuals.length; i += 1) {
+      const vis = this.lightningVisuals[i];
+      const data = arcs[i];
+      if (!data || !data.active) {
+        vis.line.visible = false;
+        continue;
+      }
+
+      vis.line.visible = true;
+      const pts = vis.positions;
+      const count = Math.min(LIGHTNING_POINT_COUNT, data.points.length);
+      for (let p = 0; p < count; p += 1) {
+        pts[p * 3] = data.points[p].x;
+        pts[p * 3 + 1] = data.points[p].y;
+        pts[p * 3 + 2] = data.points[p].z;
+      }
+      (vis.line.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      const mat = vis.line.material as THREE.LineBasicMaterial;
+      mat.color.setHex(data.color);
+      mat.opacity = 0.95 * data.alpha;
+    }
   }
 
   private applyCameraShake(): void {
@@ -2192,11 +3009,19 @@ export class ThreeGameRenderer {
 
     this.tapHandlers.clear();
     this.tilesById.clear();
+    this.tileCoordsById.clear();
     this.vfx.reset();
     this.clouds.length = 0;
     this.dustMotes.length = 0;
     this.pillarVisuals.length = 0;
     this.ribbonSlots.length = 0;
+    this.swordVisuals.length = 0;
+    this.lightningVisuals.length = 0;
+    this.portalVisuals.length = 0;
+    this.biomeAnimators.length = 0;
+    this.bossFinaleActive = false;
+    this.bossFinaleOnComplete = undefined;
+    this.spiritGuardian = null;
     this.skyCanvas = null;
     this.skyCtx = null;
     this.breakthroughEmblemMesh = null;
@@ -2206,7 +3031,9 @@ export class ThreeGameRenderer {
     this.sanctuaryGroup = null;
     this.altarGroup = null;
     this.boardGroup = null;
+    this.portalsGroup = null;
     this.backdropGroup = null;
+    this.biomeGroup = null;
 
     if (this.scene) {
       disposeObjectSubtree(this.scene);
@@ -2222,6 +3049,11 @@ export class ThreeGameRenderer {
     this.shadowPlaneGeo?.dispose();
     this.sealBandGeo?.dispose();
     this.keyCollarGeo?.dispose();
+    this.lightningCrestGeo?.dispose();
+    this.portalDiscGeo?.dispose();
+    this.portalBezelGeo?.dispose();
+    this.portalOuterRingGeo?.dispose();
+    this.portalInnerVortexGeo?.dispose();
 
     this.skyTexture?.dispose();
     this.porcelainVeinTex?.dispose();
@@ -2244,12 +3076,17 @@ export class ThreeGameRenderer {
     this.socketPadMaterial?.dispose();
     this.mountainMaterial?.dispose();
     this.cloudMaterial?.dispose();
+    this.lightningMat?.dispose();
+    this.swordBladeMat?.dispose();
+    this.swordAuraMat?.dispose();
 
     const colors: TileColor[] = ['jade', 'azure', 'gold', 'violet'];
     for (const c of colors) {
       this.tileMaterials?.[c].dispose();
       this.sealBandMaterials?.[c].dispose();
       this.keyAccentMaterials?.[c].dispose();
+      this.portalDiscMaterials?.[c].dispose();
+      this.portalVortexMaterials?.[c].dispose();
     }
 
     this.envRenderTarget?.dispose();

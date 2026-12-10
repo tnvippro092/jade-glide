@@ -136,6 +136,131 @@ export class AudioEngine {
     });
   }
 
+  /** Play a crisp metallic sword-clash resonant chime + swift blade whoosh. */
+  playSwordClash(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerWhoosh(ctx, now, 0.11, 900, 2600, 0.065);
+    this.triggerFmBell(ctx, 1318.51, now + 0.015, 0.28, 0.11, 2.73);
+    this.triggerFmBell(ctx, 1975.53, now + 0.025, 0.22, 0.075, 2.41);
+  }
+
+  /** Play a crackling bright electric arpeggio zip for Chain Lightning strikes. */
+  playLightningZap(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerWhoosh(ctx, now, 0.08, 1800, 4200, 0.06);
+    const notes = [1046.5, 1396.91, 1760.0, 2349.32];
+    notes.forEach((freq, idx) => {
+      this.triggerFmBell(ctx, freq, now + idx * 0.028, 0.11, 0.075, 3.4);
+    });
+  }
+
+  /** Play an ethereal rising harmonic shimmer when a tile warps through Twin Portals. */
+  playPortalWarp(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const pairs: ReadonlyArray<readonly [number, number]> = [
+      [523.25, 1046.5],
+      [659.25, 1318.51],
+      [783.99, 1567.98],
+    ];
+    for (const [startFreq, endFreq] of pairs) {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.24);
+
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.055, now + 0.04);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+      osc.connect(env);
+      env.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.3);
+    }
+  }
+
+  /** Play a heroic triumphant pentatonic chord cascade on Boss / Spirit Guardian defeat. */
+  playBossDefeat(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerFmBell(ctx, 261.63, now, 0.65, 0.11, 1.5);
+    this.triggerFmBell(ctx, 392.0, now + 0.03, 0.62, 0.1, 2.0);
+    const cascade = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    cascade.forEach((freq, idx) => {
+      this.triggerFmBell(ctx, freq, now + 0.06 + idx * 0.065, 0.56, 0.11, 2.0);
+    });
+  }
+
+  private triggerWhoosh(
+    ctx: AudioContext,
+    startTime: number,
+    durationSec: number,
+    freqStart: number,
+    freqEnd: number,
+    peakGain: number,
+  ): void {
+    if (
+      typeof ctx.createBuffer === 'function' &&
+      typeof ctx.createBufferSource === 'function' &&
+      typeof ctx.createBiquadFilter === 'function'
+    ) {
+      const sampleCount = Math.max(128, Math.floor(ctx.sampleRate * durationSec));
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let seed = 0x4a7b2c1d;
+      for (let i = 0; i < sampleCount; i += 1) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        data[i] = (seed / 0x100000000) * 2 - 1;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.setValueAtTime(2.8, startTime);
+      filter.frequency.setValueAtTime(freqStart, startTime);
+      filter.frequency.exponentialRampToValueAtTime(freqEnd, startTime + durationSec);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, startTime);
+      env.gain.linearRampToValueAtTime(peakGain, startTime + durationSec * 0.25);
+      env.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
+
+      src.connect(filter);
+      filter.connect(env);
+      env.connect(ctx.destination);
+      src.start(startTime);
+      src.stop(startTime + durationSec + 0.02);
+      return;
+    }
+
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freqStart, startTime);
+    osc.frequency.exponentialRampToValueAtTime(freqEnd, startTime + durationSec);
+    env.gain.setValueAtTime(0.0001, startTime);
+    env.gain.linearRampToValueAtTime(peakGain * 0.5, startTime + durationSec * 0.25);
+    env.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
+    osc.connect(env);
+    env.connect(ctx.destination);
+    osc.start(startTime);
+    osc.stop(startTime + durationSec + 0.02);
+  }
+
   private getReadyContext(): AudioContext | null {
     if (!this.enabled) {
       return null;

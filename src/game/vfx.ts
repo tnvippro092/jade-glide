@@ -81,7 +81,73 @@ export interface BreakthroughPillar3D {
   color: number;
 }
 
+/** Lightweight 3D point container reused in pooled midpoint-displacement lightning arcs. */
+export interface Vec3Like {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Pooled 3D Xianxia Flying Sword arcing along a curved trajectory toward a target. */
+export interface FlyingSword3D {
+  active: boolean;
+  sx: number;
+  sy: number;
+  sz: number;
+  cx: number;
+  cy: number;
+  cz: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Normalized forward tangent vector aligned with instantaneous flight velocity. */
+  fx: number;
+  fy: number;
+  fz: number;
+  t: number;
+  duration: number;
+  delay: number;
+  color: number;
+  trailColor: number;
+  scale: number;
+  roll: number;
+  onImpact?: () => void;
+}
+
+/** Options when launching a pooled 3D Flying Sword. */
+export interface SpawnFlyingSwordOptions {
+  color?: number;
+  trailColor?: number;
+  duration?: number;
+  delay?: number;
+  scale?: number;
+  arcOffsetX?: number;
+  arcHeight?: number;
+  onImpact?: () => void;
+}
+
+/** Pooled 3D fractal electric arc built via recursive midpoint displacement. */
+export interface LightningArc3D {
+  active: boolean;
+  x1: number;
+  y1: number;
+  z1: number;
+  x2: number;
+  y2: number;
+  z2: number;
+  points: Vec3Like[];
+  age: number;
+  life: number;
+  alpha: number;
+  color: number;
+  jitterTimer: number;
+}
+
 const GRAVITY_SHARD_Y = -9.8;
+const LIGHTNING_POINT_COUNT = 9;
 
 function claimPoolSlot<T extends { active: boolean }>(
   pool: T[],
@@ -110,6 +176,15 @@ function evalCubicBezier(p0: number, p1: number, p2: number, p3: number, t: numb
   return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
 }
 
+function evalQuadBezier(p0: number, p1: number, p2: number, t: number): number {
+  const u = 1 - t;
+  return u * u * p0 + 2 * u * t * p1 + t * t * p2;
+}
+
+function evalQuadBezierDeriv(p0: number, p1: number, p2: number, t: number): number {
+  return 2 * (1 - t) * (p1 - p0) + 2 * t * (p2 - p1);
+}
+
 /**
  * Pure, DOM-free fixed-capacity 3D VFX object pool.
  * Designed for zero per-frame allocations on mobile WebGL and deterministic Vitest testing.
@@ -119,6 +194,8 @@ export class VfxPool3D {
   readonly maxShockwaves: number;
   readonly maxQiOrbs: number;
   readonly maxPillars: number;
+  readonly maxSwords: number;
+  readonly maxLightningArcs: number;
 
   hitstopFrames = 0;
   shakeIntensity = 0;
@@ -127,6 +204,8 @@ export class VfxPool3D {
   private readonly shockwaves: Shockwave3D[];
   private readonly qiOrbs: QiOrb3D[];
   private readonly pillars: BreakthroughPillar3D[];
+  private readonly swords: FlyingSword3D[];
+  private readonly lightningArcs: LightningArc3D[];
   private rngState = 0x51a7c3d9;
 
   constructor(
@@ -134,11 +213,15 @@ export class VfxPool3D {
     maxShockwaves = 16,
     maxQiOrbs = 24,
     maxPillars = 6,
+    maxSwords = 12,
+    maxLightningArcs = 8,
   ) {
     this.maxParticles = maxParticles;
     this.maxShockwaves = maxShockwaves;
     this.maxQiOrbs = maxQiOrbs;
     this.maxPillars = maxPillars;
+    this.maxSwords = maxSwords;
+    this.maxLightningArcs = maxLightningArcs;
 
     this.particles = Array.from({ length: maxParticles }, () => ({
       active: false,
@@ -214,6 +297,49 @@ export class VfxPool3D {
       alpha: 0,
       seed: 1,
       color: 0xd4a14e,
+    }));
+
+    this.swords = Array.from({ length: maxSwords }, () => ({
+      active: false,
+      sx: 0,
+      sy: 0,
+      sz: 0,
+      cx: 0,
+      cy: 0,
+      cz: 0,
+      tx: 0,
+      ty: 0,
+      tz: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      fx: 0,
+      fy: 1,
+      fz: 0,
+      t: 0,
+      duration: 0.42,
+      delay: 0,
+      color: 0x4b947c,
+      trailColor: 0xd4a14e,
+      scale: 1,
+      roll: 0,
+      onImpact: undefined,
+    }));
+
+    this.lightningArcs = Array.from({ length: maxLightningArcs }, () => ({
+      active: false,
+      x1: 0,
+      y1: 0,
+      z1: 0,
+      x2: 0,
+      y2: 0,
+      z2: 0,
+      points: Array.from({ length: LIGHTNING_POINT_COUNT }, () => ({ x: 0, y: 0, z: 0 })),
+      age: 0,
+      life: 0.35,
+      alpha: 0,
+      color: 0x8be4ff,
+      jitterTimer: 0,
     }));
   }
 
@@ -390,6 +516,136 @@ export class VfxPool3D {
     slot.color = color;
   }
 
+  /** Launch a pooled 3D Flying Sword along a curved quadratic arc toward target. */
+  spawnFlyingSword3D(
+    sx: number,
+    sy: number,
+    sz: number,
+    tx: number,
+    ty: number,
+    tz: number,
+    options: SpawnFlyingSwordOptions = {},
+  ): FlyingSword3D {
+    const slot = claimPoolSlot(this.swords, (s) => s.duration * (1 - s.t) + s.delay);
+    const midX = (sx + tx) * 0.5;
+    const midZ = (sz + tz) * 0.5;
+    const lateral =
+      options.arcOffsetX ??
+      (Math.abs(sx) > 0.15 ? Math.sign(sx) * 0.85 : this.randRange(-0.9, 0.9));
+    const arcHeight = options.arcHeight ?? 1.25;
+
+    slot.active = true;
+    slot.sx = sx;
+    slot.sy = sy;
+    slot.sz = sz;
+    slot.cx = midX + lateral + this.randRange(-0.22, 0.22);
+    slot.cy = Math.max(sy, ty) * 0.72 + arcHeight + this.randRange(0.05, 0.4);
+    slot.cz = midZ + this.randRange(-0.35, 0.35);
+    slot.tx = tx;
+    slot.ty = ty;
+    slot.tz = tz;
+    slot.x = sx;
+    slot.y = sy;
+    slot.z = sz;
+    slot.t = 0;
+    slot.duration = Math.max(0.12, options.duration ?? 0.42);
+    slot.delay = Math.max(0, options.delay ?? 0);
+    slot.color = options.color ?? 0x4b947c;
+    slot.trailColor = options.trailColor ?? 0xd4a14e;
+    slot.scale = options.scale ?? 1;
+    slot.roll = this.randRange(-0.35, 0.35);
+    slot.onImpact = options.onImpact;
+
+    this.updateSwordTangent(slot, 0);
+    return slot;
+  }
+
+  /** Spawn a 3D midpoint-displacement fractal lightning bolt between two world points. */
+  spawnLightningArc3D(
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    color = 0x8be4ff,
+    life = 0.35,
+  ): LightningArc3D {
+    const slot = claimPoolSlot(this.lightningArcs, (a) => a.life - a.age);
+    slot.active = true;
+    slot.x1 = x1;
+    slot.y1 = y1;
+    slot.z1 = z1;
+    slot.x2 = x2;
+    slot.y2 = y2;
+    slot.z2 = z2;
+    slot.age = 0;
+    slot.life = Math.max(0.08, life);
+    slot.alpha = 1;
+    slot.color = color;
+    slot.jitterTimer = 0;
+    this.populateLightningPoints(slot);
+    return slot;
+  }
+
+  private updateSwordTangent(sword: FlyingSword3D, u: number): void {
+    const dx = evalQuadBezierDeriv(sword.sx, sword.cx, sword.tx, u);
+    const dy = evalQuadBezierDeriv(sword.sy, sword.cy, sword.ty, u);
+    const dz = evalQuadBezierDeriv(sword.sz, sword.cz, sword.tz, u);
+    const len = Math.hypot(dx, dy, dz);
+    if (len > 1e-6) {
+      sword.fx = dx / len;
+      sword.fy = dy / len;
+      sword.fz = dz / len;
+      return;
+    }
+    const fx = sword.tx - sword.sx;
+    const fy = sword.ty - sword.sy;
+    const fz = sword.tz - sword.sz;
+    const fallbackLen = Math.hypot(fx, fy, fz) || 1;
+    sword.fx = fx / fallbackLen;
+    sword.fy = fy / fallbackLen;
+    sword.fz = fz / fallbackLen;
+  }
+
+  private populateLightningPoints(arc: LightningArc3D): void {
+    const pts = arc.points;
+    const lastIdx = pts.length - 1;
+    pts[0].x = arc.x1;
+    pts[0].y = arc.y1;
+    pts[0].z = arc.z1;
+    pts[lastIdx].x = arc.x2;
+    pts[lastIdx].y = arc.y2;
+    pts[lastIdx].z = arc.z2;
+
+    const dx = arc.x2 - arc.x1;
+    const dy = arc.y2 - arc.y1;
+    const dz = arc.z2 - arc.z1;
+    const dist = Math.hypot(dx, dy, dz) || 1;
+    const baseAmp = Math.max(0.14, Math.min(0.42, dist * 0.26));
+
+    const lenXZ = Math.hypot(dx, dz) || 1;
+    const px = -dz / lenXZ;
+    const pz = dx / lenXZ;
+
+    const subdivide = (i0: number, i1: number, amp: number, archBias: number): void => {
+      const mid = (i0 + i1) >> 1;
+      if (mid === i0 || mid === i1) return;
+      const mx = (pts[i0].x + pts[i1].x) * 0.5;
+      const my = (pts[i0].y + pts[i1].y) * 0.5;
+      const mz = (pts[i0].z + pts[i1].z) * 0.5;
+      const side = this.randRange(-1, 1) * amp;
+      const up = archBias + this.randRange(-0.4, 0.75) * amp;
+      pts[mid].x = mx + px * side;
+      pts[mid].y = Math.max(0.15, my + up);
+      pts[mid].z = mz + pz * side;
+      subdivide(i0, mid, amp * 0.58, archBias * 0.45);
+      subdivide(mid, i1, amp * 0.58, archBias * 0.45);
+    };
+
+    subdivide(0, lastIdx, baseAmp, baseAmp * 0.65);
+  }
+
   /** Freeze VFX simulation for a crisp tactile hitstop frame count. */
   triggerHitstop(frames: number): void {
     const cleanFrames = Math.max(0, Math.floor(frames));
@@ -521,7 +777,65 @@ export class VfxPool3D {
       }
     }
 
-    // 5. Decay camera shake
+    // 5. Update Flying Swords
+    for (let i = 0; i < this.swords.length; i += 1) {
+      const sword = this.swords[i];
+      if (!sword.active) continue;
+
+      if (sword.delay > 0) {
+        if (dtSec <= sword.delay) {
+          sword.delay -= dtSec;
+          continue;
+        }
+        const activeDt = dtSec - sword.delay;
+        sword.delay = 0;
+        sword.t += activeDt / sword.duration;
+      } else {
+        sword.t += dtSec / sword.duration;
+      }
+
+      if (sword.t >= 1) {
+        sword.t = 1;
+        this.updateSwordTangent(sword, 1);
+        sword.x = sword.tx;
+        sword.y = sword.ty;
+        sword.z = sword.tz;
+        sword.active = false;
+        const cb = sword.onImpact;
+        sword.onImpact = undefined;
+        cb?.();
+        continue;
+      }
+
+      const u = 0.35 * sword.t + 0.65 * sword.t * sword.t;
+      sword.x = evalQuadBezier(sword.sx, sword.cx, sword.tx, u);
+      sword.y = evalQuadBezier(sword.sy, sword.cy, sword.ty, u);
+      sword.z = evalQuadBezier(sword.sz, sword.cz, sword.tz, u);
+      this.updateSwordTangent(sword, u);
+    }
+
+    // 6. Update Lightning Arcs
+    for (let i = 0; i < this.lightningArcs.length; i += 1) {
+      const arc = this.lightningArcs[i];
+      if (!arc.active) continue;
+
+      arc.age += dtSec;
+      if (arc.age >= arc.life) {
+        arc.active = false;
+        arc.alpha = 0;
+        continue;
+      }
+
+      const progress = arc.age / arc.life;
+      arc.alpha = Math.max(0, 1 - Math.pow(progress, 1.5));
+      arc.jitterTimer += dtSec;
+      if (arc.jitterTimer >= 0.05) {
+        arc.jitterTimer = 0;
+        this.populateLightningPoints(arc);
+      }
+    }
+
+    // 7. Decay camera shake
     if (this.shakeIntensity > 0) {
       this.shakeIntensity *= Math.exp(-11 * dtSec);
       if (this.shakeIntensity < 0.004) {
@@ -568,6 +882,24 @@ export class VfxPool3D {
     return count;
   }
 
+  /** Return current number of active Flying Swords in flight. */
+  getActiveSwordCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.swords.length; i += 1) {
+      if (this.swords[i].active) count += 1;
+    }
+    return count;
+  }
+
+  /** Return current number of active 3D lightning arcs. */
+  getActiveLightningArcCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.lightningArcs.length; i += 1) {
+      if (this.lightningArcs[i].active) count += 1;
+    }
+    return count;
+  }
+
   getParticles(): readonly Particle3D[] {
     return this.particles;
   }
@@ -582,6 +914,14 @@ export class VfxPool3D {
 
   getPillars(): readonly BreakthroughPillar3D[] {
     return this.pillars;
+  }
+
+  getSwords(): readonly FlyingSword3D[] {
+    return this.swords;
+  }
+
+  getLightningArcs(): readonly LightningArc3D[] {
+    return this.lightningArcs;
   }
 
   /** Deactivate all pooled VFX entries and clear hitstop/shake without allocating. */
@@ -600,6 +940,13 @@ export class VfxPool3D {
     }
     for (let i = 0; i < this.pillars.length; i += 1) {
       this.pillars[i].active = false;
+    }
+    for (let i = 0; i < this.swords.length; i += 1) {
+      this.swords[i].active = false;
+      this.swords[i].onImpact = undefined;
+    }
+    for (let i = 0; i < this.lightningArcs.length; i += 1) {
+      this.lightningArcs[i].active = false;
     }
   }
 }

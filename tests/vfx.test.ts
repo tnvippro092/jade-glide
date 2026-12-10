@@ -1,8 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
+import { AudioEngine } from '../src/core/audio/AudioEngine';
 import { VfxPool3D } from '../src/game/vfx';
 import { findNamedMeshGeometry, loadGameModels } from '../src/game/assetLoader';
+import {
+  type BiomeAnimator,
+  createFlyingSwordGroup,
+  createLightningCrestGeometry,
+  createSpiritGuardianRig,
+  populateBiomeGroup,
+} from '../src/game/biomes3d';
 import { computeFramingMetrics, ThreeGameRenderer } from '../src/game/renderer3d';
+import type { ThemeId } from '../src/game/types';
 
 describe('VfxPool3D', () => {
   it('enforces the fixed 300-particle pool cap and recycles expired slots', () => {
@@ -143,6 +152,119 @@ describe('VfxPool3D', () => {
     expect(pool.getActiveShockwaveCount()).toBe(0);
     expect(pool.getActivePillarCount()).toBe(0);
   });
+
+  it('caps FlyingSword3D pool at 12, advances along curved 3D trajectory with unit tangent, and fires onImpact once', () => {
+    const pool = new VfxPool3D();
+    expect(pool.maxSwords).toBe(12);
+    expect(pool.getActiveSwordCount()).toBe(0);
+
+    const impacts: number[] = [];
+    for (let i = 0; i < 16; i += 1) {
+      pool.spawnFlyingSword3D(-1.5 + i * 0.2, 0.25, 1.2, 0, 3.8, -5.1, {
+        color: 0x4b947c,
+        duration: 0.4,
+        onImpact: () => impacts.push(i),
+      });
+    }
+    expect(pool.getActiveSwordCount()).toBe(12);
+
+    // Step mid-flight: swords advance along curved arc with normalized forward tangent
+    pool.step(0.16);
+    expect(impacts).toHaveLength(0);
+
+    const activeSwords = pool.getSwords().filter((s) => s.active);
+    expect(activeSwords).toHaveLength(12);
+    for (const sword of activeSwords) {
+      expect(sword.t).toBeGreaterThan(0);
+      expect(sword.t).toBeLessThan(1);
+      expect(sword.y).toBeGreaterThan(0.25);
+      const tangentLen = Math.hypot(sword.fx, sword.fy, sword.fz);
+      expect(tangentLen).toBeCloseTo(1, 4);
+    }
+
+    // Complete flight: all remaining active swords fire onImpact exactly once
+    for (let i = 0; i < 15; i += 1) {
+      pool.step(0.05);
+    }
+    expect(pool.getActiveSwordCount()).toBe(0);
+    expect(impacts).toHaveLength(12);
+
+    // Further stepping does not re-fire callbacks
+    pool.step(0.1);
+    expect(impacts).toHaveLength(12);
+  });
+
+  it('caps LightningArc3D pool at 8, generates midpoint-displacement 3D polylines, and fades out cleanly', () => {
+    const pool = new VfxPool3D();
+    expect(pool.maxLightningArcs).toBe(8);
+    expect(pool.getActiveLightningArcCount()).toBe(0);
+
+    for (let i = 0; i < 12; i += 1) {
+      pool.spawnLightningArc3D(-1, 0.3, 0, 2, 0.35, -1, 0x8be4ff, 0.35);
+    }
+    expect(pool.getActiveLightningArcCount()).toBe(8);
+
+    const activeArc = pool.getLightningArcs().find((a) => a.active)!;
+    expect(activeArc.points.length).toBeGreaterThanOrEqual(5);
+
+    const first = activeArc.points[0];
+    const last = activeArc.points[activeArc.points.length - 1];
+    expect(first.x).toBeCloseTo(-1, 4);
+    expect(first.y).toBeCloseTo(0.3, 4);
+    expect(first.z).toBeCloseTo(0, 4);
+    expect(last.x).toBeCloseTo(2, 4);
+    expect(last.y).toBeCloseTo(0.35, 4);
+    expect(last.z).toBeCloseTo(-1, 4);
+
+    // At least one interior vertex exhibits non-zero midpoint displacement off the straight chord
+    const hasDisplacement = activeArc.points.slice(1, -1).some((pt, idx, arr) => {
+      const frac = (idx + 1) / (arr.length + 1);
+      const lineX = first.x + (last.x - first.x) * frac;
+      const lineY = first.y + (last.y - first.y) * frac;
+      const lineZ = first.z + (last.z - first.z) * frac;
+      return Math.hypot(pt.x - lineX, pt.y - lineY, pt.z - lineZ) > 0.01;
+    });
+    expect(hasDisplacement).toBe(true);
+
+    // Fades out over lifetime
+    pool.step(0.15);
+    expect(activeArc.alpha).toBeGreaterThan(0);
+    expect(activeArc.alpha).toBeLessThan(1);
+
+    for (let i = 0; i < 10; i += 1) {
+      pool.step(0.05);
+    }
+    expect(pool.getActiveLightningArcCount()).toBe(0);
+  });
+
+  it('pauses FlyingSwords and LightningArcs during hitstop and clears them on reset()', () => {
+    const pool = new VfxPool3D();
+    const onImpact = vi.fn();
+    const sword = pool.spawnFlyingSword3D(0, 0.2, 0, 0, 3.8, -5.1, {
+      duration: 0.3,
+      onImpact,
+    });
+    const arc = pool.spawnLightningArc3D(0, 0.3, 0, 1, 0.3, 0, 0x8be4ff, 0.3);
+
+    pool.triggerHitstop(2);
+    const prevY = sword.y;
+    expect(pool.step(0.05)).toBe(false);
+    expect(sword.y).toBe(prevY);
+    expect(arc.age).toBe(0);
+
+    expect(pool.step(0.05)).toBe(false);
+    expect(pool.step(0.05)).toBe(true);
+    expect(sword.y).toBeGreaterThan(prevY);
+    expect(arc.age).toBeGreaterThan(0);
+
+    pool.reset();
+    expect(pool.getActiveSwordCount()).toBe(0);
+    expect(pool.getActiveLightningArcCount()).toBe(0);
+    for (let i = 0; i < 10; i += 1) {
+      pool.step(0.1);
+    }
+    expect(onImpact).not.toHaveBeenCalled();
+  });
 });
 
 describe('assetLoader & ThreeGameRenderer headless contract', () => {
@@ -167,13 +289,174 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     }
   });
 
-  it('safely handles theme/trail updates and destroy before WebGL init in headless environments', () => {
+  it('safely handles theme/trail updates, combat/lightning/portal hooks, and destroy before WebGL init in headless environments', () => {
     const renderer = new ThreeGameRenderer();
     renderer.setTheme('gold');
     renderer.setTrail('golden_thunder');
     renderer.setComboAura(5);
     renderer.showHintHighlight(null);
+    renderer.loadBoard(
+      {
+        rows: 4,
+        cols: 4,
+        tiles: [
+          {
+            id: 1,
+            row: 0,
+            col: 0,
+            dir: 'right',
+            color: 'jade',
+            kind: 'arrow',
+            frozen: 0,
+            spinner: false,
+            lightning: true,
+          },
+        ],
+        portals: [{ id: 1, a: { row: 0, col: 2 }, b: { row: 3, col: 2 }, color: 'azure' }],
+      },
+      undefined,
+      { isBossStage: true },
+    );
+    renderer.setBossHpRatio(0.5);
+    renderer.animateLightningArc(1, []);
+    const onExitDone = vi.fn();
+    renderer.animateTileExit(1, 'right', onExitDone, { usedPortalId: 1, triggerSwordClash: true });
+    expect(onExitDone).toHaveBeenCalledTimes(1);
+    const onFinaleDone = vi.fn();
+    renderer.playBossDefeatFinale(onFinaleDone);
+    renderer.skipBossFinale();
+    expect(onFinaleDone).toHaveBeenCalledTimes(1);
     renderer.destroy();
+  });
+
+  it('safely triggers procedural AudioEngine v2 SFX as no-ops when AudioContext is absent', () => {
+    const audio = new AudioEngine(true);
+    expect(() => {
+      audio.playSwordClash();
+      audio.playLightningZap();
+      audio.playPortalWarp();
+      audio.playBossDefeat();
+    }).not.toThrow();
+  });
+
+  it('schedules Web Audio oscillators/gains for v2 combat, lightning, portal, and boss SFX', () => {
+    const started: number[] = [];
+    const createParam = () => ({
+      setValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+    });
+    class MockAudioContext {
+      currentTime = 0;
+      sampleRate = 22050;
+      state = 'running';
+      destination = {};
+      resume = vi.fn(async () => {});
+      createOscillator = vi.fn(() => ({
+        type: 'sine',
+        frequency: createParam(),
+        connect: vi.fn(),
+        start: vi.fn(() => started.push(1)),
+        stop: vi.fn(),
+      }));
+      createGain = vi.fn(() => ({
+        gain: createParam(),
+        connect: vi.fn(),
+      }));
+      createBuffer = vi.fn((_c: number, len: number) => ({
+        getChannelData: () => new Float32Array(len),
+      }));
+      createBufferSource = vi.fn(() => ({
+        buffer: null,
+        connect: vi.fn(),
+        start: vi.fn(() => started.push(1)),
+        stop: vi.fn(),
+      }));
+      createBiquadFilter = vi.fn(() => ({
+        type: 'bandpass',
+        Q: createParam(),
+        frequency: createParam(),
+        connect: vi.fn(),
+      }));
+    }
+
+    const prevCtx = (globalThis as { AudioContext?: unknown }).AudioContext;
+    (globalThis as { AudioContext?: unknown }).AudioContext = MockAudioContext;
+    try {
+      const audio = new AudioEngine(true);
+      audio.playSwordClash();
+      const afterClash = started.length;
+      expect(afterClash).toBeGreaterThan(2);
+
+      audio.playLightningZap();
+      expect(started.length).toBeGreaterThan(afterClash + 3);
+      const afterZap = started.length;
+
+      audio.playPortalWarp();
+      expect(started.length).toBeGreaterThan(afterZap + 2);
+      const afterWarp = started.length;
+
+      audio.playBossDefeat();
+      expect(started.length).toBeGreaterThan(afterWarp + 5);
+    } finally {
+      (globalThis as { AudioContext?: unknown }).AudioContext = prevCtx;
+    }
+  });
+
+  it('builds and animates all 8 evolving 3D biomes, Spirit Guardian rig, Flying Sword, and Lightning Crest cleanly', () => {
+    const themeIds: ThemeId[] = [
+      'jade',
+      'azure',
+      'gold',
+      'violet',
+      'crimson',
+      'indigo',
+      'celestial',
+      'prismatic',
+    ];
+
+    const biomeGroup = new THREE.Group();
+    const animators: BiomeAnimator[] = [];
+
+    for (const themeId of themeIds) {
+      animators.length = 0;
+      biomeGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+          obj.geometry?.dispose();
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => m?.dispose());
+        }
+      });
+      biomeGroup.clear();
+
+      populateBiomeGroup(
+        themeId,
+        biomeGroup,
+        { porcelainVeinTex: null, brushedGoldTex: null },
+        animators,
+      );
+      expect(biomeGroup.children.length).toBeGreaterThan(0);
+      expect(animators.length).toBeGreaterThan(0);
+      animators.forEach((fn) => fn(0.016, 1.2));
+    }
+
+    const rig = createSpiritGuardianRig({ porcelainVeinTex: null, brushedGoldTex: null });
+    expect(rig.materials.length).toBe(4);
+    expect(rig.bodyPivot.children.length).toBeGreaterThan(5);
+
+    const bladeMat = new THREE.MeshStandardMaterial();
+    const goldMat = new THREE.MeshStandardMaterial();
+    const auraMat = new THREE.MeshBasicMaterial();
+    const sword = createFlyingSwordGroup(bladeMat, goldMat, auraMat);
+    expect(sword.children.length).toBe(5);
+
+    const crestGeo = createLightningCrestGeometry();
+    expect(crestGeo.attributes.position.count).toBeGreaterThan(12);
+
+    crestGeo.dispose();
+    bladeMat.dispose();
+    goldMat.dispose();
+    auraMat.dispose();
   });
 
   it('scales fog, camera far, shadow frustum, and exit distance across portrait/desktop and 4x4/8x8 boards', () => {
