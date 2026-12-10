@@ -1,0 +1,181 @@
+import { describe, it, expect } from 'vitest';
+import { type BoardState, type TileState } from '../src/game/types';
+import {
+  isTileClearable,
+  getValidMoveIds,
+  isBoardWon,
+  isDeadlocked,
+  applyTileTap,
+} from '../src/game/boardRules';
+
+function makeTile(overrides: Partial<TileState> & { id: number; row: number; col: number }): TileState {
+  return {
+    dir: 'up',
+    color: 'jade',
+    kind: 'arrow',
+    frozen: 0,
+    spinner: false,
+    keyColor: null,
+    sealColor: null,
+    ...overrides,
+  };
+}
+
+describe('boardRules', () => {
+  it('clears an unobstructed arrow tile, counts newlyFreedCount, and never mutates input board', () => {
+    // Row 0: tile 1 at (0,0) pointing 'right' is blocked by tile 2 at (0,2) pointing 'up'
+    // Tile 3 at (1,0) pointing 'up' is blocked by tile 1 at (0,0)
+    // Clearing tile 2 ('up' is clear) frees tile 1!
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'right' }),
+        makeTile({ id: 2, row: 0, col: 2, dir: 'up' }),
+        makeTile({ id: 3, row: 1, col: 0, dir: 'up' }),
+      ],
+    };
+
+    const snapshot = JSON.stringify(board);
+
+    expect(isTileClearable(board, 2)).toBe(true);
+    expect(isTileClearable(board, 1)).toBe(false);
+    expect(isTileClearable(board, 3)).toBe(false);
+    expect(getValidMoveIds(board)).toEqual([2]);
+    expect(isBoardWon(board)).toBe(false);
+    expect(isDeadlocked(board)).toBe(false);
+
+    const outcome = applyTileTap(board, 2);
+    expect(outcome.status).toBe('cleared');
+    expect(outcome.thawedIds).toEqual([]);
+    expect(outcome.shatteredSealIds).toEqual([]);
+    expect(outcome.rotatedSpinnerIds).toEqual([]);
+    expect(outcome.newlyFreedCount).toBe(1);
+    expect(outcome.nextBoard.tiles.map((t) => t.id)).toEqual([1, 3]);
+    expect(isTileClearable(outcome.nextBoard, 1)).toBe(true);
+    expect(isTileClearable(outcome.nextBoard, 3)).toBe(false);
+
+    // Input board must remain completely untouched
+    expect(JSON.stringify(board)).toBe(snapshot);
+  });
+
+  it('returns invalid for missing tile and blocked for obstructed arrow without mutation', () => {
+    const board: BoardState = {
+      rows: 2,
+      cols: 2,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'right' }),
+        makeTile({ id: 2, row: 0, col: 1, dir: 'down' }),
+      ],
+    };
+    const snapshot = JSON.stringify(board);
+
+    const invalid = applyTileTap(board, 999);
+    expect(invalid.status).toBe('invalid');
+    expect(invalid.newlyFreedCount).toBe(0);
+    expect(invalid.nextBoard).not.toBe(board);
+    expect(invalid.nextBoard).toEqual(board);
+
+    const blocked = applyTileTap(board, 1);
+    expect(blocked.status).toBe('blocked');
+    expect(blocked.newlyFreedCount).toBe(0);
+    expect(blocked.nextBoard).toEqual(board);
+
+    expect(JSON.stringify(board)).toBe(snapshot);
+  });
+
+  it('handles frozen_tap without mutation and decrements global frozen counters on valid clears', () => {
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up', frozen: 0 }),
+        makeTile({ id: 2, row: 0, col: 1, dir: 'up', frozen: 0 }),
+        makeTile({ id: 3, row: 1, col: 0, dir: 'left', frozen: 1 }),
+        makeTile({ id: 4, row: 2, col: 0, dir: 'down', frozen: 2 }),
+      ],
+    };
+
+    expect(isTileClearable(board, 3)).toBe(false);
+    expect(isTileClearable(board, 4)).toBe(false);
+
+    const frozenTap = applyTileTap(board, 3);
+    expect(frozenTap.status).toBe('frozen_tap');
+    expect(frozenTap.thawedIds).toEqual([]);
+    expect(frozenTap.nextBoard).toEqual(board);
+
+    // First valid clear (tile 1): tile 3 thaws (1 -> 0), tile 4 becomes frozen: 1
+    const step1 = applyTileTap(board, 1);
+    expect(step1.status).toBe('cleared');
+    expect(step1.thawedIds).toEqual([3]);
+    expect(step1.newlyFreedCount).toBe(1); // tile 3 is now clearable
+    const tile4After1 = step1.nextBoard.tiles.find((t) => t.id === 4);
+    expect(tile4After1?.frozen).toBe(1);
+
+    // Second valid clear (tile 2): tile 4 thaws (1 -> 0)
+    const step2 = applyTileTap(step1.nextBoard, 2);
+    expect(step2.status).toBe('cleared');
+    expect(step2.thawedIds).toEqual([4]);
+    expect(step2.newlyFreedCount).toBe(1); // tile 4 is now clearable
+    expect(step2.nextBoard.tiles.find((t) => t.id === 4)?.frozen).toBe(0);
+  });
+
+  it('handles seal_tap, shatters multiple matching seals on Key exit, and detects win condition', () => {
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up', color: 'gold', keyColor: 'gold' }),
+        makeTile({ id: 2, row: 1, col: 0, dir: null, color: 'gold', kind: 'seal', sealColor: 'gold' }),
+        makeTile({ id: 3, row: 1, col: 2, dir: null, color: 'gold', kind: 'seal', sealColor: 'gold' }),
+        makeTile({ id: 4, row: 1, col: 1, dir: 'right', color: 'jade' }),
+      ],
+    };
+
+    expect(isTileClearable(board, 2)).toBe(false);
+    expect(isTileClearable(board, 4)).toBe(false); // blocked by seal 3 at (1, 2)
+
+    const sealTap = applyTileTap(board, 2);
+    expect(sealTap.status).toBe('seal_tap');
+    expect(sealTap.nextBoard).toEqual(board);
+
+    const keyOutcome = applyTileTap(board, 1);
+    expect(keyOutcome.status).toBe('cleared');
+    expect(keyOutcome.shatteredSealIds).toEqual([2, 3]);
+    expect(keyOutcome.newlyFreedCount).toBe(1); // tile 4 unblocked after seal 3 shattered
+    expect(keyOutcome.nextBoard.tiles.map((t) => t.id)).toEqual([4]);
+    expect(isBoardWon(keyOutcome.nextBoard)).toBe(false);
+
+    const finalOutcome = applyTileTap(keyOutcome.nextBoard, 4);
+    expect(finalOutcome.status).toBe('cleared');
+    expect(isBoardWon(finalOutcome.nextBoard)).toBe(true);
+    expect(isDeadlocked(finalOutcome.nextBoard)).toBe(false);
+  });
+
+  it('rotates spinner tiles 90 degrees CW on clear and detects mid-game spinner deadlock', () => {
+    // Tile 1 at (0,0) pointing 'up' is clear.
+    // Tile 2 at (1,1) is a spinner pointing 'up' (currently clear, but tapping 1 first rotates it CW to 'right'!)
+    // Tile 3 at (1,2) is a seal blocking (1,1)'s 'right' ray.
+    // After clearing tile 1, tile 2 points 'right' directly into seal 3 -> mid-game deadlock!
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+        makeTile({ id: 2, row: 1, col: 1, dir: 'up', spinner: true }),
+        makeTile({ id: 3, row: 1, col: 2, dir: null, color: 'azure', kind: 'seal', sealColor: 'azure' }),
+      ],
+    };
+
+    expect(isDeadlocked(board)).toBe(false);
+    const outcome = applyTileTap(board, 1);
+    expect(outcome.status).toBe('cleared');
+    expect(outcome.rotatedSpinnerIds).toEqual([2]);
+
+    const rotatedTile2 = outcome.nextBoard.tiles.find((t) => t.id === 2);
+    expect(rotatedTile2?.dir).toBe('right');
+    expect(getValidMoveIds(outcome.nextBoard)).toEqual([]);
+    expect(isBoardWon(outcome.nextBoard)).toBe(false);
+    expect(isDeadlocked(outcome.nextBoard)).toBe(true);
+  });
+});
