@@ -36,6 +36,7 @@ import {
   SUPPORTED_LOCALES,
   type AchievementId,
   type BoardState,
+  type BossArchetype,
   type Direction,
   type LeagueTierId,
   type Locale,
@@ -61,6 +62,7 @@ import {
   renderCloseSvg,
   renderDailySvg,
   renderLockSvg,
+  renderMusicSvg,
   renderPlaySvg,
   renderRealmMedallionSvg,
   renderRestartSvg,
@@ -261,9 +263,26 @@ export class AppShell {
   private webglStageEl!: HTMLElement;
   private homeScreenEl!: HTMLElement;
   private gameScreenEl!: HTMLElement;
+  private gameHudLayerEl!: HTMLElement;
+  private roamingBossStageEl!: HTMLElement;
   private bossSkipOverlayEl!: HTMLElement;
   private modalBackdropEl!: HTMLElement;
   private toastEl!: HTMLElement;
+
+  private roamingBossActorEl: HTMLElement | null = null;
+  private roamingBossSpriteWrapEl: HTMLElement | null = null;
+  private roamingBossHpFillEl: HTMLElement | null = null;
+  private roamingBossArchetype: BossArchetype | null = null;
+  private bossRoamTimeSec = 0;
+  private bossPrevXNorm = 0.5;
+  private bossSmoothedVx = 0;
+  private bossFacing: 1 | -1 = 1;
+  private bossRecoilX = 0;
+  private bossRecoilY = 0;
+  private bossStrikeStartMs: number | null = null;
+  private bossDefeated = false;
+  private bossHitTimer: number | null = null;
+  private bossStrikeTimer: number | null = null;
 
   private activeView: ViewMode = 'home';
   private activeModal: ModalKind = null;
@@ -293,6 +312,16 @@ export class AppShell {
   private toastTimer: number | null = null;
   private mockAdInterval: number | null = null;
 
+  private readonly handleFirstInteraction = (): void => {
+    window.removeEventListener('pointerdown', this.handleFirstInteraction);
+    window.removeEventListener('keydown', this.handleFirstInteraction);
+    this.session.music.unlock();
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    this.session.music.setPaused(document.hidden);
+  };
+
   constructor(root: HTMLElement, session: GameSession, renderer?: ThreeGameRenderer) {
     this.root = root;
     this.session = session;
@@ -309,9 +338,19 @@ export class AppShell {
     this.session.ads.setWebRewardedHandler((placement) => this.openMockAdModal(placement));
     this.unsubSession = this.session.subscribe((event) => this.handleSessionEvent(event));
 
-    this.displayedBossHpPct = this.computeBossHpPct(this.session.getState());
+    window.addEventListener('pointerdown', this.handleFirstInteraction, { once: true, passive: true });
+    window.addEventListener('keydown', this.handleFirstInteraction, { once: true });
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    this.session.music.setPaused(document.hidden);
+    if (this.activeView === 'home') {
+      this.session.setMusicContext('home');
+    }
+
+    const initialState = this.session.getState();
+    this.displayedBossHpPct = this.computeBossHpPct(initialState);
     this.renderHome();
     this.renderGameHud();
+    this.syncRoamingBoss(initialState, true);
     this.renderModal();
     this.syncVisibility();
     this.scrollActiveNodeIntoView();
@@ -350,6 +389,10 @@ export class AppShell {
     this.destroyed = true;
     this.bossFinaleInProgress = false;
     this.clearAlchemySpinTimers();
+    this.resetRoamingBossReactions();
+    window.removeEventListener('pointerdown', this.handleFirstInteraction);
+    window.removeEventListener('keydown', this.handleFirstInteraction);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -374,6 +417,10 @@ export class AppShell {
       this.mockAdState.resolve({ rewarded: false });
       this.mockAdState = null;
     }
+    this.roamingBossActorEl = null;
+    this.roamingBossSpriteWrapEl = null;
+    this.roamingBossHpFillEl = null;
+    this.roamingBossArchetype = null;
     this.unsubSession?.();
     this.unsubSession = null;
     this.unsubRendererTap?.();
@@ -389,7 +436,10 @@ export class AppShell {
         <div class="webgl-stage"></div>
         <div class="ui-frame">
           <section class="home-screen" aria-label="${escapeHtml(t(locale, 'path.title'))}"></section>
-          <section class="game-screen is-hidden" aria-label="${escapeHtml(t(locale, 'app.title'))}"></section>
+          <section class="game-screen is-hidden" aria-label="${escapeHtml(t(locale, 'app.title'))}">
+            <div class="game-hud-layer"></div>
+            <div class="roaming-boss-stage is-hidden" aria-hidden="true"></div>
+          </section>
           <footer class="admob-banner-dock" aria-label="Advertisement">
             <span class="admob-banner-inner">AdMob Adaptive Banner · 50dp Safe Zone</span>
           </footer>
@@ -412,6 +462,8 @@ export class AppShell {
     this.webglStageEl = this.root.querySelector('.webgl-stage')!;
     this.homeScreenEl = this.root.querySelector('.home-screen')!;
     this.gameScreenEl = this.root.querySelector('.game-screen')!;
+    this.gameHudLayerEl = this.gameScreenEl.querySelector('.game-hud-layer')!;
+    this.roamingBossStageEl = this.gameScreenEl.querySelector('.roaming-boss-stage')!;
     this.bossSkipOverlayEl = this.root.querySelector('.boss-skip-overlay')!;
     this.modalBackdropEl = this.root.querySelector('.modal-backdrop')!;
     this.toastEl = this.root.querySelector('.toast-banner')!;
@@ -485,6 +537,8 @@ export class AppShell {
         }
         this.activeModal = null;
         this.activeView = 'home';
+        this.resetRoamingBossReactions();
+        this.session.setMusicContext('home');
         this.session.syncWeeklyRollover();
         this.syncVisibility();
         this.renderHome();
@@ -641,6 +695,14 @@ export class AppShell {
         this.session.toggleSound();
         break;
       }
+      case 'toggle-music': {
+        const next = !this.session.getProgress().musicEnabled;
+        this.session.setMusicEnabled(next);
+        if (next) {
+          this.session.music.unlock();
+        }
+        break;
+      }
       case 'toggle-haptics': {
         this.session.toggleHaptics();
         break;
@@ -756,6 +818,7 @@ export class AppShell {
           this.renderer.setComboAura(0);
         }
         this.renderGameHud();
+        this.syncRoamingBoss(state, true);
         break;
       }
       case 'tile_cleared': {
@@ -782,7 +845,15 @@ export class AppShell {
           this.session.audio.playSwordClash();
         }
 
-        if (event.outcome.linkedClearedId !== null) {
+        const clearedRow = event.clearedRows.length > 0;
+        const clearedCol = event.clearedCols.length > 0;
+        if (clearedRow && clearedCol) {
+          this.showToast(t(locale, 'feedback.crossDance'), 'gold');
+        } else if (clearedRow) {
+          this.showToast(t(locale, 'feedback.koiDance'), 'gold');
+        } else if (clearedCol) {
+          this.showToast(t(locale, 'feedback.swordDance'), 'gold');
+        } else if (event.outcome.linkedClearedId !== null) {
           this.showToast(t(locale, 'feedback.twinLaunch'), 'gold');
         } else if (event.outcome.armorCrackedIds.length > 0) {
           this.showToast(t(locale, 'feedback.armorCracked'));
@@ -790,6 +861,12 @@ export class AppShell {
 
         if (this.rendererReady) {
           this.renderer.showHintHighlight(null);
+          if (clearedRow) {
+            this.renderer.playRowKoiDance(event.clearedRows);
+          }
+          if (clearedCol) {
+            this.renderer.playColSwordDance(event.clearedCols);
+          }
           this.renderer.animateTileExit(
             event.tileId,
             event.dir,
@@ -841,6 +918,9 @@ export class AppShell {
           this.session.completeTileAnimation(event.tileId);
         }
         this.renderGameHud();
+        if (state.isBossStage || state.isBreakthroughTrial) {
+          this.triggerRoamingBossHit(this.computeBossHpPct(state));
+        }
         break;
       }
       case 'tile_blocked': {
@@ -883,6 +963,7 @@ export class AppShell {
         }
         this.showToast(t(this.session.getProgress().locale, 'boss.counterStrike'), 'danger');
         this.renderGameHud();
+        this.triggerRoamingBossStrike();
         break;
       }
       case 'boss_strike_blocked': {
@@ -931,6 +1012,7 @@ export class AppShell {
           this.renderer.setComboAura(0);
         }
         this.renderGameHud();
+        this.syncRoamingBoss(state, true);
         break;
       }
       case 'hint_shown': {
@@ -979,6 +1061,9 @@ export class AppShell {
           this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
         }
         this.renderGameHud();
+        if (state.isBossStage || state.isBreakthroughTrial) {
+          this.triggerRoamingBossHit(this.computeBossHpPct(state));
+        }
         break;
       }
       case 'board_shuffled': {
@@ -1026,6 +1111,7 @@ export class AppShell {
 
         if (isBossOrBreakthrough) {
           this.session.audio.playBossDefeat();
+          this.triggerRoamingBossDefeat();
         }
         if (this.rendererReady) {
           this.renderer.setFeverMode(false);
@@ -1296,6 +1382,9 @@ export class AppShell {
       this.homeScreenEl.classList.add('is-hidden');
       this.gameScreenEl.classList.remove('is-hidden');
       this.webglStageEl.classList.remove('is-dimmed');
+      if (this.roamingBossActorEl && !this.bossDefeated) {
+        this.updateRoamingBossFrame(0, performance.now(), this.session.getState().bossStunnedMoves > 0);
+      }
     }
   }
 
@@ -1339,9 +1428,240 @@ export class AppShell {
             feverFill.style.width = `${pct}%`;
           }
         }
+
+        // Smooth 60 FPS continuous roaming boss flight (direct transform updates, zero HUD re-renders)
+        if (this.roamingBossActorEl && !this.bossDefeated) {
+          this.updateRoamingBossFrame(dtMs, nowMs, liveState.bossStunnedMoves > 0);
+        }
       }
     };
     this.rafId = requestAnimationFrame(step);
+  }
+
+  private resetRoamingBossReactions(): void {
+    if (this.bossHitTimer !== null) {
+      window.clearTimeout(this.bossHitTimer);
+      this.bossHitTimer = null;
+    }
+    if (this.bossStrikeTimer !== null) {
+      window.clearTimeout(this.bossStrikeTimer);
+      this.bossStrikeTimer = null;
+    }
+    this.bossStrikeStartMs = null;
+    this.bossDefeated = false;
+    this.bossRecoilX = 0;
+    this.bossRecoilY = 0;
+    if (this.roamingBossActorEl) {
+      this.roamingBossActorEl.classList.remove('is-hit', 'is-striking', 'is-defeated', 'is-stunned');
+    }
+  }
+
+  private syncRoamingBoss(state = this.session.getState(), resetMotion = false): void {
+    const showBoss = state.isBossStage || state.isBreakthroughTrial;
+    if (!showBoss) {
+      this.resetRoamingBossReactions();
+      this.roamingBossStageEl.classList.add('is-hidden');
+      this.roamingBossStageEl.innerHTML = '';
+      this.roamingBossActorEl = null;
+      this.roamingBossSpriteWrapEl = null;
+      this.roamingBossHpFillEl = null;
+      this.roamingBossArchetype = null;
+      return;
+    }
+
+    const hpPct = this.computeBossHpPct(state);
+    this.roamingBossStageEl.classList.remove('is-hidden');
+
+    const needsMount =
+      !this.roamingBossActorEl || this.roamingBossArchetype !== state.bossArchetype || resetMotion;
+
+    if (needsMount) {
+      this.resetRoamingBossReactions();
+      this.roamingBossArchetype = state.bossArchetype;
+      this.roamingBossStageEl.innerHTML = `
+        <div class="roaming-boss-actor archetype-${state.bossArchetype}">
+          <div class="roaming-boss-body">
+            <span class="roaming-boss-aura archetype-${state.bossArchetype}" aria-hidden="true"></span>
+            <div class="roaming-boss-sprite-wrap">
+              ${renderBossPortrait(state.bossArchetype, 'roaming-boss-sprite')}
+            </div>
+            <div class="roaming-boss-slash" aria-hidden="true">
+              <span class="slash-blade slash-blade-a"></span>
+              <span class="slash-blade slash-blade-b"></span>
+            </div>
+            <div class="roaming-boss-stun-stars" aria-hidden="true">
+              <span class="stun-star star-1"></span>
+              <span class="stun-star star-2"></span>
+              <span class="stun-star star-3"></span>
+            </div>
+          </div>
+          <div class="roaming-boss-hp-bar">
+            <div class="roaming-boss-hp-fill" style="width: ${hpPct}%"></div>
+          </div>
+        </div>
+      `;
+      this.roamingBossActorEl = this.roamingBossStageEl.querySelector<HTMLElement>(
+        '.roaming-boss-actor',
+      );
+      this.roamingBossSpriteWrapEl = this.roamingBossStageEl.querySelector<HTMLElement>(
+        '.roaming-boss-sprite-wrap',
+      );
+      this.roamingBossHpFillEl = this.roamingBossStageEl.querySelector<HTMLElement>(
+        '.roaming-boss-hp-fill',
+      );
+      this.bossRoamTimeSec = 0.6;
+      this.bossPrevXNorm = 0.5;
+      this.bossSmoothedVx = 0.25;
+      this.bossFacing = 1;
+      this.updateRoamingBossFrame(0, performance.now(), state.bossStunnedMoves > 0);
+    }
+
+    if (this.roamingBossActorEl) {
+      this.roamingBossActorEl.classList.toggle(
+        'is-stunned',
+        state.bossStunnedMoves > 0 && !this.bossDefeated,
+      );
+    }
+    if (this.roamingBossHpFillEl && !this.bossDefeated) {
+      this.roamingBossHpFillEl.style.width = `${hpPct}%`;
+    }
+  }
+
+  private updateRoamingBossFrame(dtMs: number, nowMs: number, isStunned: boolean): void {
+    const actorEl = this.roamingBossActorEl;
+    if (!actorEl) {
+      return;
+    }
+
+    const dtSec = Math.max(0, dtMs) / 1000;
+    const archetypeSpeed =
+      this.roamingBossArchetype === 'phoenix'
+        ? 1.12
+        : this.roamingBossArchetype === 'dragon'
+          ? 0.92
+          : 1.0;
+    const speedScale = isStunned ? 0.28 : archetypeSpeed;
+    this.bossRoamTimeSec += dtSec * speedScale;
+
+    const t = this.bossRoamTimeSec;
+    // Parametric Lissajous figure-8 spanning 10%..90% width and 17%..72% height (never clipped behind HUD/dock)
+    let xNorm = 0.5 + 0.35 * Math.sin(t * 0.78) + 0.05 * Math.cos(t * 1.56);
+    let yNorm = 0.445 + 0.215 * Math.sin(t * 1.56 + 0.45) - 0.06 * Math.cos(t * 0.78);
+
+    // Dramatic swoop toward center during boss counter-strike (700ms)
+    if (this.bossStrikeStartMs !== null) {
+      const elapsed = nowMs - this.bossStrikeStartMs;
+      if (elapsed >= 700) {
+        this.bossStrikeStartMs = null;
+      } else {
+        const pull = Math.sin((elapsed / 700) * Math.PI) * 0.72;
+        xNorm = xNorm + (0.5 - xNorm) * pull;
+        yNorm = yNorm + (0.44 - yNorm) * pull;
+      }
+    }
+
+    // Decay knockback recoil smoothly
+    if (Math.abs(this.bossRecoilX) > 0.1 || Math.abs(this.bossRecoilY) > 0.1) {
+      const decay = Math.exp(-dtSec * 14);
+      this.bossRecoilX *= decay;
+      this.bossRecoilY *= decay;
+    } else {
+      this.bossRecoilX = 0;
+      this.bossRecoilY = 0;
+    }
+
+    if (dtSec > 0.0005) {
+      const rawVx = (xNorm - this.bossPrevXNorm) / dtSec;
+      this.bossSmoothedVx += (rawVx - this.bossSmoothedVx) * Math.min(1, dtSec * 9);
+    }
+    this.bossPrevXNorm = xNorm;
+
+    if (Math.abs(this.bossSmoothedVx) > 0.025) {
+      this.bossFacing = this.bossSmoothedVx >= 0 ? 1 : -1;
+    }
+
+    const stageW = this.roamingBossStageEl.clientWidth || this.gameScreenEl.clientWidth || 390;
+    const stageH = this.roamingBossStageEl.clientHeight || this.gameScreenEl.clientHeight || 760;
+    const halfActor = 54;
+    const minY = Math.max(halfActor + 6, stageH * 0.17);
+    const maxY = Math.min(stageH - halfActor - 12, stageH * 0.72);
+
+    const xPx = Math.max(halfActor, Math.min(stageW - halfActor, xNorm * stageW + this.bossRecoilX));
+    const yPx = Math.max(minY, Math.min(maxY, yNorm * stageH + this.bossRecoilY));
+
+    actorEl.style.transform = `translate3d(${(xPx - halfActor).toFixed(1)}px, ${(yPx - halfActor).toFixed(1)}px, 0)`;
+
+    if (this.roamingBossSpriteWrapEl) {
+      const tiltDeg = Math.max(-12, Math.min(12, this.bossSmoothedVx * 14));
+      const bobPx = Math.sin(t * 4.4) * 4.5;
+      this.roamingBossSpriteWrapEl.style.transform = `translateY(${bobPx.toFixed(2)}px) rotate(${tiltDeg.toFixed(2)}deg) scaleX(${this.bossFacing})`;
+    }
+  }
+
+  private triggerRoamingBossHit(hpPct: number): void {
+    const actorEl = this.roamingBossActorEl;
+    if (!actorEl || this.bossDefeated) {
+      return;
+    }
+    if (this.roamingBossHpFillEl) {
+      this.roamingBossHpFillEl.style.width = `${hpPct}%`;
+    }
+    this.bossRecoilX = -this.bossFacing * 14;
+    this.bossRecoilY = -10;
+
+    actorEl.classList.remove('is-hit');
+    void actorEl.offsetWidth;
+    actorEl.classList.add('is-hit');
+
+    if (this.bossHitTimer !== null) {
+      window.clearTimeout(this.bossHitTimer);
+    }
+    this.bossHitTimer = window.setTimeout(() => {
+      this.bossHitTimer = null;
+      this.roamingBossActorEl?.classList.remove('is-hit');
+    }, 260);
+  }
+
+  private triggerRoamingBossStrike(): void {
+    const actorEl = this.roamingBossActorEl;
+    if (!actorEl || this.bossDefeated) {
+      return;
+    }
+    this.bossStrikeStartMs = performance.now();
+    actorEl.classList.remove('is-striking');
+    void actorEl.offsetWidth;
+    actorEl.classList.add('is-striking');
+
+    if (this.bossStrikeTimer !== null) {
+      window.clearTimeout(this.bossStrikeTimer);
+    }
+    this.bossStrikeTimer = window.setTimeout(() => {
+      this.bossStrikeTimer = null;
+      this.bossStrikeStartMs = null;
+      this.roamingBossActorEl?.classList.remove('is-striking');
+    }, 700);
+  }
+
+  private triggerRoamingBossDefeat(): void {
+    const actorEl = this.roamingBossActorEl;
+    if (!actorEl) {
+      return;
+    }
+    this.bossDefeated = true;
+    this.bossStrikeStartMs = null;
+    if (this.bossHitTimer !== null) {
+      window.clearTimeout(this.bossHitTimer);
+      this.bossHitTimer = null;
+    }
+    if (this.bossStrikeTimer !== null) {
+      window.clearTimeout(this.bossStrikeTimer);
+      this.bossStrikeTimer = null;
+    }
+    if (this.roamingBossHpFillEl) {
+      this.roamingBossHpFillEl.style.width = '0%';
+    }
+    actorEl.classList.remove('is-hit', 'is-striking', 'is-stunned');
+    actorEl.classList.add('is-defeated');
   }
 
   private scrollActiveNodeIntoView(): void {
@@ -1629,14 +1949,26 @@ export class AppShell {
           </button>
         </div>
 
-        <button
-          type="button"
-          class="btn-reset gear-btn tactile"
-          data-action="open-settings"
-          aria-label="${escapeHtml(t(locale, 'hud.settings'))}"
-        >
-          ${renderSettingsSvg()}
-        </button>
+        <div class="home-top-actions">
+          <button
+            type="button"
+            class="btn-reset music-toggle-btn tactile ${progress.musicEnabled ? '' : 'is-muted'}"
+            data-action="toggle-music"
+            aria-label="${escapeHtml(t(locale, 'hud.music'))}"
+            aria-pressed="${progress.musicEnabled ? 'true' : 'false'}"
+            title="${escapeHtml(t(locale, 'hud.music'))}"
+          >
+            ${renderMusicSvg(progress.musicEnabled)}
+          </button>
+          <button
+            type="button"
+            class="btn-reset gear-btn tactile"
+            data-action="open-settings"
+            aria-label="${escapeHtml(t(locale, 'hud.settings'))}"
+          >
+            ${renderSettingsSvg()}
+          </button>
+        </div>
       </header>
 
       <button
@@ -1890,7 +2222,7 @@ export class AppShell {
 
     const isInteractable = state.status === 'playing' || state.status === 'deadlocked';
 
-    this.gameScreenEl.innerHTML = `
+    this.gameHudLayerEl.innerHTML = `
       <div class="fever-screen-vignette ${state.feverActive ? 'is-active' : ''}" aria-hidden="true"></div>
 
       <header class="game-top-hud">
@@ -1940,6 +2272,16 @@ export class AppShell {
               title="${escapeHtml(t(locale, 'hud.restart'))}"
             >
               ${renderRestartSvg()}
+            </button>
+            <button
+              type="button"
+              class="btn-reset hud-utility-btn music-toggle-btn tactile ${progress.musicEnabled ? '' : 'is-muted'}"
+              data-action="toggle-music"
+              aria-label="${escapeHtml(t(locale, 'hud.music'))}"
+              aria-pressed="${progress.musicEnabled ? 'true' : 'false'}"
+              title="${escapeHtml(t(locale, 'hud.music'))}"
+            >
+              ${renderMusicSvg(progress.musicEnabled)}
             </button>
             <button
               type="button"
@@ -2054,6 +2396,8 @@ export class AppShell {
         this.displayedBossHpPct = bossHpPct;
       }
     }
+
+    this.syncRoamingBoss(state, false);
   }
 
   private renderModal(): void {
@@ -2723,6 +3067,12 @@ export class AppShell {
               <span class="settings-label">${escapeHtml(t(locale, 'settings.sound'))}</span>
               <button type="button" class="btn-reset settings-toggle-btn tactile ${progress.soundEnabled ? 'is-on' : ''}" data-action="toggle-sound">
                 ${escapeHtml(t(locale, progress.soundEnabled ? 'settings.on' : 'settings.off'))}
+              </button>
+            </div>
+            <div class="settings-row">
+              <span class="settings-label">${escapeHtml(t(locale, 'settings.music'))}</span>
+              <button type="button" class="btn-reset settings-toggle-btn tactile ${progress.musicEnabled ? 'is-on' : ''}" data-action="toggle-music">
+                ${escapeHtml(t(locale, progress.musicEnabled ? 'settings.on' : 'settings.off'))}
               </button>
             </div>
             <div class="settings-row">

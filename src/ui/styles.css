@@ -620,6 +620,54 @@ button:focus-visible {
   background: rgba(196, 151, 70, 0.4);
 }
 
+.home-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.music-toggle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #fffef9 0%, #e7f0eb 100%);
+  border: 1.8px solid var(--gold-rim);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 0 var(--gold-lip),
+    0 5px 10px rgba(22, 38, 35, 0.12);
+}
+
+.home-top-bar .music-toggle-btn {
+  border-radius: 50%;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 3px 0 var(--gold-lip),
+    0 7px 14px rgba(22, 38, 35, 0.14);
+}
+
+.music-toggle-btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.96);
+  box-shadow: 0 1px 0 var(--gold-lip);
+}
+
+.music-toggle-btn .icon-svg {
+  width: 17px;
+  height: 17px;
+}
+
+.music-toggle-btn.is-muted {
+  background: linear-gradient(180deg, #f3f6f4 0%, #dce4e0 100%);
+  border-color: #b1c1b8;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 2px 0 #8a9b92;
+}
+
 .gear-btn {
   width: 38px;
   height: 38px;
@@ -1217,6 +1265,336 @@ button:focus-visible {
   flex-direction: column;
   justify-content: space-between;
   pointer-events: none;
+  overflow: visible;
+}
+
+.game-hud-layer {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+/* =========================================================
+   FULL-VISIBILITY ROAMING ANIMATED BOSS CHARACTER
+   ========================================================= */
+.roaming-boss-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.roaming-boss-stage.is-hidden {
+  display: none;
+}
+
+.roaming-boss-actor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 108px;
+  height: 108px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.roaming-boss-body {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.roaming-boss-aura {
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.92;
+  animation: bossAuraSpin 6.5s linear infinite;
+}
+
+.roaming-boss-aura::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  animation: bossAuraPulse 2s ease-in-out infinite;
+}
+
+.roaming-boss-aura.archetype-tiger {
+  background:
+    conic-gradient(
+      from 0deg,
+      rgba(90, 224, 200, 0.78),
+      rgba(45, 162, 150, 0.12) 28%,
+      rgba(196, 255, 240, 0.82) 52%,
+      rgba(45, 162, 150, 0.1) 76%,
+      rgba(90, 224, 200, 0.78)
+    );
+  box-shadow: 0 0 22px rgba(72, 208, 186, 0.56);
+  mask-image: radial-gradient(circle, transparent 42%, #000 58%, transparent 74%);
+  -webkit-mask-image: radial-gradient(circle, transparent 42%, #000 58%, transparent 74%);
+}
+
+.roaming-boss-aura.archetype-tiger::after {
+  background: radial-gradient(circle, rgba(132, 245, 224, 0.42) 0%, transparent 72%);
+}
+
+.roaming-boss-aura.archetype-phoenix {
+  background:
+    conic-gradient(
+      from 0deg,
+      rgba(255, 118, 52, 0.88),
+      rgba(255, 214, 92, 0.86) 24%,
+      rgba(210, 44, 24, 0.18) 48%,
+      rgba(255, 178, 64, 0.88) 72%,
+      rgba(255, 118, 52, 0.88)
+    );
+  box-shadow: 0 0 26px rgba(246, 108, 42, 0.65);
+  mask-image: radial-gradient(circle, transparent 40%, #000 56%, transparent 74%);
+  -webkit-mask-image: radial-gradient(circle, transparent 40%, #000 56%, transparent 74%);
+}
+
+.roaming-boss-aura.archetype-phoenix::after {
+  background: radial-gradient(circle, rgba(255, 196, 86, 0.48) 0%, transparent 72%);
+}
+
+.roaming-boss-aura.archetype-dragon {
+  background:
+    conic-gradient(
+      from 0deg,
+      rgba(64, 232, 162, 0.88),
+      rgba(255, 226, 110, 0.92) 22%,
+      rgba(26, 134, 96, 0.16) 46%,
+      rgba(255, 238, 146, 0.9) 68%,
+      rgba(64, 232, 162, 0.88)
+    );
+  box-shadow: 0 0 28px rgba(245, 206, 86, 0.68);
+  mask-image: radial-gradient(circle, transparent 40%, #000 57%, transparent 74%);
+  -webkit-mask-image: radial-gradient(circle, transparent 40%, #000 57%, transparent 74%);
+}
+
+.roaming-boss-aura.archetype-dragon::after {
+  background: radial-gradient(circle, rgba(255, 236, 138, 0.48) 0%, transparent 72%);
+}
+
+.roaming-boss-sprite-wrap {
+  position: relative;
+  z-index: 2;
+  width: 102px;
+  height: 102px;
+  display: grid;
+  place-items: center;
+  will-change: transform;
+}
+
+.roaming-boss-sprite {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter:
+    drop-shadow(0 6px 12px rgba(14, 24, 22, 0.44))
+    drop-shadow(0 0 10px rgba(255, 228, 140, 0.42));
+  transition: filter 0.14s ease;
+}
+
+/* Hit Slash X-Burst Overlay */
+.roaming-boss-slash {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.roaming-boss-slash .slash-blade {
+  position: absolute;
+  width: 96px;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    #ffe078 22%,
+    #ffffff 50%,
+    #ffe078 78%,
+    transparent 100%
+  );
+  box-shadow: 0 0 14px rgba(255, 220, 102, 0.95);
+}
+
+.roaming-boss-slash .slash-blade-a {
+  transform: rotate(36deg) scaleX(0.35);
+}
+
+.roaming-boss-slash .slash-blade-b {
+  transform: rotate(-36deg) scaleX(0.35);
+}
+
+/* Stunned Dizzy Orbiting Star Ring */
+.roaming-boss-stun-stars {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  width: 72px;
+  height: 24px;
+  margin-left: -36px;
+  z-index: 5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.roaming-boss-stun-stars .stun-star {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  background: radial-gradient(circle, #fffef0 0%, #ffe06b 55%, #e29b24 100%);
+  clip-path: polygon(
+    50% 0%,
+    63% 37%,
+    100% 50%,
+    63% 63%,
+    50% 100%,
+    37% 63%,
+    0% 50%,
+    37% 37%
+  );
+  filter: drop-shadow(0 0 6px rgba(255, 214, 78, 0.9));
+}
+
+.roaming-boss-stun-stars .star-1 {
+  top: 2px;
+  left: 4px;
+}
+
+.roaming-boss-stun-stars .star-2 {
+  top: -4px;
+  left: 30px;
+  width: 15px;
+  height: 15px;
+}
+
+.roaming-boss-stun-stars .star-3 {
+  top: 4px;
+  right: 4px;
+}
+
+/* Sleek Miniature Boss HP Sliver Beneath Feet */
+.roaming-boss-hp-bar {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 76px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(18, 22, 24, 0.88);
+  border: 1.5px solid #f4cc72;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+  z-index: 4;
+  transition: opacity 0.35s ease;
+}
+
+.roaming-boss-hp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d84333 0%, #f08e3c 55%, #ffe07c 100%);
+  box-shadow: 0 0 6px rgba(255, 206, 92, 0.72);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Live Boss Combat Reactions */
+.roaming-boss-actor.is-hit .roaming-boss-body {
+  animation: bossHitRecoil 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.roaming-boss-actor.is-hit .roaming-boss-sprite {
+  filter:
+    brightness(2.35)
+    contrast(1.12)
+    drop-shadow(0 0 18px rgba(255, 246, 184, 0.96));
+}
+
+.roaming-boss-actor.is-hit .roaming-boss-slash {
+  animation: bossSlashFlash 0.26s ease-out;
+}
+
+.roaming-boss-actor.is-striking .roaming-boss-body {
+  animation: bossStrikeSurge 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.roaming-boss-actor.is-striking .roaming-boss-aura {
+  inset: -18px;
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 72, 46, 0.95),
+    rgba(255, 214, 92, 0.95) 26%,
+    rgba(182, 24, 18, 0.4) 50%,
+    rgba(255, 198, 72, 0.95) 76%,
+    rgba(255, 72, 46, 0.95)
+  );
+  box-shadow: 0 0 34px rgba(255, 86, 48, 0.88);
+}
+
+.roaming-boss-actor.is-striking .roaming-boss-sprite {
+  filter:
+    drop-shadow(0 0 16px rgba(255, 78, 44, 0.95))
+    drop-shadow(0 0 28px rgba(255, 208, 86, 0.75));
+}
+
+.roaming-boss-actor.is-stunned .roaming-boss-body {
+  animation: bossStunWobble 0.9s ease-in-out infinite;
+}
+
+.roaming-boss-actor.is-stunned .roaming-boss-stun-stars {
+  opacity: 1;
+  animation: bossStunOrbit 1.15s ease-in-out infinite;
+}
+
+.roaming-boss-actor.is-stunned .roaming-boss-sprite {
+  filter:
+    saturate(0.82)
+    drop-shadow(0 0 12px rgba(255, 224, 108, 0.85))
+    drop-shadow(0 6px 10px rgba(14, 24, 22, 0.38));
+}
+
+.roaming-boss-actor.is-defeated .roaming-boss-body {
+  animation: bossDefeatAscend 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.roaming-boss-actor.is-defeated .roaming-boss-aura {
+  inset: -24px;
+  background: radial-gradient(
+    circle,
+    rgba(255, 252, 212, 0.96) 0%,
+    rgba(255, 208, 84, 0.82) 48%,
+    transparent 74%
+  );
+  mask-image: none;
+  -webkit-mask-image: none;
+  animation: bossDefeatBurst 1.35s ease-out forwards;
+}
+
+.roaming-boss-actor.is-defeated .roaming-boss-hp-bar {
+  opacity: 0;
 }
 
 .game-screen.is-hidden {
@@ -3613,11 +3991,137 @@ button:focus-visible {
   }
 }
 
+@keyframes bossAuraSpin {
+  0% {
+    transform: rotate(0deg) scale(0.96);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(360deg) scale(0.96);
+  }
+}
+
+@keyframes bossAuraPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes bossHitRecoil {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(0.84, 1.14) translateY(-6px);
+  }
+  65% {
+    transform: scale(1.08, 0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes bossSlashFlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+}
+
+@keyframes bossStrikeSurge {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.28);
+  }
+  70% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes bossStunWobble {
+  0%,
+  100% {
+    transform: rotate(-7deg) translateY(0);
+  }
+  50% {
+    transform: rotate(7deg) translateY(-4px);
+  }
+}
+
+@keyframes bossStunOrbit {
+  0%,
+  100% {
+    transform: translateX(-5px) rotate(-6deg);
+  }
+  50% {
+    transform: translateX(5px) rotate(6deg);
+  }
+}
+
+@keyframes bossDefeatAscend {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: brightness(1.3);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.32) translateY(-18px);
+    filter: brightness(2.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85) translateY(-86px);
+    filter: brightness(3);
+  }
+}
+
+@keyframes bossDefeatBurst {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.15);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .path-disc.is-active,
   .path-chest-btn.is-ready,
   .dragon-sprite-stage,
   .dragon-aura-ring,
+  .roaming-boss-aura,
+  .roaming-boss-aura::after,
+  .roaming-boss-actor.is-stunned .roaming-boss-body,
+  .roaming-boss-actor.is-stunned .roaming-boss-stun-stars,
   .tool-btn-3d.is-pulse,
   .tool-btn-3d.is-armed,
   .star-chest-bar.is-ready,

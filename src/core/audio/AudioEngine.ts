@@ -203,6 +203,49 @@ export class AudioEngine {
     });
   }
 
+  /**
+   * Play line-clear spectacle audio:
+   * - 'koi': shimmering ascending pentatonic water-harp glissando (6 cascading notes + soft water shimmer whoosh)
+   * - 'sword': crisp triple-blade metallic harmonic sweep (3 rapid rising sword-clash chimes + brisk air whoosh)
+   * - 'both': layered Koi harp glissando + heroic Flying Sword chord
+   */
+  playLineClearSpectacle(kind: 'koi' | 'sword' | 'both'): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    if (kind === 'koi' || kind === 'both') {
+      // Soft water shimmer whoosh + 6 sparkling ascending pentatonic water-harp notes
+      this.triggerWhoosh(ctx, now, 0.34, 420, 1900, 0.065);
+      const koiGlissando = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      koiGlissando.forEach((freq, idx) => {
+        this.triggerFmBell(ctx, freq, now + idx * 0.042, 0.44, 0.095, 2.0);
+      });
+    }
+
+    if (kind === 'sword' || kind === 'both') {
+      const swordStart = kind === 'both' ? now + 0.045 : now;
+      // Brisk air whoosh + 3 rapid rising metallic sword-clash harmonic chimes
+      this.triggerWhoosh(ctx, swordStart, 0.18, 1100, 3600, 0.075);
+      const tripleBlades = [1046.5, 1318.51, 1760.0];
+      tripleBlades.forEach((freq, idx) => {
+        const hitTime = swordStart + 0.015 + idx * 0.048;
+        this.triggerFmBell(ctx, freq, hitTime, 0.28, 0.1, 2.73);
+        this.triggerFmBell(ctx, freq * 1.5, hitTime + 0.01, 0.2, 0.055, 2.41);
+      });
+    }
+
+    if (kind === 'both') {
+      // Heroic Flying Sword chord crowning the layered Koi + Sword spectacle
+      const chordTime = now + 0.14;
+      const heroicChord = [523.25, 783.99, 1046.5, 1567.98];
+      heroicChord.forEach((freq, idx) => {
+        this.triggerFmBell(ctx, freq, chordTime + idx * 0.018, 0.56, 0.085, 2.0);
+      });
+    }
+  }
+
   private triggerWhoosh(
     ctx: AudioContext,
     startTime: number,

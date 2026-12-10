@@ -54,6 +54,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'Chọn 1 ô để đập vỡ hoặc rã băng',
     'hud.cancelHammer': 'Hủy',
     'hud.shuffle': 'Hoán Trận',
+    'hud.music': 'Nhạc Nền',
 
     // Tiên Đồ (Ascension Path)
     'path.title': 'Tiên Đồ',
@@ -140,6 +141,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': 'Song Kiếm Hợp Bích!',
     'feedback.armorCracked': 'Phá Huyền Thiết!',
     'feedback.countdownExploded': 'Tâm Ma bùng nổ (-1 Đan Hỏa)!',
+    'feedback.koiDance': 'Song Ngư Hí Thủy!',
+    'feedback.swordDance': 'Ngự Kiếm Phi Vũ!',
+    'feedback.crossDance': 'Ngư Long Kiếm Vũ!',
 
     // Deadlock Banner
     'banner.deadlockTitle': 'Trận Pháp Bế Tắc',
@@ -249,6 +253,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     // Settings
     'settings.title': 'Tĩnh Tâm Điện',
     'settings.sound': 'Âm Thanh',
+    'settings.music': 'Nhạc Nền',
     'settings.haptics': 'Rung Phản Hồi',
     'settings.language': 'Ngôn Ngữ',
     'settings.localeVi': 'Tiếng Việt',
@@ -303,6 +308,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'Tap any tile to shatter or thaw',
     'hud.cancelHammer': 'Cancel',
     'hud.shuffle': 'Shuffle',
+    'hud.music': 'Music',
 
     // Ascension Path
     'path.title': 'Ascension Path',
@@ -389,6 +395,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': 'Twin Launch!',
     'feedback.armorCracked': 'Armor Cracked!',
     'feedback.countdownExploded': 'Core exploded (-1 Spark)!',
+    'feedback.koiDance': 'Koi Spirit Dance!',
+    'feedback.swordDance': 'Sword Dance!',
+    'feedback.crossDance': 'Koi & Sword Dance!',
 
     // Deadlock Banner
     'banner.deadlockTitle': 'Path Obstructed',
@@ -498,6 +507,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     // Settings
     'settings.title': 'Settings',
     'settings.sound': 'Sound',
+    'settings.music': 'Music',
     'settings.haptics': 'Haptics',
     'settings.language': 'Language',
     'settings.localeVi': 'Tiếng Việt',
@@ -550,6 +560,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'Toca una ficha para romper o descongelar',
     'hud.cancelHammer': 'Cancelar',
     'hud.shuffle': 'Mezclar',
+    'hud.music': 'Música',
 
     'path.title': 'Senda Celestial',
     'path.currentRealm': 'Reino Actual',
@@ -630,6 +641,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': '¡Disparo Gemelo!',
     'feedback.armorCracked': '¡Armadura Rota!',
     'feedback.countdownExploded': '¡Núcleo explotó (-1 Chispa)!',
+    'feedback.koiDance': '¡Danza Koi!',
+    'feedback.swordDance': '¡Danza de Espada!',
+    'feedback.crossDance': '¡Danza Koi y Espada!',
 
     'banner.deadlockTitle': 'Camino Bloqueado',
     'banner.deadlockBody': 'Ninguna flecha tiene salida libre. Deshaz o reinicia el tablero.',
@@ -729,6 +743,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': 'Ajustes',
     'settings.sound': 'Sonido',
+    'settings.music': 'Música',
     'settings.haptics': 'Vibración',
     'settings.language': 'Idioma',
     'settings.localeVi': 'Tiếng Việt',
@@ -780,6 +795,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'Toque numa peça para quebrar ou degelar',
     'hud.cancelHammer': 'Cancelar',
     'hud.shuffle': 'Embaralhar',
+    'hud.music': 'Música',
 
     'path.title': 'Caminho Celestial',
     'path.currentRealm': 'Reino Atual',
@@ -860,6 +876,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': 'Disparo Duplo!',
     'feedback.armorCracked': 'Armadura Quebrada!',
     'feedback.countdownExploded': 'Núcleo explodiu (-1 Chama)!',
+    'feedback.koiDance': 'Dança Koi!',
+    'feedback.swordDance': 'Dança da Espada!',
+    'feedback.crossDance': 'Dança Koi e Espada!',
 
     'banner.deadlockTitle': 'Caminho Bloqueado',
     'banner.deadlockBody': 'Nenhuma seta tem saída livre. Volte uma jogada ou reinicie.',
@@ -959,6 +978,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': 'Ajustes',
     'settings.sound': 'Som',
+    'settings.music': 'Música',
     'settings.haptics': 'Vibração',
     'settings.language': 'Idioma',
     'settings.localeVi': 'Tiếng Việt',
@@ -1010,6 +1030,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'マスをタップして破壊または解凍',
     'hud.cancelHammer': '中止',
     'hud.shuffle': '陣換',
+    'hud.music': 'BGM',
 
     'path.title': '仙道',
     'path.currentRealm': '現在の境界',
@@ -1090,6 +1111,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': '双剣合璧!',
     'feedback.armorCracked': '玄鉄粉砕!',
     'feedback.countdownExploded': '心魔爆発 (-1 丹火)!',
+    'feedback.koiDance': '双鯉戯水!',
+    'feedback.swordDance': '御剣飛舞!',
+    'feedback.crossDance': '鯉龍剣舞!',
 
     'banner.deadlockTitle': '手詰まり',
     'banner.deadlockBody': '出せる霊矢がありません。一手戻すか盤面をやり直してください。',
@@ -1189,6 +1213,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': '設定',
     'settings.sound': '効果音',
+    'settings.music': 'BGM',
     'settings.haptics': '振動',
     'settings.language': '言語',
     'settings.localeVi': 'Tiếng Việt',
@@ -1240,6 +1265,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': '타일을 탭해 부수거나 해동하세요',
     'hud.cancelHammer': '취소',
     'hud.shuffle': '섞기',
+    'hud.music': '배경음',
 
     'path.title': '선도',
     'path.currentRealm': '현재 경지',
@@ -1320,6 +1346,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': '쌍검 합벽!',
     'feedback.armorCracked': '현철 파괴!',
     'feedback.countdownExploded': '심마 폭발 (-1 단화)!',
+    'feedback.koiDance': '쌍어 희수!',
+    'feedback.swordDance': '어검 비무!',
+    'feedback.crossDance': '어룡 검무!',
 
     'banner.deadlockTitle': '진법 막힘',
     'banner.deadlockBody': '나갈 수 있는 화살이 없습니다. 되돌리거나 다시 시작하세요.',
@@ -1419,6 +1448,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': '설정',
     'settings.sound': '효과음',
+    'settings.music': '배경음',
     'settings.haptics': '진동',
     'settings.language': '언어',
     'settings.localeVi': 'Tiếng Việt',
@@ -1470,6 +1500,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': '点选一格击碎或解冻',
     'hud.cancelHammer': '取消',
     'hud.shuffle': '换阵',
+    'hud.music': '音乐',
 
     'path.title': '仙途',
     'path.currentRealm': '当前境界',
@@ -1550,6 +1581,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': '双剑合璧!',
     'feedback.armorCracked': '玄铁破甲!',
     'feedback.countdownExploded': '心魔爆裂 (-1 丹火)!',
+    'feedback.koiDance': '双鱼戏水!',
+    'feedback.swordDance': '御剑飞舞!',
+    'feedback.crossDance': '鱼龙剑舞!',
 
     'banner.deadlockTitle': '阵法受阻',
     'banner.deadlockBody': '当前无灵箭可离场，请撤回或重开棋盘。',
@@ -1649,6 +1683,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': '静心殿',
     'settings.sound': '音效',
+    'settings.music': '音乐',
     'settings.haptics': '震动',
     'settings.language': '语言',
     'settings.localeVi': 'Tiếng Việt',
@@ -1700,6 +1735,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': '點選一格擊碎或解凍',
     'hud.cancelHammer': '取消',
     'hud.shuffle': '換陣',
+    'hud.music': '音樂',
 
     'path.title': '仙途',
     'path.currentRealm': '當前境界',
@@ -1780,6 +1816,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': '雙劍合璧!',
     'feedback.armorCracked': '玄鐵破甲!',
     'feedback.countdownExploded': '心魔爆裂 (-1 丹火)!',
+    'feedback.koiDance': '雙魚戲水!',
+    'feedback.swordDance': '御劍飛舞!',
+    'feedback.crossDance': '魚龍劍舞!',
 
     'banner.deadlockTitle': '陣法受阻',
     'banner.deadlockBody': '目前無靈箭可離場，請撤回或重開棋盤。',
@@ -1879,6 +1918,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': '靜心殿',
     'settings.sound': '音效',
+    'settings.music': '音樂',
     'settings.haptics': '震動',
     'settings.language': '語言',
     'settings.localeVi': 'Tiếng Việt',
@@ -1930,6 +1970,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'Touchez une tuile pour briser ou dégeler',
     'hud.cancelHammer': 'Annuler',
     'hud.shuffle': 'Mélanger',
+    'hud.music': 'Musique',
 
     'path.title': 'Voie Céleste',
     'path.currentRealm': 'Royaume Actuel',
@@ -2010,6 +2051,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': 'Tir Jumeau !',
     'feedback.armorCracked': 'Armure Brisée !',
     'feedback.countdownExploded': 'Noyau explosé (-1 Flamme) !',
+    'feedback.koiDance': 'Danse des Koïs !',
+    'feedback.swordDance': 'Danse de l’Épée !',
+    'feedback.crossDance': 'Danse Koï & Épée !',
 
     'banner.deadlockTitle': 'Voie Bloquée',
     'banner.deadlockBody': 'Aucune flèche n’a de sortie libre. Annulez ou rejouez.',
@@ -2109,6 +2153,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': 'Options',
     'settings.sound': 'Son',
+    'settings.music': 'Musique',
     'settings.haptics': 'Vibration',
     'settings.language': 'Langue',
     'settings.localeVi': 'Tiếng Việt',
@@ -2160,6 +2205,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'Tippe ein Feld zum Zerbrechen oder Auftauen',
     'hud.cancelHammer': 'Abbruch',
     'hud.shuffle': 'Mischen',
+    'hud.music': 'Musik',
 
     'path.title': 'Aufstiegspfad',
     'path.currentRealm': 'Aktuelles Reich',
@@ -2240,6 +2286,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': 'Zwillingsstart!',
     'feedback.armorCracked': 'Panzer geknackt!',
     'feedback.countdownExploded': 'Kern explodiert (-1 Funke)!',
+    'feedback.koiDance': 'Koi-Geistertanz!',
+    'feedback.swordDance': 'Schwerttanz!',
+    'feedback.crossDance': 'Koi-Schwerttanz!',
 
     'banner.deadlockTitle': 'Weg Blockiert',
     'banner.deadlockBody': 'Kein Pfeil hat freien Ausgang. Zug zurücknehmen oder neu starten.',
@@ -2339,6 +2388,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': 'Optionen',
     'settings.sound': 'Ton',
+    'settings.music': 'Musik',
     'settings.haptics': 'Vibration',
     'settings.language': 'Sprache',
     'settings.localeVi': 'Tiếng Việt',
@@ -2390,6 +2440,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'แตะช่องเพื่อทำลายหรือละลายน้ำแข็ง',
     'hud.cancelHammer': 'ยกเลิก',
     'hud.shuffle': 'สลับค่าย',
+    'hud.music': 'ดนตรี',
 
     'path.title': 'เส้นทางเซียน',
     'path.currentRealm': 'ขอบเขตปัจจุบัน',
@@ -2470,6 +2521,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': 'กระบี่คู่ผสาน!',
     'feedback.armorCracked': 'เกราะเหล็กดำแตก!',
     'feedback.countdownExploded': 'แกนมารระเบิด (-1 เพลิงปราณ)!',
+    'feedback.koiDance': 'ระบำปลาคาร์ปคู่!',
+    'feedback.swordDance': 'ระบำกระบี่เหิน!',
+    'feedback.crossDance': 'ระบำมัจฉากระบี่!',
 
     'banner.deadlockTitle': 'ค่ายกลติดขัด',
     'banner.deadlockBody': 'ไม่มีศรที่ออกได้ กรุณาย้อนกลับหรือเริ่มกระดานใหม่',
@@ -2569,6 +2623,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': 'ตั้งค่า',
     'settings.sound': 'เสียง',
+    'settings.music': 'ดนตรี',
     'settings.haptics': 'การสั่น',
     'settings.language': 'ภาษา',
     'settings.localeVi': 'Tiếng Việt',
@@ -2620,6 +2675,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.hammerPrompt': 'Ketuk ubin untuk memecah atau mencairkan',
     'hud.cancelHammer': 'Batal',
     'hud.shuffle': 'Acak',
+    'hud.music': 'Musik',
 
     'path.title': 'Jalur Abadi',
     'path.currentRealm': 'Ranah Saat Ini',
@@ -2700,6 +2756,9 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'feedback.twinLaunch': 'Luncuran Kembar!',
     'feedback.armorCracked': 'Zirah Retak!',
     'feedback.countdownExploded': 'Inti meledak (-1 Api Jiwa)!',
+    'feedback.koiDance': 'Tarian Roh Koi!',
+    'feedback.swordDance': 'Tarian Pedang!',
+    'feedback.crossDance': 'Tarian Koi & Pedang!',
 
     'banner.deadlockTitle': 'Jalur Terhambat',
     'banner.deadlockBody': 'Tidak ada panah yang bisa keluar. Urungkan atau ulang papan.',
@@ -2799,6 +2858,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
 
     'settings.title': 'Setelan',
     'settings.sound': 'Suara',
+    'settings.music': 'Musik',
     'settings.haptics': 'Getar',
     'settings.language': 'Bahasa',
     'settings.localeVi': 'Tiếng Việt',

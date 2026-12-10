@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AdService, type RewardedPlacement } from '../src/core/ads/AdService';
 import { AudioEngine } from '../src/core/audio/AudioEngine';
+import { MusicEngine } from '../src/core/audio/MusicEngine';
 import { HapticsService } from '../src/core/haptics/HapticsService';
 import { PROGRESS_STORAGE_KEY } from '../src/core/storage/StorageService';
 import { t } from '../src/core/i18n/i18n';
@@ -54,12 +55,14 @@ function makeHarness(opts?: {
     webRewardedHandler: async (placement) => ({ rewarded: rewarded(placement) }),
   });
   const audio = new AudioEngine(false);
+  const music = new MusicEngine(false);
   const haptics = new HapticsService({ enabled: false, isNative: () => false });
   const storage = makeMemoryStorage();
 
   const session = new GameSession({
     ads,
     audio,
+    music,
     haptics,
     storageReader: storage,
     storageWriter: storage,
@@ -71,6 +74,7 @@ function makeHarness(opts?: {
     session,
     ads,
     audio,
+    music,
     haptics,
     storage,
     setRewardResult: (fn: (placement: RewardedPlacement) => boolean) => {
@@ -1370,5 +1374,138 @@ describe('GameSession', () => {
     expect(session.getProgress().relics.compass).toBe(4);
     expect(events.some((e) => e.type === 'relic_upgraded' && e.relicId === 'compass' && e.newLevel === 4)).toBe(true);
     expect(JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY)!).relics.compass).toBe(4);
+  });
+
+  it('wires setMusicEnabled, setMusicContext, line-clear spectacle events/audio, and MusicEngine tension sync', async () => {
+    const { session, audio, music, storage } = makeHarness();
+    const setEnabledSpy = vi.spyOn(music, 'setEnabled');
+    const setContextSpy = vi.spyOn(music, 'setContext');
+    const setTensionSpy = vi.spyOn(music, 'setTension');
+    const spectacleSpy = vi.spyOn(audio, 'playLineClearSpectacle');
+    const events: SessionEvent[] = [];
+    session.subscribe((ev) => events.push(ev));
+
+    // setMusicEnabled persists, syncs MusicEngine, and emits progress_changed
+    session.setMusicEnabled(false);
+    expect(session.getProgress().musicEnabled).toBe(false);
+    expect(setEnabledSpy).toHaveBeenCalledWith(false);
+    expect(JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY)!).musicEnabled).toBe(false);
+    expect(events.some((e) => e.type === 'progress_changed' && e.progress.musicEnabled === false)).toBe(true);
+
+    session.setMusicEnabled(true);
+    expect(session.getProgress().musicEnabled).toBe(true);
+    expect(setEnabledSpy).toHaveBeenCalledWith(true);
+
+    // setMusicContext('home') sets home mode and resets tension to (0, false)
+    setContextSpy.mockClear();
+    setTensionSpy.mockClear();
+    session.setMusicContext('home');
+    expect(setContextSpy).toHaveBeenCalledWith('home', undefined);
+    expect(setTensionSpy).toHaveBeenCalledWith(0, false);
+
+    // Boss stage switches music context to 'boss' and resets tension
+    setContextSpy.mockClear();
+    setTensionSpy.mockClear();
+    session.startCustomBoard({
+      id: 10,
+      seed: 10,
+      isBossStage: true,
+      board: {
+        rows: 3,
+        cols: 4,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+          makeTile({ id: 3, row: 1, col: 0, dir: 'left' }),
+          makeTile({ id: 4, row: 2, col: 0, dir: 'down' }),
+          makeTile({ id: 5, row: 2, col: 2, dir: 'right' }),
+          makeTile({ id: 6, row: 2, col: 3, dir: 'right' }),
+        ],
+      },
+    });
+    expect(setContextSpy).toHaveBeenCalledWith('boss', 10);
+    expect(setTensionSpy).toHaveBeenCalledWith(0, false);
+
+    // 1. Tile 1 at (0,0): neither row 0 nor col 0 cleared -> no spectacle, tension(1, false)
+    events.length = 0;
+    spectacleSpy.mockClear();
+    setTensionSpy.mockClear();
+    session.tapTile(1);
+    const ev1 = events.find((e) => e.type === 'tile_cleared');
+    expect(ev1?.type === 'tile_cleared' && ev1.clearedRows).toEqual([]);
+    expect(ev1?.type === 'tile_cleared' && ev1.clearedCols).toEqual([]);
+    expect(spectacleSpy).not.toHaveBeenCalled();
+    expect(setTensionSpy).toHaveBeenCalledWith(1, false);
+
+    // 2. Tile 2 at (0,1): clears Row 0 AND Col 1 -> 'both' spectacle, tension(2, false)
+    events.length = 0;
+    spectacleSpy.mockClear();
+    setTensionSpy.mockClear();
+    session.tapTile(2);
+    const ev2 = events.find((e) => e.type === 'tile_cleared');
+    expect(ev2?.type === 'tile_cleared' && ev2.clearedRows).toEqual([0]);
+    expect(ev2?.type === 'tile_cleared' && ev2.clearedCols).toEqual([1]);
+    expect(spectacleSpy).toHaveBeenCalledWith('both');
+    expect(setTensionSpy).toHaveBeenCalledWith(2, false);
+
+    // 3. Tile 3 at (1,0): clears Row 1 only -> 'koi' spectacle, tension(3, false)
+    events.length = 0;
+    spectacleSpy.mockClear();
+    setTensionSpy.mockClear();
+    session.tapTile(3);
+    const ev3 = events.find((e) => e.type === 'tile_cleared');
+    expect(ev3?.type === 'tile_cleared' && ev3.clearedRows).toEqual([1]);
+    expect(ev3?.type === 'tile_cleared' && ev3.clearedCols).toEqual([]);
+    expect(spectacleSpy).toHaveBeenCalledWith('koi');
+    expect(setTensionSpy).toHaveBeenCalledWith(3, false);
+
+    // 4. Tile 4 at (2,0): clears Col 0 only AND triggers Fever -> 'sword' spectacle, tension(4, true)
+    events.length = 0;
+    spectacleSpy.mockClear();
+    setTensionSpy.mockClear();
+    session.tapTile(4);
+    const ev4 = events.find((e) => e.type === 'tile_cleared');
+    expect(ev4?.type === 'tile_cleared' && ev4.clearedRows).toEqual([]);
+    expect(ev4?.type === 'tile_cleared' && ev4.clearedCols).toEqual([0]);
+    expect(spectacleSpy).toHaveBeenCalledWith('sword');
+    expect(setTensionSpy).toHaveBeenCalledWith(4, true);
+
+    // Combo expires -> tension(0, true); Fever ends -> tension(0, false)
+    setTensionSpy.mockClear();
+    session.tick(COMBO_WINDOW_MS);
+    expect(setTensionSpy).toHaveBeenCalledWith(0, true);
+
+    setTensionSpy.mockClear();
+    session.tick(FEVER_DURATION_MS);
+    expect(setTensionSpy).toHaveBeenCalledWith(0, false);
+
+    // Undo syncs tension cleanly
+    session.tapTile(5);
+    setTensionSpy.mockClear();
+    expect(await session.useUndo()).toBe(true);
+    expect(setTensionSpy).toHaveBeenCalledWith(0, false);
+
+    // Normal stage sets 'stage' context, and level_lost syncs tension
+    setContextSpy.mockClear();
+    session.startCustomBoard({
+      id: 2,
+      seed: 2,
+      board: {
+        rows: 2,
+        cols: 2,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 1, col: 0, dir: 'up' }), // blocked by 1
+        ],
+      },
+    });
+    expect(setContextSpy).toHaveBeenCalledWith('stage', 2);
+
+    setTensionSpy.mockClear();
+    session.tapTile(2);
+    session.tapTile(2);
+    session.tapTile(2);
+    expect(session.getState().status).toBe('lost');
+    expect(setTensionSpy).toHaveBeenLastCalledWith(0, false);
   });
 });

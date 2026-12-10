@@ -70,6 +70,8 @@ export interface MoveOutcome {
   armorCrackedIds: number[];
   countdownExplodedIds: number[];
   bossUnlockedIds: number[];
+  clearedRows: number[];
+  clearedCols: number[];
 }
 
 /** Deterministic outcome returned by applying a Jade Hammer power-up to a tile. */
@@ -267,6 +269,8 @@ function emptyOutcome(
     armorCrackedIds: [],
     countdownExplodedIds: [],
     bossUnlockedIds: [],
+    clearedRows: [],
+    clearedCols: [],
   };
 }
 
@@ -498,6 +502,27 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
     }
   }
 
+  const touchedRows = new Set<number>();
+  const touchedCols = new Set<number>();
+  for (const ct of clearedTiles) {
+    touchedRows.add(ct.row);
+    touchedCols.add(ct.col);
+  }
+  const clearedRows = Array.from(touchedRows)
+    .filter(
+      (row) =>
+        board.tiles.some((t) => t.kind === 'arrow' && t.row === row) &&
+        !remainingTiles.some((t) => t.kind === 'arrow' && t.row === row),
+    )
+    .sort((a, b) => a - b);
+  const clearedCols = Array.from(touchedCols)
+    .filter(
+      (col) =>
+        board.tiles.some((t) => t.kind === 'arrow' && t.col === col) &&
+        !remainingTiles.some((t) => t.kind === 'arrow' && t.col === col),
+    )
+    .sort((a, b) => a - b);
+
   const nextBoard: BoardState = {
     rows: board.rows,
     cols: board.cols,
@@ -538,6 +563,8 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
     armorCrackedIds,
     countdownExplodedIds,
     bossUnlockedIds,
+    clearedRows,
+    clearedCols,
   };
 }
 

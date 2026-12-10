@@ -221,6 +221,62 @@ interface PillarVisual {
   boltPositions: Float32Array;
 }
 
+interface DanceRibbonTrack {
+  points: THREE.Vector3[];
+  positions: Float32Array;
+  geometry: THREE.BufferGeometry;
+  material: THREE.MeshBasicMaterial;
+  mesh: THREE.Mesh;
+  width: number;
+  baseOpacity: number;
+}
+
+interface KoiActorVisual {
+  group: THREE.Group;
+  tailPivot: THREE.Group;
+  leftFin: THREE.Mesh;
+  rightFin: THREE.Mesh;
+  dir: 1 | -1;
+  phase: number;
+  accentHex: number;
+  ribbon: DanceRibbonTrack;
+}
+
+interface RowKoiDanceEntry {
+  row: number;
+  rowZ: number;
+  halfSpan: number;
+  elapsed: number;
+  duration: number;
+  dropletTimer: number;
+  rippleTimer: number;
+  root: THREE.Group;
+  kois: [KoiActorVisual, KoiActorVisual];
+  waterCrestMesh: THREE.Mesh;
+  waterCrestMat: THREE.MeshBasicMaterial;
+}
+
+interface SwordActorVisual {
+  group: THREE.Group;
+  phaseOffset: number;
+  sparkHex: number;
+  ribbon: DanceRibbonTrack;
+}
+
+interface ColSwordDanceEntry {
+  col: number;
+  colX: number;
+  halfSpan: number;
+  elapsed: number;
+  duration: number;
+  sparkTimer: number;
+  shockwaveTimer: number;
+  root: THREE.Group;
+  swords: [SwordActorVisual, SwordActorVisual, SwordActorVisual];
+  slashStreakMesh: THREE.Mesh;
+  slashStreakMat: THREE.MeshBasicMaterial;
+}
+
 export interface FramingMetrics {
   maxSpan: number;
   boardRadius: number;
@@ -683,6 +739,8 @@ export class ThreeGameRenderer {
   private ribbonSlots: RibbonSlot[] = [];
   private swordVisuals: THREE.Group[] = [];
   private lightningVisuals: LightningVisualEntry[] = [];
+  private readonly rowKoiDances: RowKoiDanceEntry[] = [];
+  private readonly colSwordDances: ColSwordDanceEntry[] = [];
 
   private readonly tilesById = new Map<number, TileVisualEntry>();
   private readonly tileCoordsById = new Map<number, { x: number; z: number }>();
@@ -717,6 +775,8 @@ export class ThreeGameRenderer {
   private readonly tmpColor2 = new THREE.Color();
   private readonly tmpVec3 = new THREE.Vector3();
   private readonly tmpRollQuat = new THREE.Quaternion();
+  private readonly tmpDancePosA = new THREE.Vector3();
+  private readonly tmpDancePosB = new THREE.Vector3();
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
 
   private readonly onPointerDownBound = (event: PointerEvent): void => {
@@ -2018,12 +2078,17 @@ export class ThreeGameRenderer {
     this.bossEphemeralTimer = 0;
     this.bossHitFlashTimer = 0;
     this.bossRecoilOffset.set(0, 0, 0);
-    this.bossOpacity = isBossStage ? 1 : 0;
+    // Keep static background 3D guardian hidden during normal Boss patrol (AppShell renders roaming Boss actor)
+    this.bossOpacity = 0;
+    if (this.spiritGuardian) {
+      this.spiritGuardian.root.visible = false;
+    }
 
     if (!this.boardGroup || !this.assets) return;
 
     this.vfx.reset();
     this.clearActiveRibbons();
+    this.clearLineClearDances();
     this.showHintHighlight(null);
     if (this.breakthroughEmblemMesh) {
       this.breakthroughEmblemMesh.visible = false;
@@ -3793,6 +3858,708 @@ export class ThreeGameRenderer {
     }
   }
 
+  /**
+   * Row Clear Spectacle: spawn twin sculpted 3D Spirit Koi Fish (jade-gold L->R and vermilion-gold R->L)
+   * weaving in a Yin-Yang helical leap above each cleared row with luminous celadon-gold water ribbons,
+   * water-droplet bursts, ripple shockwave rings, and floating lotus petals.
+   */
+  playRowKoiDance(rows: number[]): void {
+    const uniqueRows = Array.from(new Set(rows.filter((r) => Number.isFinite(r))));
+    if (uniqueRows.length === 0) return;
+
+    const halfSpan = this.currentBoardCols * CELL_SPACING * 0.5;
+    this.vfx.triggerShake(0.16);
+
+    for (const row of uniqueRows) {
+      const rowZ = boardToWorld(row, 0, this.currentBoardRows, this.currentBoardCols).z;
+
+      // Immediate celebratory water-ripple shockwaves & floating lotus petals along the cleared row
+      this.vfx.spawnShockwave3D(-halfSpan * 0.65, 0.16, rowZ, 1.25, 0x5de0c8);
+      this.vfx.spawnShockwave3D(0, 0.18, rowZ, 1.55, 0xf4d06f);
+      this.vfx.spawnShockwave3D(halfSpan * 0.65, 0.16, rowZ, 1.25, 0x5de0c8);
+      this.vfx.spawnBurst3D(0, 0.48, rowZ, 14, 0x5de0c8, 3.0);
+      this.vfx.spawnBurst3D(0, 0.52, rowZ, 10, 0xf4d06f, 2.6);
+      this.vfx.spawnFloatingPetals3D(0, 0.36, rowZ, Math.max(1.2, halfSpan * 0.85), 10, 0xffdf9a);
+
+      if (!this.scene) continue;
+
+      const root = new THREE.Group();
+      root.name = `row-koi-dance-${row}`;
+
+      // Luminous celadon-gold water streak gliding along the cleared row
+      const spanLen = (halfSpan + 0.6) * 2;
+      const waterCrestGeo = new THREE.PlaneGeometry(spanLen, 0.54);
+      waterCrestGeo.rotateX(-Math.PI / 2);
+      const waterCrestMat = new THREE.MeshBasicMaterial({
+        color: 0x5de0c8,
+        transparent: true,
+        opacity: 0.44,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const waterCrestMesh = new THREE.Mesh(waterCrestGeo, waterCrestMat);
+      waterCrestMesh.position.set(0, 0.15, rowZ);
+      root.add(waterCrestMesh);
+
+      const jadeKoi = this.createKoiActor(1, 0, 'jade');
+      const vermilionKoi = this.createKoiActor(-1, Math.PI * 0.5, 'vermilion');
+
+      root.add(jadeKoi.group, jadeKoi.ribbon.mesh, vermilionKoi.group, vermilionKoi.ribbon.mesh);
+      this.scene.add(root);
+
+      const entry: RowKoiDanceEntry = {
+        row,
+        rowZ,
+        halfSpan,
+        elapsed: 0,
+        duration: 1.15,
+        dropletTimer: 0,
+        rippleTimer: 0,
+        root,
+        kois: [jadeKoi, vermilionKoi],
+        waterCrestMesh,
+        waterCrestMat,
+      };
+
+      // Initialize frame-0 pose & water ribbons cleanly at spawn coordinates
+      this.positionRowKoiEntry(entry, 0, true);
+      this.rowKoiDances.push(entry);
+    }
+  }
+
+  /**
+   * Column Clear Spectacle: spawn 3 gleaming 3D Spirit Flying Swords (via createFlyingSwordGroup)
+   * sweeping in a swirling triple-helix cross-slash formation along each cleared column,
+   * trailing golden & jade sword-qi spark bursts and expanding golden shockwave rings.
+   */
+  playColSwordDance(cols: number[]): void {
+    const uniqueCols = Array.from(new Set(cols.filter((c) => Number.isFinite(c))));
+    if (uniqueCols.length === 0) return;
+
+    const halfSpan = this.currentBoardRows * CELL_SPACING * 0.5;
+    this.vfx.triggerShake(0.18);
+
+    for (const col of uniqueCols) {
+      const colX = boardToWorld(0, col, this.currentBoardRows, this.currentBoardCols).x;
+
+      // Immediate golden cross-slash shockwaves & sword-qi spark bursts along the cleared column
+      this.vfx.spawnShockwave3D(colX, 0.18, halfSpan * 0.65, 1.3, 0xf6d365);
+      this.vfx.spawnShockwave3D(colX, 0.2, 0, 1.65, 0xf6d365);
+      this.vfx.spawnShockwave3D(colX, 0.18, -halfSpan * 0.65, 1.3, 0x5ec9a7);
+      this.vfx.spawnBurst3D(colX, 0.5, 0, 16, 0xf6d365, 3.4);
+      this.vfx.spawnBurst3D(colX, 0.46, halfSpan * 0.4, 12, 0x5ec9a7, 2.8);
+
+      if (!this.scene) continue;
+
+      const root = new THREE.Group();
+      root.name = `col-sword-dance-${col}`;
+
+      // Luminous golden cross-slash streak along the cleared column
+      const spanLen = (halfSpan + 0.6) * 2;
+      const slashStreakGeo = new THREE.PlaneGeometry(0.56, spanLen);
+      slashStreakGeo.rotateX(-Math.PI / 2);
+      const slashStreakMat = new THREE.MeshBasicMaterial({
+        color: 0xf6d365,
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const slashStreakMesh = new THREE.Mesh(slashStreakGeo, slashStreakMat);
+      slashStreakMesh.position.set(colX, 0.16, 0);
+      root.add(slashStreakMesh);
+
+      const jadeBladeMat = new THREE.MeshPhysicalMaterial({
+        color: 0x5ec9a7,
+        emissive: 0x2c9e7d,
+        emissiveIntensity: 0.78,
+        roughness: 0.14,
+        metalness: 0.22,
+        clearcoat: 0.92,
+      });
+      const goldBladeMat = new THREE.MeshPhysicalMaterial({
+        color: 0xf6d365,
+        emissive: 0xd99e26,
+        emissiveIntensity: 0.85,
+        roughness: 0.14,
+        metalness: 0.42,
+        clearcoat: 0.95,
+      });
+      const hiltGoldMat = new THREE.MeshStandardMaterial({
+        color: 0xf2cd6d,
+        emissive: 0x6e4b0e,
+        emissiveIntensity: 0.25,
+        metalness: 0.88,
+        roughness: 0.22,
+      });
+      const jadeAuraMat = new THREE.MeshBasicMaterial({
+        color: 0xaef7de,
+        transparent: true,
+        opacity: 0.52,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const goldAuraMat = new THREE.MeshBasicMaterial({
+        color: 0xfff0a8,
+        transparent: true,
+        opacity: 0.58,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const swords: SwordActorVisual[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        const isGoldCenter = i === 1;
+        const swordGroup = createFlyingSwordGroup(
+          isGoldCenter ? goldBladeMat : jadeBladeMat,
+          hiltGoldMat,
+          isGoldCenter ? goldAuraMat : jadeAuraMat,
+        );
+        const sparkHex = isGoldCenter ? 0xf6d365 : 0x5ec9a7;
+        const ribbon = this.createDanceRibbon(10, 0.16, sparkHex, 0.74);
+        root.add(swordGroup, ribbon.mesh);
+        swords.push({
+          group: swordGroup,
+          phaseOffset: (i * Math.PI * 2) / 3,
+          sparkHex,
+          ribbon,
+        });
+      }
+
+      this.scene.add(root);
+
+      const entry: ColSwordDanceEntry = {
+        col,
+        colX,
+        halfSpan,
+        elapsed: 0,
+        duration: 1.05,
+        sparkTimer: 0,
+        shockwaveTimer: 0,
+        root,
+        swords: swords as [SwordActorVisual, SwordActorVisual, SwordActorVisual],
+        slashStreakMesh,
+        slashStreakMat,
+      };
+
+      this.positionColSwordEntry(entry, 0, true);
+      this.colSwordDances.push(entry);
+    }
+  }
+
+  private createDanceRibbon(
+    segmentCount: number,
+    width: number,
+    colorHex: number,
+    baseOpacity: number,
+  ): DanceRibbonTrack {
+    const positions = new Float32Array(segmentCount * 2 * 3);
+    const indices: number[] = [];
+    for (let s = 0; s < segmentCount - 1; s += 1) {
+      const a = s * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+
+    const material = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: baseOpacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+
+    const points = Array.from({ length: segmentCount }, () => new THREE.Vector3());
+    return {
+      points,
+      positions,
+      geometry,
+      material,
+      mesh,
+      width,
+      baseOpacity,
+    };
+  }
+
+  private updateDanceRibbon(
+    ribbon: DanceRibbonTrack,
+    headX: number,
+    headY: number,
+    headZ: number,
+    opacityScale: number,
+    resetAll = false,
+  ): void {
+    const pts = ribbon.points;
+    const n = pts.length;
+    if (resetAll) {
+      for (let i = 0; i < n; i += 1) {
+        pts[i].set(headX, headY, headZ);
+      }
+    } else {
+      for (let i = n - 1; i > 0; i -= 1) {
+        pts[i].copy(pts[i - 1]);
+      }
+      pts[0].set(headX, headY, headZ);
+    }
+
+    const pos = ribbon.positions;
+    for (let i = 0; i < n; i += 1) {
+      const p = pts[i];
+      const next = pts[Math.min(n - 1, i + 1)];
+      const prev = pts[Math.max(0, i - 1)];
+      let tx = next.x - prev.x;
+      let tz = next.z - prev.z;
+      const len = Math.hypot(tx, tz) || 1;
+      tx /= len;
+      tz /= len;
+
+      const taper = (1 - i / (n - 1)) * ribbon.width;
+      const nx = -tz * taper;
+      const nz = tx * taper;
+
+      const base = i * 6;
+      pos[base] = p.x - nx;
+      pos[base + 1] = p.y;
+      pos[base + 2] = p.z - nz;
+      pos[base + 3] = p.x + nx;
+      pos[base + 4] = p.y;
+      pos[base + 5] = p.z + nz;
+    }
+
+    const attr = ribbon.geometry.getAttribute('position') as THREE.BufferAttribute;
+    attr.needsUpdate = true;
+    ribbon.material.opacity = ribbon.baseOpacity * opacityScale;
+  }
+
+  private createKoiActor(
+    dir: 1 | -1,
+    phase: number,
+    palette: 'jade' | 'vermilion',
+  ): KoiActorVisual {
+    const isJade = palette === 'jade';
+    const group = new THREE.Group();
+    group.rotation.order = 'YXZ';
+
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: isJade ? 0x3edbb0 : 0xf0563c,
+      emissive: isJade ? 0x168a6a : 0xa82412,
+      emissiveIntensity: 0.48,
+      roughness: 0.14,
+      metalness: 0.12,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.08,
+    });
+
+    const goldAccentMat = new THREE.MeshStandardMaterial({
+      color: 0xf7d674,
+      emissive: 0x9e6c14,
+      emissiveIntensity: 0.42,
+      metalness: 0.84,
+      roughness: 0.2,
+    });
+
+    const finMat = new THREE.MeshPhysicalMaterial({
+      color: 0xfae49c,
+      emissive: isJade ? 0x5de0c8 : 0xf4a04b,
+      emissiveIntensity: 0.58,
+      roughness: 0.18,
+      metalness: 0.22,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1e24,
+      emissive: 0xf5cf6b,
+      emissiveIntensity: 0.28,
+      roughness: 0.12,
+      metalness: 0.4,
+    });
+
+    // Sleek tapered Koi body (local +Z = head, -Z = tail, scaled [0.18, 0.16, 0.44])
+    const bodyGeo = new THREE.SphereGeometry(1, 16, 12);
+    const mainBody = new THREE.Mesh(bodyGeo, bodyMat);
+    mainBody.scale.set(0.18, 0.16, 0.44);
+    mainBody.castShadow = true;
+    group.add(mainBody);
+
+    // Tapered caudal peduncle extending toward the tail fin
+    const rearBody = new THREE.Mesh(bodyGeo, bodyMat);
+    rearBody.scale.set(0.115, 0.105, 0.24);
+    rearBody.position.set(0, -0.006, -0.26);
+    group.add(rearBody);
+
+    // Imperial gold brocade crown & dorsal markings (high readability from 62° camera)
+    const crownPatch = new THREE.Mesh(bodyGeo, goldAccentMat);
+    crownPatch.scale.set(0.128, 0.075, 0.22);
+    crownPatch.position.set(0, 0.102, 0.13);
+    group.add(crownPatch);
+
+    const saddlePatch = new THREE.Mesh(bodyGeo, goldAccentMat);
+    saddlePatch.scale.set(0.095, 0.06, 0.13);
+    saddlePatch.position.set(0, 0.088, -0.14);
+    group.add(saddlePatch);
+
+    // Gleaming eyes near the head
+    const eyeGeo = new THREE.SphereGeometry(0.03, 8, 6);
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.position.set(side * 0.105, 0.045, 0.30);
+      group.add(eye);
+    }
+
+    // Sweeping golden translucent Dorsal Fin
+    const dorsalGeo = new THREE.ConeGeometry(0.13, 0.32, 4);
+    const dorsalFin = new THREE.Mesh(dorsalGeo, finMat);
+    dorsalFin.scale.set(0.16, 1.0, 1.3);
+    dorsalFin.position.set(0, 0.17, -0.04);
+    dorsalFin.rotation.x = -0.52;
+    group.add(dorsalFin);
+
+    // Sweeping golden translucent Pectoral Fins (pivot at attachment base)
+    const pectoralGeo = new THREE.ConeGeometry(0.16, 0.36, 4);
+    pectoralGeo.translate(0, 0.18, 0);
+
+    const leftFin = new THREE.Mesh(pectoralGeo, finMat);
+    leftFin.scale.set(0.85, 1.0, 0.14);
+    leftFin.position.set(-0.13, -0.02, 0.14);
+    leftFin.rotation.set(0.18, -0.42, 1.24);
+    group.add(leftFin);
+
+    const rightFin = new THREE.Mesh(pectoralGeo, finMat);
+    rightFin.scale.set(0.85, 1.0, 0.14);
+    rightFin.position.set(0.13, -0.02, 0.14);
+    rightFin.rotation.set(0.18, 0.42, -1.24);
+    group.add(rightFin);
+
+    // Separate animated forked Caudal Tail Fin pivoting at the tail root
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, 0, -0.40);
+    group.add(tailPivot);
+
+    const tailLobeGeo = new THREE.ConeGeometry(0.17, 0.42, 4);
+    tailLobeGeo.rotateX(Math.PI / 2);
+    tailLobeGeo.translate(0, 0, -0.21);
+
+    const upperLobe = new THREE.Mesh(tailLobeGeo, finMat);
+    upperLobe.scale.set(0.18, 0.92, 1.0);
+    upperLobe.rotation.x = 0.26;
+    tailPivot.add(upperLobe);
+
+    const lowerLobe = new THREE.Mesh(tailLobeGeo, finMat);
+    lowerLobe.scale.set(0.18, 0.92, 1.0);
+    lowerLobe.rotation.x = -0.26;
+    tailPivot.add(lowerLobe);
+
+    const accentHex = isJade ? 0x5de0c8 : 0xf4d06f;
+    const ribbon = this.createDanceRibbon(10, 0.22, accentHex, 0.72);
+
+    return {
+      group,
+      tailPivot,
+      leftFin,
+      rightFin,
+      dir,
+      phase,
+      accentHex,
+      ribbon,
+    };
+  }
+
+  private evalKoiPosition(
+    t: number,
+    rowZ: number,
+    halfSpan: number,
+    dir: 1 | -1,
+    phase: number,
+    out: THREE.Vector3,
+  ): THREE.Vector3 {
+    const startX = dir === 1 ? -halfSpan - 0.6 : halfSpan + 0.6;
+    const endX = -startX;
+    const x = startX + (endX - startX) * t;
+    const leap = Math.abs(Math.sin(t * Math.PI * 2.5 + phase));
+    const y = 0.55 + leap * 0.55;
+    const z = rowZ + dir * Math.sin(t * Math.PI * 2.5) * 0.36;
+    return out.set(x, y, z);
+  }
+
+  private evalSwordPosition(
+    t: number,
+    colX: number,
+    halfSpan: number,
+    phaseOffset: number,
+    out: THREE.Vector3,
+  ): THREE.Vector3 {
+    const startZ = halfSpan + 0.6;
+    const endZ = -halfSpan - 0.6;
+    const angle = t * Math.PI * 4.5 + phaseOffset;
+    const x = colX + Math.cos(angle) * 0.42;
+    const y = 0.62 + Math.sin(angle * 2) * 0.35;
+    const z = startZ + (endZ - startZ) * t + Math.sin(angle) * 0.22;
+    return out.set(x, y, z);
+  }
+
+  private positionRowKoiEntry(
+    entry: RowKoiDanceEntry,
+    t: number,
+    resetRibbons = false,
+  ): void {
+    const fadeIn = Math.min(1, t / 0.14);
+    const fadeOut = Math.min(1, (1 - t) / 0.18);
+    const env = Math.max(0.01, Math.min(fadeIn, fadeOut));
+
+    const crestPulse = Math.sin(t * Math.PI);
+    entry.waterCrestMat.opacity = 0.44 * crestPulse;
+    entry.waterCrestMesh.scale.set(0.85 + 0.18 * crestPulse, 1, 0.72 + 0.48 * crestPulse);
+
+    const eps = 0.004;
+    const tPrev = Math.max(0, t - eps);
+    const tNext = Math.min(1, t + eps);
+
+    for (const koi of entry.kois) {
+      const pos = this.evalKoiPosition(
+        t,
+        entry.rowZ,
+        entry.halfSpan,
+        koi.dir,
+        koi.phase,
+        this.tmpDancePosA,
+      );
+      koi.group.position.copy(pos);
+
+      this.evalKoiPosition(tPrev, entry.rowZ, entry.halfSpan, koi.dir, koi.phase, this.tmpDancePosB);
+      const px = this.tmpDancePosB.x;
+      const py = this.tmpDancePosB.y;
+      const pz = this.tmpDancePosB.z;
+      this.evalKoiPosition(tNext, entry.rowZ, entry.halfSpan, koi.dir, koi.phase, this.tmpDancePosB);
+
+      const vx = this.tmpDancePosB.x - px;
+      const vy = this.tmpDancePosB.y - py;
+      const vz = this.tmpDancePosB.z - pz;
+      const yaw = Math.atan2(vx, vz);
+      const horiz = Math.max(0.0001, Math.hypot(vx, vz));
+      const pitch = THREE.MathUtils.clamp(-Math.atan2(vy, horiz), -0.58, 0.58);
+      const roll = -koi.dir * Math.cos(t * Math.PI * 2.5 + koi.phase) * 0.24;
+
+      koi.group.rotation.set(pitch, yaw, roll);
+      koi.group.scale.setScalar(env);
+
+      // Smooth caudal tail wag & delicate pectoral fin flutter
+      koi.tailPivot.rotation.y = Math.sin(entry.elapsed * 24 + koi.phase) * 0.55;
+      const finFlutter = Math.sin(entry.elapsed * 16 + koi.phase) * 0.18;
+      koi.leftFin.rotation.z = 1.24 + finFlutter;
+      koi.rightFin.rotation.z = -1.24 - finFlutter;
+
+      this.updateDanceRibbon(
+        koi.ribbon,
+        pos.x,
+        pos.y - 0.04,
+        pos.z,
+        env,
+        resetRibbons,
+      );
+    }
+  }
+
+  private positionColSwordEntry(
+    entry: ColSwordDanceEntry,
+    t: number,
+    resetRibbons = false,
+  ): void {
+    const fadeIn = Math.min(1, t / 0.12);
+    const fadeOut = Math.min(1, (1 - t) / 0.18);
+    const env = Math.max(0.01, Math.min(fadeIn, fadeOut));
+
+    const streakPulse = Math.sin(t * Math.PI);
+    entry.slashStreakMat.opacity = 0.5 * streakPulse;
+    entry.slashStreakMesh.scale.set(0.68 + 0.55 * streakPulse, 1, 0.88 + 0.15 * streakPulse);
+
+    const eps = 0.004;
+    const tPrev = Math.max(0, t - eps);
+    const tNext = Math.min(1, t + eps);
+
+    for (const sword of entry.swords) {
+      const pos = this.evalSwordPosition(
+        t,
+        entry.colX,
+        entry.halfSpan,
+        sword.phaseOffset,
+        this.tmpDancePosA,
+      );
+      sword.group.position.copy(pos);
+
+      this.evalSwordPosition(tPrev, entry.colX, entry.halfSpan, sword.phaseOffset, this.tmpDancePosB);
+      const px = this.tmpDancePosB.x;
+      const py = this.tmpDancePosB.y;
+      const pz = this.tmpDancePosB.z;
+      this.evalSwordPosition(tNext, entry.colX, entry.halfSpan, sword.phaseOffset, this.tmpDancePosB);
+
+      this.tmpVec3.set(
+        this.tmpDancePosB.x - px,
+        this.tmpDancePosB.y - py,
+        this.tmpDancePosB.z - pz,
+      );
+      if (this.tmpVec3.lengthSq() < 1e-8) {
+        this.tmpVec3.set(0, 0, -1);
+      } else {
+        this.tmpVec3.normalize();
+      }
+
+      this.tmpQuat.setFromUnitVectors(this.upAxis, this.tmpVec3);
+      this.tmpRollQuat.setFromAxisAngle(this.upAxis, entry.elapsed * 14 + sword.phaseOffset);
+      sword.group.quaternion.copy(this.tmpQuat).multiply(this.tmpRollQuat);
+      sword.group.scale.setScalar(1.18 * env);
+
+      this.updateDanceRibbon(
+        sword.ribbon,
+        pos.x,
+        pos.y,
+        pos.z,
+        env,
+        resetRibbons,
+      );
+    }
+  }
+
+  private updateLineClearDances(dt: number): void {
+    // 1. Update Row Clear Twin Spirit Koi Fish Dances
+    for (let i = this.rowKoiDances.length - 1; i >= 0; i -= 1) {
+      const entry = this.rowKoiDances[i];
+      entry.elapsed += dt;
+      if (entry.elapsed >= entry.duration) {
+        this.scene?.remove(entry.root);
+        this.disposeDanceSubtree(entry.root);
+        this.rowKoiDances.splice(i, 1);
+        continue;
+      }
+
+      const t = entry.elapsed / entry.duration;
+      this.positionRowKoiEntry(entry, t, false);
+
+      entry.dropletTimer += dt;
+      if (entry.dropletTimer >= 0.095) {
+        entry.dropletTimer = 0;
+        for (const koi of entry.kois) {
+          this.vfx.spawnBurst3D(
+            koi.group.position.x,
+            koi.group.position.y - 0.04,
+            koi.group.position.z,
+            3,
+            koi.accentHex,
+            2.1,
+          );
+        }
+      }
+
+      entry.rippleTimer += dt;
+      if (entry.rippleTimer >= 0.24) {
+        entry.rippleTimer = 0;
+        const leadKoi = entry.kois[0];
+        this.vfx.spawnShockwave3D(
+          leadKoi.group.position.x,
+          0.16,
+          entry.rowZ,
+          1.15,
+          t < 0.5 ? 0x5de0c8 : 0xf4d06f,
+        );
+        this.vfx.spawnFloatingPetals3D(
+          leadKoi.group.position.x,
+          0.34,
+          entry.rowZ,
+          0.75,
+          2,
+          0xffdf9a,
+        );
+      }
+    }
+
+    // 2. Update Column Clear Triple Flying Sword Dances
+    for (let i = this.colSwordDances.length - 1; i >= 0; i -= 1) {
+      const entry = this.colSwordDances[i];
+      entry.elapsed += dt;
+      if (entry.elapsed >= entry.duration) {
+        this.scene?.remove(entry.root);
+        this.disposeDanceSubtree(entry.root);
+        this.colSwordDances.splice(i, 1);
+        continue;
+      }
+
+      const t = entry.elapsed / entry.duration;
+      this.positionColSwordEntry(entry, t, false);
+
+      entry.sparkTimer += dt;
+      if (entry.sparkTimer >= 0.085) {
+        entry.sparkTimer = 0;
+        for (const sword of entry.swords) {
+          this.vfx.spawnBurst3D(
+            sword.group.position.x,
+            sword.group.position.y,
+            sword.group.position.z,
+            3,
+            sword.sparkHex,
+            2.6,
+          );
+        }
+      }
+
+      entry.shockwaveTimer += dt;
+      if (entry.shockwaveTimer >= 0.22) {
+        entry.shockwaveTimer = 0;
+        const leadZ = entry.swords[1].group.position.z;
+        this.vfx.spawnShockwave3D(entry.colX, 0.2, leadZ, 1.35, 0xf6d365);
+        this.vfx.spawnShockwave3D(entry.colX, 0.24, leadZ, 0.96, 0x5ec9a7);
+      }
+    }
+  }
+
+  private disposeDanceSubtree(root: THREE.Object3D): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
+        if (obj.geometry) geometries.add(obj.geometry);
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (mat) materials.add(mat);
+        }
+      }
+    });
+    for (const geo of geometries) {
+      geo.dispose();
+    }
+    for (const mat of materials) {
+      mat.dispose();
+    }
+    root.clear();
+  }
+
+  private clearLineClearDances(): void {
+    for (const entry of this.rowKoiDances) {
+      this.scene?.remove(entry.root);
+      this.disposeDanceSubtree(entry.root);
+    }
+    this.rowKoiDances.length = 0;
+
+    for (const entry of this.colSwordDances) {
+      this.scene?.remove(entry.root);
+      this.disposeDanceSubtree(entry.root);
+    }
+    this.colSwordDances.length = 0;
+  }
+
   /** Subscribe to tile tap events via direct canvas pointerdown raycasting. */
   onTileTap(handler: (tileId: number) => void): () => void {
     this.tapHandlers.add(handler);
@@ -3929,6 +4696,7 @@ export class ThreeGameRenderer {
         this.updatePortals(dt);
         this.updateMirrors(dt);
         this.updateLinkCords(dt);
+        this.updateLineClearDances(dt);
         this.updateBackdropAndAmbient(dt);
         this.updateBreakthroughEmblem(dt);
         this.updateBossAndFinale(dt);
@@ -4580,8 +5348,9 @@ export class ThreeGameRenderer {
       this.bossEphemeralTimer = Math.max(0, this.bossEphemeralTimer - dt);
     }
 
-    const wantVisible =
-      !this.bossShattered && (this.isBossStage || this.bossEphemeralTimer > 0 || this.bossFinaleActive);
+    // Keep static background 3D Spirit Guardian hidden during normal Boss patrol (AppShell renders the roaming Boss actor);
+    // only reveal during the active Boss Defeat Sword-Array Finale so finale shatter & counter-strike origins stay intact.
+    const wantVisible = !this.bossShattered && this.bossFinaleActive;
     const fadeSpeed = wantVisible ? 5.2 : 2.6;
     const targetOpacity = wantVisible ? 1 : 0;
     if (this.bossOpacity < targetOpacity) {
@@ -4932,6 +5701,7 @@ export class ThreeGameRenderer {
     this.portalVisuals.length = 0;
     this.clearMirrors();
     this.clearLinkCords();
+    this.clearLineClearDances();
     this.biomeAnimators.length = 0;
     this.bossFinaleActive = false;
     this.bossFinaleOnComplete = undefined;

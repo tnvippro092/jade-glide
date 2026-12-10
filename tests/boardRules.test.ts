@@ -565,4 +565,66 @@ describe('boardRules', () => {
     expect(noDeadlock.lockedTileId).toBeNull();
     expect(getValidMoveIds(noDeadlock.nextBoard)).toEqual([1]);
   });
+
+  it('detects clearedRows and clearedCols accurately on row clear, column clear, cross clear, and partial clear', () => {
+    // 3x3 board:
+    // Row 0: Tile 1 (0,0) 'up', Tile 2 (0,1) 'up', Seal 9 (0,2)
+    // Row 1: Tile 3 (1,0) 'left'
+    // Row 2: Tile 4 (2,0) 'down', Tile 5 (2,2) 'right'
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+        makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+        makeTile({ id: 9, row: 0, col: 2, dir: null, kind: 'seal', color: 'gold', sealColor: 'gold' }),
+        makeTile({ id: 3, row: 1, col: 0, dir: 'left' }),
+        makeTile({ id: 4, row: 2, col: 0, dir: 'down' }),
+        makeTile({ id: 5, row: 2, col: 2, dir: 'right' }),
+      ],
+    };
+
+    // Non-cleared tap has empty clearedRows and clearedCols
+    const invalidOutcome = applyTileTap(board, 999);
+    expect(invalidOutcome.clearedRows).toEqual([]);
+    expect(invalidOutcome.clearedCols).toEqual([]);
+
+    // Clearing Tile 1 at (0,0): Row 0 still has Tile 2, Col 0 still has Tiles 3 & 4 -> neither cleared!
+    const step1 = applyTileTap(board, 1);
+    expect(step1.status).toBe('cleared');
+    expect(step1.clearedRows).toEqual([]);
+    expect(step1.clearedCols).toEqual([]);
+
+    // Clearing Tile 2 at (0,1): last arrow in Row 0 (even with Seal 9 in Row 0) AND last arrow in Col 1 -> cross clear!
+    const step2 = applyTileTap(step1.nextBoard, 2);
+    expect(step2.status).toBe('cleared');
+    expect(step2.clearedRows).toEqual([0]);
+    expect(step2.clearedCols).toEqual([1]);
+
+    // Clearing Tile 3 at (1,0): last arrow in Row 1, but Col 0 still has Tile 4 -> row-only clear!
+    const step3 = applyTileTap(step2.nextBoard, 3);
+    expect(step3.status).toBe('cleared');
+    expect(step3.clearedRows).toEqual([1]);
+    expect(step3.clearedCols).toEqual([]);
+
+    // Clearing Tile 4 at (2,0): Row 2 still has Tile 5, but Col 0 now has 0 arrows -> col-only clear!
+    const step4 = applyTileTap(step3.nextBoard, 4);
+    expect(step4.status).toBe('cleared');
+    expect(step4.clearedRows).toEqual([]);
+    expect(step4.clearedCols).toEqual([0]);
+
+    // Linked twins clearing two distinct rows and columns return sorted ascending deduplicated arrays
+    const twinBoard: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 10, row: 2, col: 2, dir: 'right', linkedId: 11 }),
+        makeTile({ id: 11, row: 0, col: 1, dir: 'up', linkedId: 10 }),
+      ],
+    };
+    const twinOutcome = applyTileTap(twinBoard, 10);
+    expect(twinOutcome.status).toBe('cleared');
+    expect(twinOutcome.clearedRows).toEqual([0, 2]);
+    expect(twinOutcome.clearedCols).toEqual([1, 2]);
+  });
 });

@@ -315,6 +315,7 @@ export function loadProgress(storage?: StorageReader): PlayerProgress {
     relics: sanitizeRelics(parsed.relics, defaults.relics),
     locale: readLocale(parsed.locale, defaults.locale),
     soundEnabled: readBool(parsed.soundEnabled, defaults.soundEnabled),
+    musicEnabled: readBool(parsed.musicEnabled, defaults.musicEnabled),
     hapticsEnabled: readBool(parsed.hapticsEnabled, defaults.hapticsEnabled),
     stats: sanitizeStats(parsed.stats, defaults.stats),
     weeklyLeague: sanitizeWeeklyLeague(parsed.weeklyLeague, defaults.weeklyLeague!),

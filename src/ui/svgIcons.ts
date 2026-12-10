@@ -355,6 +355,29 @@ export function renderSettingsSvg(): string {
   `;
 }
 
+/** Musical note icon for background music toggle (with diagonal slash when muted). */
+export function renderMusicSvg(enabled: boolean): string {
+  const noteStroke = enabled ? '#2D6A56' : '#7A8E88';
+  const noteFill = enabled ? '#4B947C' : '#A9B9B3';
+  const slash = enabled
+    ? ''
+    : `
+      <path d="M4.2 4.2 L19.8 19.8" stroke="#F9FBFA" stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M4.2 4.2 L19.8 19.8" stroke="#B84330" stroke-width="2" stroke-linecap="round"/>
+    `;
+  return `
+    <svg class="icon-svg music-svg${enabled ? '' : ' is-muted'}" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <g opacity="${enabled ? '1' : '0.62'}">
+        <path d="M9.5 16.8 V6.6 L18.5 4.8 V14.8" stroke="${noteStroke}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M9.5 9.8 L18.5 8" stroke="${noteStroke}" stroke-width="1.7" stroke-linecap="round"/>
+        <ellipse cx="7.2" cy="17.2" rx="2.6" ry="2" fill="${noteFill}" stroke="${noteStroke}" stroke-width="1.5"/>
+        <ellipse cx="16.2" cy="15.2" rx="2.6" ry="2" fill="${noteFill}" stroke="${noteStroke}" stroke-width="1.5"/>
+      </g>
+      ${slash}
+    </svg>
+  `;
+}
+
 /** Checkmark SVG for completed stepping stones and achievements. */
 export function renderCheckSvg(): string {
   return `

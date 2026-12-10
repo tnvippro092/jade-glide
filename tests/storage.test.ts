@@ -261,4 +261,34 @@ describe('StorageService (Review Focus #2)', () => {
     expect(migrated.subTier).toBe(3);
     expect(migrated.relics).toEqual({ gourd: 0, compass: 0, bell: 0 });
   });
+
+  it('migrates legacy saves missing musicEnabled to true and persists musicEnabled cleanly', () => {
+    const legacyNoMusic = createMemoryStorage({
+      [PROGRESS_STORAGE_KEY]: JSON.stringify({
+        highestLevel: 12,
+        soundEnabled: false,
+      }),
+    });
+    const migrated = loadProgress(legacyNoMusic);
+    expect(migrated.highestLevel).toBe(12);
+    expect(migrated.soundEnabled).toBe(false);
+    expect(migrated.musicEnabled).toBe(true);
+
+    // Wrong-typed musicEnabled falls back to true
+    const dirtyMusic = createMemoryStorage({
+      [PROGRESS_STORAGE_KEY]: JSON.stringify({
+        musicEnabled: 'muted',
+      }),
+    });
+    expect(loadProgress(dirtyMusic).musicEnabled).toBe(true);
+
+    // Round-trip musicEnabled: false cleanly
+    const storage = createMemoryStorage();
+    const muted = {
+      ...createInitialProgress('vi'),
+      musicEnabled: false,
+    };
+    saveProgress(muted, storage);
+    expect(loadProgress(storage).musicEnabled).toBe(false);
+  });
 });

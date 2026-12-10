@@ -1198,4 +1198,218 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     expect(cachedMatDisposeSpy).toHaveBeenCalled();
     expect(internal.countdownBadgeMaterials.size).toBe(0);
   });
+
+  it('safely handles playRowKoiDance([0, 2]) and playColSwordDance([1]) in headless mode before WebGL init', () => {
+    const renderer = new ThreeGameRenderer();
+    const internal = renderer as unknown as {
+      vfx: VfxPool3D;
+    };
+
+    expect(() => {
+      renderer.playRowKoiDance([]);
+      renderer.playColSwordDance([]);
+      expect(internal.vfx.getActiveParticleCount()).toBe(0);
+      expect(internal.vfx.getActiveShockwaveCount()).toBe(0);
+
+      renderer.playRowKoiDance([0, 2]);
+      expect(internal.vfx.getActiveParticleCount()).toBeGreaterThan(0);
+      expect(internal.vfx.getActiveShockwaveCount()).toBeGreaterThanOrEqual(6);
+
+      renderer.playColSwordDance([1]);
+      expect(internal.vfx.getActiveShockwaveCount()).toBeGreaterThanOrEqual(9);
+      expect(internal.vfx.shakeIntensity).toBeGreaterThan(0);
+
+      renderer.destroy();
+    }).not.toThrow();
+  });
+
+  it('spawns, animates, emits VFX, and cleanly disposes 3D Twin Spirit Koi (row clear) and 3D Triple Flying Sword (col clear) spectacles', () => {
+    const renderer = new ThreeGameRenderer();
+    const scene = new THREE.Scene();
+
+    const internal = renderer as unknown as {
+      scene: THREE.Scene | null;
+      vfx: VfxPool3D;
+      currentBoardRows: number;
+      currentBoardCols: number;
+      rowKoiDances: Array<{
+        row: number;
+        rowZ: number;
+        elapsed: number;
+        duration: number;
+        root: THREE.Group;
+        kois: [
+          { group: THREE.Group; tailPivot: THREE.Group; dir: 1 | -1 },
+          { group: THREE.Group; tailPivot: THREE.Group; dir: 1 | -1 },
+        ];
+      }>;
+      colSwordDances: Array<{
+        col: number;
+        colX: number;
+        elapsed: number;
+        duration: number;
+        root: THREE.Group;
+        swords: [
+          { group: THREE.Group },
+          { group: THREE.Group },
+          { group: THREE.Group },
+        ];
+      }>;
+      updateLineClearDances: (dt: number) => void;
+    };
+
+    internal.scene = scene;
+    internal.currentBoardRows = 4;
+    internal.currentBoardCols = 4;
+
+    // 1. Trigger Row Clear Twin Spirit Koi Dance on rows [0, 2] & Column Clear Triple Flying Sword Dance on col [1]
+    renderer.playRowKoiDance([0, 2]);
+    renderer.playColSwordDance([1]);
+
+    expect(internal.rowKoiDances).toHaveLength(2);
+    expect(internal.colSwordDances).toHaveLength(1);
+    expect(scene.children).toHaveLength(3);
+
+    const koiDance0 = internal.rowKoiDances[0];
+    const [jadeKoi, vermilionKoi] = koiDance0.kois;
+    expect(jadeKoi.dir).toBe(1);
+    expect(vermilionKoi.dir).toBe(-1);
+
+    const swordDance0 = internal.colSwordDances[0];
+    expect(swordDance0.swords).toHaveLength(3);
+    for (const s of swordDance0.swords) {
+      // Built via createFlyingSwordGroup (blade, aura, guard, grip, pommel)
+      expect(s.group.children).toHaveLength(5);
+    }
+
+    // Record initial positions & collect geometry/material disposal spies
+    const jadeStartX = jadeKoi.group.position.x;
+    const vermilionStartX = vermilionKoi.group.position.x;
+    const sword0StartZ = swordDance0.swords[0].group.position.z;
+
+    const koiGeos = new Set<THREE.BufferGeometry>();
+    const koiMats = new Set<THREE.Material>();
+    koiDance0.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        koiGeos.add(obj.geometry);
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => koiMats.add(m));
+      }
+    });
+    const swordGeos = new Set<THREE.BufferGeometry>();
+    const swordMats = new Set<THREE.Material>();
+    swordDance0.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        swordGeos.add(obj.geometry);
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => swordMats.add(m));
+      }
+    });
+
+    const koiGeoSpies = Array.from(koiGeos).map((g) => vi.spyOn(g, 'dispose'));
+    const koiMatSpies = Array.from(koiMats).map((m) => vi.spyOn(m, 'dispose'));
+    const swordGeoSpies = Array.from(swordGeos).map((g) => vi.spyOn(g, 'dispose'));
+    const swordMatSpies = Array.from(swordMats).map((m) => vi.spyOn(m, 'dispose'));
+
+    // 2. Step mid-dance (~0.35s) and verify choreography, tail wag, helix sweep, and continuous VFX emission
+    internal.vfx.reset();
+    for (let step = 0; step < 7; step += 1) {
+      internal.updateLineClearDances(0.05);
+    }
+
+    expect(jadeKoi.group.position.x).toBeGreaterThan(jadeStartX + 0.8);
+    expect(vermilionKoi.group.position.x).toBeLessThan(vermilionStartX - 0.8);
+    expect(jadeKoi.group.position.y).toBeGreaterThanOrEqual(0.55);
+    expect(Math.abs(jadeKoi.tailPivot.rotation.y)).toBeGreaterThan(0.05);
+
+    expect(swordDance0.swords[0].group.position.z).toBeLessThan(sword0StartZ - 0.8);
+    expect(swordDance0.swords[0].group.position.y).toBeGreaterThan(0.2);
+
+    expect(internal.vfx.getActiveParticleCount()).toBeGreaterThan(0);
+    expect(internal.vfx.getActiveShockwaveCount()).toBeGreaterThan(0);
+
+    // 3. Advance past full duration (~1.25s total) -> auto-removed & cleanly disposed
+    for (let step = 0; step < 18; step += 1) {
+      internal.updateLineClearDances(0.05);
+    }
+
+    expect(internal.rowKoiDances).toHaveLength(0);
+    expect(internal.colSwordDances).toHaveLength(0);
+    expect(scene.children).toHaveLength(0);
+
+    for (const spy of [...koiGeoSpies, ...koiMatSpies, ...swordGeoSpies, ...swordMatSpies]) {
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+
+    // 4. Mid-animation destroy() cleanly disposes active spectacles without leaks
+    renderer.playRowKoiDance([1]);
+    renderer.playColSwordDance([2]);
+    expect(internal.rowKoiDances).toHaveLength(1);
+    expect(internal.colSwordDances).toHaveLength(1);
+
+    const destroyMeshes: THREE.Mesh[] = [];
+    internal.rowKoiDances[0].root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) destroyMeshes.push(obj);
+    });
+    internal.colSwordDances[0].root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) destroyMeshes.push(obj);
+    });
+    const destroyGeoSpy = vi.spyOn(destroyMeshes[0].geometry, 'dispose');
+    const destroySwordGeoSpy = vi.spyOn(destroyMeshes[destroyMeshes.length - 1].geometry, 'dispose');
+
+    renderer.destroy();
+    expect(internal.rowKoiDances).toHaveLength(0);
+    expect(internal.colSwordDances).toHaveLength(0);
+    expect(destroyGeoSpy).toHaveBeenCalledTimes(1);
+    expect(destroySwordGeoSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps static 3D Spirit Guardian hidden during normal Boss patrol while preserving aerial counter-strike lightning origin', () => {
+    const renderer = new ThreeGameRenderer();
+    const scene = new THREE.Scene();
+    const rig = createSpiritGuardianRig({ porcelainVeinTex: null, brushedGoldTex: null });
+    scene.add(rig.root);
+
+    const internal = renderer as unknown as {
+      scene: THREE.Scene;
+      spiritGuardian: ReturnType<typeof createSpiritGuardianRig>;
+      vfx: VfxPool3D;
+      updateBossAndFinale: (dt: number) => void;
+    };
+    internal.scene = scene;
+    internal.spiritGuardian = rig;
+
+    const bossBoard = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        {
+          id: 1,
+          row: 1,
+          col: 1,
+          dir: 'up' as const,
+          color: 'jade' as const,
+          kind: 'arrow' as const,
+          frozen: 0,
+          spinner: false,
+          bossLocked: true,
+        },
+      ],
+    };
+
+    renderer.loadBoard(bossBoard, undefined, { isBossStage: true });
+    for (let i = 0; i < 10; i += 1) {
+      internal.updateBossAndFinale(0.016);
+      expect(rig.root.visible).toBe(false);
+    }
+
+    // Counter-strike lightning still fires cleanly from the upper-center aerial origin
+    renderer.animateBossCounterStrike(1, bossBoard);
+    expect(internal.vfx.getActiveLightningArcCount()).toBeGreaterThanOrEqual(3);
+    const arc = internal.vfx.getLightningArcs().find((a) => a.active)!;
+    expect(arc.y1).toBeGreaterThan(2.0);
+    expect(rig.root.visible).toBe(false);
+
+    renderer.destroy();
+  });
 });

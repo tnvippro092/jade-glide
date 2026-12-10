@@ -175,6 +175,7 @@ export function createInitialProgress(locale: Locale = 'vi', now?: Date): Player
     relics: { gourd: 0, compass: 0, bell: 0 },
     locale,
     soundEnabled: true,
+    musicEnabled: true,
     hapticsEnabled: true,
     stats: {
       levelsCompleted: 0,

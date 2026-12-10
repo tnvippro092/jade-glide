@@ -257,6 +257,7 @@ export interface PlayerProgress {
   relics: RelicLevels;
   locale: Locale;
   soundEnabled: boolean;
+  musicEnabled: boolean;
   hapticsEnabled: boolean;
   stats: PlayerStats;
   weeklyLeague?: WeeklyLeagueProgress;

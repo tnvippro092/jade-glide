@@ -1,5 +1,6 @@
 import { AdService } from '../core/ads/AdService';
 import { AudioEngine } from '../core/audio/AudioEngine';
+import { MusicEngine, type MusicMode } from '../core/audio/MusicEngine';
 import { HapticsService } from '../core/haptics/HapticsService';
 import { type LeaderboardAdapter, PlayGamesAdapter } from '../core/leaderboard/PlayGamesAdapter';
 import {
@@ -154,6 +155,8 @@ export type SessionEvent =
       praise: PraiseFeedback | null;
       lightningStrikeIds: number[];
       usedPortalId: number | null;
+      clearedRows: number[];
+      clearedCols: number[];
     }
   | { type: 'tile_blocked'; tileId: number; dir: Direction; hearts: number }
   | { type: 'tile_frozen_tap'; tileId: number }
@@ -190,6 +193,7 @@ export type SessionEvent =
 export interface GameSessionDependencies {
   ads?: AdService;
   audio?: AudioEngine;
+  music?: MusicEngine;
   haptics?: HapticsService;
   leaderboard?: LeaderboardAdapter;
   storageReader?: StorageReader;
@@ -268,6 +272,7 @@ function resolvePraiseFeedback(combo: number, newlyFreedCount: number): PraiseFe
 export class GameSession {
   readonly ads: AdService;
   readonly audio: AudioEngine;
+  readonly music: MusicEngine;
   readonly haptics: HapticsService;
   readonly leaderboard: LeaderboardAdapter;
 
@@ -333,10 +338,12 @@ export class GameSession {
 
     this.ads = deps.ads ?? new AdService();
     this.audio = deps.audio ?? new AudioEngine(this.progress.soundEnabled);
+    this.music = deps.music ?? new MusicEngine(this.progress.musicEnabled);
     this.haptics = deps.haptics ?? new HapticsService({ enabled: this.progress.hapticsEnabled });
     this.leaderboard = deps.leaderboard ?? new PlayGamesAdapter();
 
     this.audio.setEnabled(this.progress.soundEnabled);
+    this.music.setEnabled(this.progress.musicEnabled);
     this.haptics.setEnabled(this.progress.hapticsEnabled);
 
     const initialDef = generateLevel(this.progress.highestLevel);
@@ -408,6 +415,7 @@ export class GameSession {
   setInitialProgress(progress: PlayerProgress): void {
     this.progress = cloneProgressPayload(progress);
     this.audio.setEnabled(this.progress.soundEnabled);
+    this.music.setEnabled(this.progress.musicEnabled);
     this.haptics.setEnabled(this.progress.hapticsEnabled);
     this.persistProgress();
     this.emit({ type: 'progress_changed', progress: this.getProgress() });
@@ -540,6 +548,7 @@ export class GameSession {
       this.mascotMood = this.hearts <= 1 ? 'worried' : 'idle';
       this.audio.playBlocked();
       this.haptics.error();
+      this.music.setTension(this.combo, this.feverActive);
 
       if (target.dir) {
         this.emit({
@@ -552,6 +561,7 @@ export class GameSession {
 
       if (this.hearts === 0) {
         this.status = 'lost';
+        this.music.setTension(this.combo, this.feverActive);
         this.emit({ type: 'level_lost', levelId: this.levelDef.id });
       }
 
@@ -610,6 +620,14 @@ export class GameSession {
     }
 
     this.audio.playClear(this.combo);
+    if (outcome.clearedRows.length > 0 && outcome.clearedCols.length > 0) {
+      this.audio.playLineClearSpectacle('both');
+    } else if (outcome.clearedRows.length > 0) {
+      this.audio.playLineClearSpectacle('koi');
+    } else if (outcome.clearedCols.length > 0) {
+      this.audio.playLineClearSpectacle('sword');
+    }
+    this.music.setTension(this.combo, this.feverActive);
     this.haptics.light();
     if (
       outcome.thawedIds.length > 0 ||
@@ -691,11 +709,13 @@ export class GameSession {
       this.completeLevelWin(nowMs);
     } else if (lostFromCountdown) {
       this.mascotMood = 'worried';
+      this.music.setTension(this.combo, this.feverActive);
     } else if (deadlocked) {
       this.status = 'deadlocked';
       this.combo = 0;
       this.comboRemainingMs = 0;
       this.mascotMood = 'worried';
+      this.music.setTension(this.combo, this.feverActive);
     } else if (countdownExploded) {
       this.mascotMood = 'worried';
     } else if (feverJustStarted) {
@@ -718,6 +738,8 @@ export class GameSession {
       praise: this.lastPraise ? { ...this.lastPraise } : null,
       lightningStrikeIds: [...outcome.lightningStrikeIds],
       usedPortalId: outcome.usedPortalId,
+      clearedRows: [...outcome.clearedRows],
+      clearedCols: [...outcome.clearedCols],
     });
 
     if (feverJustStarted) {
@@ -768,6 +790,7 @@ export class GameSession {
         if (this.mascotMood === 'fever') {
           this.mascotMood = this.hearts <= 1 ? 'worried' : this.combo > 0 ? 'happy' : 'idle';
         }
+        this.music.setTension(this.combo, this.feverActive);
         this.emit({ type: 'fever_ended' });
       }
     }
@@ -780,6 +803,7 @@ export class GameSession {
         if (!this.feverActive) {
           this.mascotMood = this.hearts === 1 ? 'worried' : 'idle';
         }
+        this.music.setTension(this.combo, this.feverActive);
         this.emit({ type: 'combo_expired' });
       }
     }
@@ -850,6 +874,7 @@ export class GameSession {
         this.status === 'deadlocked' ? 'worried' : this.hearts <= 1 ? 'worried' : 'idle';
 
       this.haptics.light();
+      this.music.setTension(this.combo, this.feverActive);
       this.emit({ type: 'undo', board: cloneBoard(this.board) });
       return true;
     } finally {
@@ -1434,6 +1459,23 @@ export class GameSession {
     return next;
   }
 
+  setMusicEnabled(enabled: boolean): void {
+    this.music.setEnabled(enabled);
+    this.progress = {
+      ...this.progress,
+      musicEnabled: enabled,
+    };
+    this.persistProgress();
+    this.emit({ type: 'progress_changed', progress: this.getProgress() });
+  }
+
+  setMusicContext(mode: MusicMode, levelId?: number): void {
+    this.music.setContext(mode, levelId);
+    if (mode === 'home') {
+      this.music.setTension(0, false);
+    }
+  }
+
   toggleHaptics(): boolean {
     const next = !this.progress.hapticsEnabled;
     this.haptics.setEnabled(next);
@@ -1504,6 +1546,9 @@ export class GameSession {
     this.feverRemainingMs = 0;
     this.feverTriggeredThisLevel = false;
     this.hammerMode = false;
+
+    this.music.setContext(def.isBossStage ? 'boss' : 'stage', def.id);
+    this.music.setTension(0, false);
   }
 
   private getComboWindowMs(): number {
@@ -1519,6 +1564,7 @@ export class GameSession {
     this.mascotMood = this.isBreakthroughTrial ? 'ascend' : 'ecstatic';
     this.comboRemainingMs = 0;
     this.feverRemainingMs = 0;
+    this.music.setTension(this.combo, this.feverActive);
 
     const endMs = nowMs ?? this.now();
     const durationSec = Math.max(0.1, (endMs - this.levelStartMs) / 1000);
