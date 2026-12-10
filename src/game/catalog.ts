@@ -1,6 +1,9 @@
 import type {
   AchievementId,
+  DragonEvolutionStage,
   RealmId,
+  RelicId,
+  RelicLevels,
   ThemeId,
   TileColor,
   TrailId,
@@ -56,14 +59,14 @@ export interface AchievementDef {
 /** Spirit Stone price for one Phù Hộ Mệnh (Streak Freeze). */
 export const STREAK_FREEZE_COST = 120;
 
-/** Eight major Xianxia cultivation realms from Luyện Khí (0) to Phi Thăng (7). */
+/** Twelve major Xianxia cultivation realms from Luyện Khí (0) to Chí Tôn Tiên Đế (11). */
 export const REALMS: readonly RealmDef[] = [
   {
     id: 0,
     nameVi: 'Luyện Khí',
     nameEn: 'Qi Gathering',
     themeId: 'jade',
-    qiPerSubTier: 120,
+    qiPerSubTier: 140,
     accentHex: '#4B947C',
     accentColor: 0x4b947c,
   },
@@ -72,7 +75,7 @@ export const REALMS: readonly RealmDef[] = [
     nameVi: 'Trúc Cơ',
     nameEn: 'Foundation',
     themeId: 'azure',
-    qiPerSubTier: 180,
+    qiPerSubTier: 210,
     accentHex: '#5C93B8',
     accentColor: 0x5c93b8,
   },
@@ -81,7 +84,7 @@ export const REALMS: readonly RealmDef[] = [
     nameVi: 'Kim Đan',
     nameEn: 'Golden Core',
     themeId: 'gold',
-    qiPerSubTier: 260,
+    qiPerSubTier: 300,
     accentHex: '#C59B52',
     accentColor: 0xc59b52,
   },
@@ -90,7 +93,7 @@ export const REALMS: readonly RealmDef[] = [
     nameVi: 'Nguyên Anh',
     nameEn: 'Nascent Soul',
     themeId: 'violet',
-    qiPerSubTier: 360,
+    qiPerSubTier: 420,
     accentHex: '#8E6D98',
     accentColor: 0x8e6d98,
   },
@@ -99,7 +102,7 @@ export const REALMS: readonly RealmDef[] = [
     nameVi: 'Hóa Thần',
     nameEn: 'Spirit Severing',
     themeId: 'crimson',
-    qiPerSubTier: 480,
+    qiPerSubTier: 560,
     accentHex: '#B85D5B',
     accentColor: 0xb85d5b,
   },
@@ -108,29 +111,124 @@ export const REALMS: readonly RealmDef[] = [
     nameVi: 'Luyện Hư',
     nameEn: 'Void Refining',
     themeId: 'indigo',
-    qiPerSubTier: 620,
+    qiPerSubTier: 720,
     accentHex: '#5B6496',
     accentColor: 0x5b6496,
   },
   {
     id: 6,
-    nameVi: 'Đại Thừa',
-    nameEn: 'Mahayana',
+    nameVi: 'Hợp Thể',
+    nameEn: 'Body Integration',
     themeId: 'celestial',
-    qiPerSubTier: 800,
-    accentHex: '#7A9892',
-    accentColor: 0x7a9892,
+    qiPerSubTier: 920,
+    accentHex: '#5E8E85',
+    accentColor: 0x5e8e85,
   },
   {
     id: 7,
-    nameVi: 'Phi Thăng',
-    nameEn: 'Immortal Ascension',
+    nameVi: 'Đại Thừa',
+    nameEn: 'Mahayana',
     themeId: 'prismatic',
-    qiPerSubTier: 1000,
-    accentHex: '#D4A14E',
-    accentColor: 0xd4a14e,
+    qiPerSubTier: 1150,
+    accentHex: '#C89948',
+    accentColor: 0xc89948,
+  },
+  {
+    id: 8,
+    nameVi: 'Độ Kiếp',
+    nameEn: 'Tribulation',
+    themeId: 'crimson',
+    qiPerSubTier: 1450,
+    accentHex: '#C6553E',
+    accentColor: 0xc6553e,
+  },
+  {
+    id: 9,
+    nameVi: 'Địa Tiên',
+    nameEn: 'Earth Immortal',
+    themeId: 'jade',
+    qiPerSubTier: 1800,
+    accentHex: '#2E7D63',
+    accentColor: 0x2e7d63,
+  },
+  {
+    id: 10,
+    nameVi: 'Kim Tiên',
+    nameEn: 'Golden Immortal',
+    themeId: 'gold',
+    qiPerSubTier: 2250,
+    accentHex: '#D8A23C',
+    accentColor: 0xd8a23c,
+  },
+  {
+    id: 11,
+    nameVi: 'Chí Tôn Tiên Đế',
+    nameEn: 'Immortal Sovereign',
+    themeId: 'prismatic',
+    qiPerSubTier: 2800,
+    accentHex: '#D4942A',
+    accentColor: 0xd4942a,
   },
 ] as const;
+
+/** Passive Spirit Relic (Pháp Bảo Bị Động) definition. */
+export interface RelicDef {
+  id: RelicId;
+  maxLevel: number;
+  upgradeCosts: readonly number[];
+}
+
+/** Max level for each Spirit Relic. */
+export const MAX_RELIC_LEVEL = 5;
+
+/** Three upgradable Passive Spirit Relics granting live gameplay bonuses. */
+export const RELICS: readonly RelicDef[] = [
+  { id: 'gourd', maxLevel: MAX_RELIC_LEVEL, upgradeCosts: [60, 120, 200, 320, 480] },
+  { id: 'compass', maxLevel: MAX_RELIC_LEVEL, upgradeCosts: [60, 120, 200, 320, 480] },
+  { id: 'bell', maxLevel: MAX_RELIC_LEVEL, upgradeCosts: [80, 150, 240, 360, 520] },
+] as const;
+
+/** Aggregated active passive bonuses derived from a player's Spirit Relic levels. */
+export interface RelicBonuses {
+  feverChargeMult: number;
+  qiBonusMult: number;
+  comboWindowBonusMs: number;
+  extraFreeUndos: number;
+  bossShieldCharges: number;
+  countdownGraceMoves: number;
+}
+
+/** Resolve live passive bonuses from the player's Spirit Relic levels (Lv 0..5). */
+export function getRelicBonuses(relics?: Partial<RelicLevels>): RelicBonuses {
+  const gourd = Math.max(0, Math.min(MAX_RELIC_LEVEL, Math.floor(relics?.gourd ?? 0)));
+  const compass = Math.max(0, Math.min(MAX_RELIC_LEVEL, Math.floor(relics?.compass ?? 0)));
+  const bell = Math.max(0, Math.min(MAX_RELIC_LEVEL, Math.floor(relics?.bell ?? 0)));
+
+  const feverTable = [1, 1.12, 1.2, 1.28, 1.34, 1.4];
+  const qiTable = [1, 1.08, 1.14, 1.2, 1.25, 1.3];
+  const comboMsTable = [0, 500, 900, 1300, 1700, 2000];
+
+  return {
+    feverChargeMult: feverTable[gourd],
+    qiBonusMult: qiTable[gourd],
+    comboWindowBonusMs: comboMsTable[compass],
+    extraFreeUndos: compass >= 3 ? 1 : 0,
+    bossShieldCharges: bell === 0 ? 0 : bell >= 4 ? 2 : 1,
+    countdownGraceMoves: bell >= 4 ? 1 : 0,
+  };
+}
+
+/** Determine Tiểu Ngọc Long's visual evolution stage from current RealmId (0..11). */
+export function getDragonEvolutionStage(realmId: RealmId): DragonEvolutionStage {
+  if (realmId >= 8) return 3;
+  if (realmId >= 4) return 2;
+  return 1;
+}
+
+/** Look up a Spirit Relic definition by ID. */
+export function getRelicById(id: RelicId): RelicDef {
+  return RELICS.find((r) => r.id === id) ?? RELICS[0];
+}
 
 /** Eight realm visual themes crafted in sunlit Celadon Porcelain & mineral glaze palettes. */
 export const THEMES: readonly ThemeDef[] = [
@@ -435,16 +533,16 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
     id: 'realm_ascension',
     nameVi: 'Phi Thăng Thành Tiên',
     nameEn: 'Immortal Ascension',
-    descVi: 'Đột phá lên cảnh giới tối cao Phi Thăng.',
-    descEn: 'Reach the pinnacle Immortal Ascension realm.',
-    target: 7,
+    descVi: 'Đột phá lên cảnh giới tối cao Chí Tôn Tiên Đế.',
+    descEn: 'Reach the pinnacle Immortal Sovereign realm.',
+    target: 11,
     spiritStoneReward: 500,
   },
 ] as const;
 
-/** Look up a realm definition by its ID. */
+/** Look up a realm definition by its ID (clamped safely to 0..11). */
 export function getRealmById(id: RealmId): RealmDef {
-  return REALMS[id];
+  return REALMS[id] ?? REALMS[REALMS.length - 1];
 }
 
 /** Look up a theme definition by its ID. */

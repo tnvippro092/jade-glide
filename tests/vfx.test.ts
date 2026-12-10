@@ -863,4 +863,339 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     upperGeo.dispose();
     merged!.dispose();
   });
+
+  it('safely handles syncBoardBadges, animateArmorCrack, animateCountdownExplosion, animateBossCounterStrike, and animateBossStunned in headless mode before init', () => {
+    const renderer = new ThreeGameRenderer();
+    const board = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        {
+          id: 1,
+          row: 0,
+          col: 0,
+          dir: 'right' as const,
+          color: 'jade' as const,
+          kind: 'arrow' as const,
+          frozen: 0,
+          spinner: false,
+          linkedId: 2,
+          armor: 2,
+        },
+        {
+          id: 2,
+          row: 0,
+          col: 2,
+          dir: 'down' as const,
+          color: 'azure' as const,
+          kind: 'arrow' as const,
+          frozen: 1,
+          spinner: false,
+          linkedId: 1,
+          countdown: 3,
+        },
+        {
+          id: 3,
+          row: 2,
+          col: 1,
+          dir: 'up' as const,
+          color: 'gold' as const,
+          kind: 'arrow' as const,
+          frozen: 0,
+          spinner: false,
+          bossLocked: true,
+        },
+      ],
+    };
+
+    expect(() => {
+      renderer.loadBoard(board, undefined, { isBossStage: true });
+      renderer.syncBoardBadges(board);
+      renderer.animateArmorCrack([1], {
+        ...board,
+        tiles: board.tiles.map((t) => (t.id === 1 ? { ...t, armor: 1 } : t)),
+      });
+      renderer.animateCountdownExplosion([2]);
+      renderer.animateBossCounterStrike(3, board);
+      renderer.animateBossStunned([3], {
+        ...board,
+        tiles: board.tiles.map((t) => (t.id === 3 ? { ...t, bossLocked: false } : t)),
+      });
+      renderer.destroy();
+    }).not.toThrow();
+  });
+
+  it('renders, animates, syncs, and cleanly disposes Song Liên Tiễn cords, Tâm Ma Đếm Ngược, Huyền Thiết Giáp, and Boss Thiên Kiếp Lôi Phù', () => {
+    const renderer = new ThreeGameRenderer();
+    const assets = {
+      tileBase: new THREE.BoxGeometry(0.8, 0.2, 0.8),
+      arrowGlyph: new THREE.BoxGeometry(0.4, 0.08, 0.5),
+      iceShell: new THREE.BoxGeometry(0.86, 0.26, 0.86),
+      spinnerRing: new THREE.BoxGeometry(0.6, 0.05, 0.6),
+      keyGlyph: new THREE.BoxGeometry(0.2, 0.2, 0.2),
+      sealBlock: new THREE.BoxGeometry(0.8, 0.45, 0.8),
+      realmEmblem: new THREE.BoxGeometry(0.5, 0.5, 0.1),
+      source: 'procedural' as const,
+    };
+
+    const internal = renderer as unknown as {
+      assets: typeof assets;
+      scene: THREE.Scene;
+      boardGroup: THREE.Group;
+      portalsGroup: THREE.Group;
+      mirrorsGroup: THREE.Group;
+      linksGroup: THREE.Group;
+      altarGroup: THREE.Group;
+      spiritGuardian: ReturnType<typeof createSpiritGuardianRig>;
+      vfx: VfxPool3D;
+      elapsedSec: number;
+      tilesById: Map<
+        number,
+        {
+          id: number;
+          linkedId: number | null;
+          armorLayers: number;
+          armorGroup: THREE.Group | null;
+          countdownValue: number | null;
+          countdownRing: THREE.Mesh | null;
+          countdownBadge: THREE.Sprite | null;
+          bossLocked: boolean;
+          bossLockGroup: THREE.Group | null;
+          isClinking: boolean;
+        }
+      >;
+      linkCords: Map<
+        string,
+        {
+          key: string;
+          tileIdA: number;
+          tileIdB: number;
+          cordGeometry: THREE.TubeGeometry;
+          group: THREE.Group;
+        }
+      >;
+      countdownBadgeMaterials: Map<number, THREE.SpriteMaterial>;
+      countdownRingNormalMat: THREE.MeshStandardMaterial | null;
+      countdownRingUrgentMat: THREE.MeshStandardMaterial | null;
+      updateTileAnimations: (dt: number) => void;
+      updateLinkCords: (dt: number) => void;
+    };
+
+    const scene = new THREE.Scene();
+    const boardGroup = new THREE.Group();
+    const portalsGroup = new THREE.Group();
+    const mirrorsGroup = new THREE.Group();
+    const linksGroup = new THREE.Group();
+    const altarGroup = new THREE.Group();
+    boardGroup.add(portalsGroup, mirrorsGroup, linksGroup);
+    scene.add(altarGroup, boardGroup);
+
+    const rig = createSpiritGuardianRig({ porcelainVeinTex: null, brushedGoldTex: null });
+    rig.root.position.set(0, 3.8, -4.5);
+    rig.root.visible = true;
+    scene.add(rig.root);
+
+    internal.assets = assets;
+    internal.scene = scene;
+    internal.boardGroup = boardGroup;
+    internal.portalsGroup = portalsGroup;
+    internal.mirrorsGroup = mirrorsGroup;
+    internal.linksGroup = linksGroup;
+    internal.altarGroup = altarGroup;
+    internal.spiritGuardian = rig;
+
+    const rendererAny = renderer as unknown as Record<string, unknown>;
+    rendererAny.tileMaterials = {
+      jade: new THREE.MeshPhysicalMaterial({ color: 0x4b947c }),
+      azure: new THREE.MeshPhysicalMaterial({ color: 0x5c93b8 }),
+      gold: new THREE.MeshPhysicalMaterial({ color: 0xd4a14e }),
+      violet: new THREE.MeshPhysicalMaterial({ color: 0x8e6d98 }),
+    };
+    rendererAny.goldMaterial = new THREE.MeshStandardMaterial({ color: 0xe0be6f });
+    rendererAny.bronzeMaterial = new THREE.MeshStandardMaterial({ color: 0x8e6d3f });
+    rendererAny.basaltMaterial = new THREE.MeshStandardMaterial({ color: 0x2f3437 });
+    rendererAny.contactShadowMaterial = new THREE.MeshBasicMaterial();
+    rendererAny.iceMaterialLayer1 = new THREE.MeshPhysicalMaterial({ opacity: 0.42, transparent: true });
+    rendererAny.iceMaterialLayer2 = new THREE.MeshPhysicalMaterial({ opacity: 0.76, transparent: true });
+    rendererAny.frostBadge1Material = new THREE.SpriteMaterial();
+    rendererAny.frostBadge2Material = new THREE.SpriteMaterial();
+    rendererAny.gridBasinMaterial = new THREE.MeshStandardMaterial({ color: 0x1e4439 });
+    rendererAny.gridInlayGoldMaterial = new THREE.MeshStandardMaterial({ color: 0xc49746 });
+    rendererAny.altarTrimGoldMaterial = new THREE.MeshStandardMaterial({ color: 0xc89b4b });
+    rendererAny.shadowPlaneGeo = new THREE.PlaneGeometry(0.98, 0.98);
+    rendererAny.icicleSpikeGeo = new THREE.ConeGeometry(0.105, 0.34, 5);
+
+    const board = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        {
+          id: 1,
+          row: 0,
+          col: 0,
+          dir: 'right' as const,
+          color: 'jade' as const,
+          kind: 'arrow' as const,
+          frozen: 0,
+          spinner: false,
+          linkedId: 2,
+        },
+        {
+          id: 2,
+          row: 0,
+          col: 3,
+          dir: 'left' as const,
+          color: 'azure' as const,
+          kind: 'arrow' as const,
+          frozen: 0,
+          spinner: false,
+          linkedId: 1,
+        },
+        {
+          id: 3,
+          row: 1,
+          col: 1,
+          dir: 'up' as const,
+          color: 'gold' as const,
+          kind: 'arrow' as const,
+          frozen: 0,
+          spinner: false,
+          countdown: 4,
+        },
+        {
+          id: 4,
+          row: 2,
+          col: 2,
+          dir: 'down' as const,
+          color: 'violet' as const,
+          kind: 'arrow' as const,
+          frozen: 0,
+          spinner: false,
+          armor: 2,
+        },
+        {
+          id: 5,
+          row: 3,
+          col: 1,
+          dir: 'up' as const,
+          color: 'jade' as const,
+          kind: 'arrow' as const,
+          frozen: 0,
+          spinner: false,
+          bossLocked: false,
+        },
+      ],
+    };
+
+    renderer.loadBoard(board, undefined, { isBossStage: true });
+
+    // 1. Song Liên Tiễn: exactly 1 unique silk cord created for pair (1, 2)
+    expect(internal.linkCords.size).toBe(1);
+    const cordEntry = internal.linkCords.get('1:2')!;
+    expect(cordEntry).toBeDefined();
+    expect(cordEntry.group.children.length).toBe(4); // tube + 2 knots + apex charm
+    internal.elapsedSec = 0.5;
+    internal.updateLinkCords(0.016);
+
+    // 2. Tâm Ma Đếm Ngược: normal ring (countdown 4) -> urgent vermilion pulse (countdown 2) + cached badge materials
+    const tile3 = internal.tilesById.get(3)!;
+    expect(tile3.countdownRing).not.toBeNull();
+    expect(tile3.countdownBadge).not.toBeNull();
+    expect(tile3.countdownRing!.material).toBe(internal.countdownRingNormalMat);
+    const mat4 = tile3.countdownBadge!.material;
+
+    const boardCountdown2 = {
+      ...board,
+      tiles: board.tiles.map((t) => (t.id === 3 ? { ...t, countdown: 2 } : t)),
+    };
+    renderer.syncBoardBadges(boardCountdown2);
+    expect(tile3.countdownValue).toBe(2);
+    expect(tile3.countdownRing!.material).toBe(internal.countdownRingUrgentMat);
+    internal.elapsedSec = 0.14;
+    internal.updateTileAnimations(0.016);
+    expect(tile3.countdownBadge!.scale.x).toBeGreaterThan(0.35);
+
+    // Revisiting digit 4 reuses the exact cached SpriteMaterial (zero leaks)
+    renderer.syncBoardBadges(board);
+    expect(tile3.countdownBadge!.material).toBe(mat4);
+    expect(internal.countdownBadgeMaterials.size).toBe(2);
+
+    // Countdown explosion produces vermilion-amber burst + stronger shake
+    renderer.animateCountdownExplosion([3]);
+    expect(internal.vfx.shakeIntensity).toBeGreaterThanOrEqual(0.35);
+    expect(internal.vfx.getActiveShockwaveCount()).toBeGreaterThanOrEqual(2);
+    expect(tile3.isClinking).toBe(true);
+
+    // 3. Huyền Thiết Giáp: armor 2 -> 1 (cracked band with golden fissure) -> 0 (removed)
+    const tile4 = internal.tilesById.get(4)!;
+    expect(tile4.armorLayers).toBe(2);
+    expect(tile4.armorGroup).not.toBeNull();
+    expect(tile4.armorGroup!.children.length).toBe(6); // 2 crossed straps + 4 corner rivets
+
+    const boardArmor1 = {
+      ...board,
+      tiles: board.tiles.map((t) => (t.id === 4 ? { ...t, armor: 1 } : t)),
+    };
+    renderer.animateArmorCrack([4], boardArmor1);
+    expect(tile4.armorLayers).toBe(1);
+    expect(tile4.armorGroup).not.toBeNull();
+    expect(tile4.armorGroup!.children.length).toBe(3); // 1 cracked band + 2 corner rivets
+    expect(tile4.isClinking).toBe(true);
+
+    const boardArmor0 = {
+      ...board,
+      tiles: board.tiles.map((t) => (t.id === 4 ? { ...t, armor: 0 } : t)),
+    };
+    renderer.animateArmorCrack([4], boardArmor0);
+    expect(tile4.armorLayers).toBe(0);
+    expect(tile4.armorGroup).toBeNull();
+
+    // 4. Boss Thiên Kiếp Lôi Phù: counter-strike lightning bolt + hovering talisman + Boss Stun shatter
+    const tile5 = internal.tilesById.get(5)!;
+    expect(tile5.bossLockGroup).toBeNull();
+    const boardBossLocked = {
+      ...board,
+      tiles: board.tiles.map((t) => (t.id === 5 ? { ...t, bossLocked: true } : t)),
+    };
+    renderer.animateBossCounterStrike(5, boardBossLocked);
+    expect(tile5.bossLocked).toBe(true);
+    expect(tile5.bossLockGroup).not.toBeNull();
+    expect(internal.vfx.getActiveLightningArcCount()).toBeGreaterThanOrEqual(2);
+
+    internal.elapsedSec = 0.4;
+    internal.updateTileAnimations(0.016);
+    expect(tile5.bossLockGroup!.position.y).toBeGreaterThanOrEqual(0.41);
+    expect(tile5.bossLockGroup!.position.y).toBeLessThanOrEqual(0.47);
+
+    const boardBossUnlocked = {
+      ...board,
+      tiles: board.tiles.map((t) => (t.id === 5 ? { ...t, bossLocked: false } : t)),
+    };
+    renderer.animateBossStunned([5], boardBossUnlocked);
+    expect(tile5.bossLocked).toBe(false);
+    expect(tile5.bossLockGroup).toBeNull();
+    expect(internal.vfx.getActivePillarCount()).toBeGreaterThanOrEqual(1);
+
+    // 5. Exiting a linked tile disposes its silk cord cleanly
+    const cordDisposeSpy = vi.spyOn(cordEntry.cordGeometry, 'dispose');
+    renderer.animateTileExit(1, 'right');
+    expect(cordDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(internal.linkCords.size).toBe(0);
+
+    // 6. Board reload with Linked/Countdown/Armored/BossLocked tiles disposes previous cords cleanly
+    renderer.loadBoard(boardBossLocked, undefined, { isBossStage: true });
+    expect(internal.linkCords.size).toBe(1);
+    const reloadCord = internal.linkCords.get('1:2')!;
+    const reloadCordDisposeSpy = vi.spyOn(reloadCord.cordGeometry, 'dispose');
+
+    renderer.loadBoard({ rows: 4, cols: 4, tiles: [] });
+    expect(reloadCordDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(internal.linkCords.size).toBe(0);
+
+    // 7. Destroy disposes cached countdown materials cleanly
+    const cachedMatDisposeSpy = vi.spyOn(mat4, 'dispose');
+    renderer.destroy();
+    expect(cachedMatDisposeSpy).toHaveBeenCalled();
+    expect(internal.countdownBadgeMaterials.size).toBe(0);
+  });
 });

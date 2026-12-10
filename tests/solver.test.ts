@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { type BoardState, type TileState } from '../src/game/types';
 import { applyTileTap, isBoardWon, isDeadlocked } from '../src/game/boardRules';
-import { solveBoard, findWinningMove } from '../src/game/solver';
+import { solveBoard, findWinningMove, shuffleBoardToSolvable } from '../src/game/solver';
 
 function makeTile(overrides: Partial<TileState> & { id: number; row: number; col: number }): TileState {
   return {
@@ -182,5 +182,75 @@ describe('solver', () => {
 
     const endBoard = replaySolution(board, solution!);
     expect(isBoardWon(endBoard)).toBe(true);
+  });
+
+  it('solves combined Linked Twins, Armored Core, Boss Lock, and prioritizes urgent Countdown Core', () => {
+    // Tile 1 (0,0) 'up' urgent countdown: 1 -> +350 priority, picked first by findWinningMove!
+    // Tile 2 (0,1) 'up' (adjacent to Armored Tile 4 at (1,1) -> +120)
+    // Tile 3 (1,0) 'left' (adjacent to Armored Tile 4 at (1,1) -> +120)
+    // Tile 4 (1,1) 'up' armor: 2 (cracked by Tile 2 & Tile 3; clearing Tile 4 unlocks Boss-Locked Tile 5 at (2,1)!)
+    // Tile 5 (2,1) 'down' bossLocked: true, linkedId: 6
+    // Tile 6 (2,2) 'down' linkedId: 5
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up', countdown: 1 }),
+        makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+        makeTile({ id: 3, row: 1, col: 0, dir: 'left' }),
+        makeTile({ id: 4, row: 1, col: 1, dir: 'up', armor: 2 }),
+        makeTile({ id: 5, row: 2, col: 1, dir: 'down', bossLocked: true, linkedId: 6 }),
+        makeTile({ id: 6, row: 2, col: 2, dir: 'down', linkedId: 5 }),
+      ],
+    };
+
+    const bestFirst = findWinningMove(board);
+    expect(bestFirst).toBe(1);
+
+    const solution = solveBoard(board);
+    expect(solution).not.toBeNull();
+    // 6 arrows with 1 linked pair -> 5 moves total
+    expect(solution).toHaveLength(5);
+    const endBoard = replaySolution(board, solution!);
+    expect(isBoardWon(endBoard)).toBe(true);
+  });
+
+  it('preserves armor, countdown, bossLocked, and linked pairs in shuffleBoardToSolvable (unlinking only as fallback)', () => {
+    // Deadlocked board with armor, countdown, bossLocked, and a solvable linked pair
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'right', countdown: 6 }),
+        makeTile({ id: 2, row: 0, col: 2, dir: 'left', linkedId: 3 }),
+        makeTile({ id: 3, row: 2, col: 2, dir: 'up', linkedId: 2 }),
+        makeTile({ id: 4, row: 1, col: 0, dir: 'up', armor: 1 }),
+        makeTile({ id: 5, row: 2, col: 0, dir: 'up', bossLocked: true }),
+      ],
+    };
+
+    const outcome = shuffleBoardToSolvable(board, 999);
+    expect(outcome.shuffled).toBe(true);
+    expect(solveBoard(outcome.nextBoard, 1500)).not.toBeNull();
+    expect(outcome.nextBoard.tiles.find((t) => t.id === 1)?.countdown).toBe(6);
+    expect(outcome.nextBoard.tiles.find((t) => t.id === 4)?.armor).toBe(1);
+    expect(outcome.nextBoard.tiles.find((t) => t.id === 5)?.bossLocked).toBe(true);
+    // Linked pair preserved when solvable
+    expect(outcome.nextBoard.tiles.find((t) => t.id === 2)?.linkedId).toBe(3);
+    expect(outcome.nextBoard.tiles.find((t) => t.id === 3)?.linkedId).toBe(2);
+
+    // Emergency fallback: frozen tile 2 is linked to thawed tile 1 on a 2-tile board where tile 2 cannot exit until thawed -> impossible while linked!
+    const impossibleLinked: BoardState = {
+      rows: 2,
+      cols: 2,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'right', linkedId: 2 }),
+        makeTile({ id: 2, row: 0, col: 1, dir: 'left', frozen: 1, linkedId: 1 }),
+      ],
+    };
+    const fallback = shuffleBoardToSolvable(impossibleLinked, 123);
+    expect(fallback.shuffled).toBe(true);
+    expect(solveBoard(fallback.nextBoard, 1500)).not.toBeNull();
+    expect(fallback.nextBoard.tiles.find((t) => t.id === 1)?.linkedId).toBeNull();
   });
 });

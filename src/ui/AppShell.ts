@@ -1,6 +1,18 @@
 import type { RewardedPlacement } from '../core/ads/AdService';
 import { LOCALE_OPTIONS, t } from '../core/i18n/i18n';
-import { ACHIEVEMENTS, REALMS, STREAK_FREEZE_COST, THEMES, TRAILS, getRealmById, getThemeById } from '../game/catalog';
+import {
+  ACHIEVEMENTS,
+  MAX_RELIC_LEVEL,
+  REALMS,
+  RELICS,
+  STREAK_FREEZE_COST,
+  THEMES,
+  TRAILS,
+  getDragonEvolutionStage,
+  getRealmById,
+  getRelicBonuses,
+  getThemeById,
+} from '../game/catalog';
 import {
   ALCHEMY_REWARDS,
   type AlchemyReward,
@@ -12,7 +24,6 @@ import {
 import { getLeagueTierById } from '../game/leaderboard';
 import { ThreeGameRenderer } from '../game/renderer3d';
 import {
-  COMBO_WINDOW_MS,
   FEVER_DURATION_MS,
   GameSession,
   type SessionEvent,
@@ -20,20 +31,27 @@ import {
   getTodayIsoDate,
 } from '../game/session';
 import {
+  MAX_REALM_ID,
+  MAX_SUB_TIER,
   SUPPORTED_LOCALES,
   type AchievementId,
   type BoardState,
+  type Direction,
   type LeagueTierId,
   type Locale,
   type PlayerProgress,
+  type RelicId,
   type SubTier,
   type ThemeId,
   type TrailId,
+  cloneBoard,
 } from '../game/types';
 import {
   type StudioIconId,
   renderBossPortrait,
   renderDragonMascot,
+  renderRealmCrest,
+  renderRelicIcon,
   renderStudioIcon,
 } from './studioAssets';
 import {
@@ -52,7 +70,8 @@ import {
 } from './svgIcons';
 
 type ViewMode = 'home' | 'game';
-type ArmoryTab = 'trails' | 'themes' | 'achievements';
+type ArmoryTab = 'relics' | 'trails' | 'themes' | 'achievements';
+type ToastTone = 'default' | 'gold' | 'danger';
 type ModalKind =
   | null
   | 'victory'
@@ -94,16 +113,26 @@ function getSubTierLabel(locale: Locale, subTier: SubTier): string {
   return t(locale, `path.subTier${subTier}`);
 }
 
-function renderColoredRealmMedallionSvg(accentHex: string): string {
-  return `
-    <svg class="realm-ladder-medallion-svg" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <circle cx="22" cy="22" r="20" fill="${accentHex}" fill-opacity="0.22" stroke="${accentHex}" stroke-width="2.2"/>
-      <circle cx="22" cy="22" r="16" fill="#F9FBFA" stroke="${accentHex}" stroke-opacity="0.65" stroke-width="1.2"/>
-      <path d="M22 9 V14.5 M22 29.5 V35 M9 22 H14.5 M29.5 22 H35" stroke="${accentHex}" stroke-width="2" stroke-linecap="round"/>
-      <polygon points="22,12.8 30,17.4 30,26.6 22,31.2 14,26.6 14,17.4" fill="${accentHex}" fill-opacity="0.16" stroke="${accentHex}" stroke-width="2" stroke-linejoin="round"/>
-      <circle cx="22" cy="22" r="3.6" fill="#E5C17B" stroke="${accentHex}" stroke-width="1.5"/>
-    </svg>
-  `;
+function formatRelicDescription(locale: Locale, relicId: RelicId, currentLevel: number): string {
+  const targetLevel = Math.min(
+    MAX_RELIC_LEVEL,
+    currentLevel < MAX_RELIC_LEVEL ? currentLevel + 1 : MAX_RELIC_LEVEL,
+  );
+  const bonuses = getRelicBonuses({ [relicId]: targetLevel });
+  if (relicId === 'gourd') {
+    return t(locale, 'relic.gourd.desc', {
+      fever: Math.round((bonuses.feverChargeMult - 1) * 100),
+      qi: Math.round((bonuses.qiBonusMult - 1) * 100),
+    });
+  }
+  if (relicId === 'compass') {
+    return t(locale, 'relic.compass.desc', {
+      sec: (bonuses.comboWindowBonusMs / 1000).toFixed(1),
+    });
+  }
+  return t(locale, 'relic.bell.desc', {
+    shields: Math.max(1, bonuses.bossShieldCharges),
+  });
 }
 
 function renderChevronRightSvg(): string {
@@ -239,8 +268,9 @@ export class AppShell {
   private activeView: ViewMode = 'home';
   private activeModal: ModalKind = null;
   private returnModalAfterAd: ModalKind = null;
-  private armoryTab: ArmoryTab = 'trails';
+  private armoryTab: ArmoryTab = 'relics';
   private pendingWinModal: LevelCompletionResult | null = null;
+  private lastRenderedBoard: BoardState | null = null;
   private bossFinaleInProgress = false;
   private displayedBossHpPct = 100;
   private mockAdState: MockAdState | null = null;
@@ -303,6 +333,8 @@ export class AppShell {
       isBreakthroughTrial: state.isBreakthroughTrial,
       isBossStage: state.isBossStage,
     });
+    this.lastRenderedBoard = cloneBoard(state.board);
+    this.renderer.syncBoardBadges(state.board);
     this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
     this.renderer.setFeverMode(state.feverActive);
     this.renderer.setHammerMode(state.hammerMode);
@@ -535,16 +567,38 @@ export class AppShell {
         break;
       }
       case 'open-armory': {
-        this.armoryTab = (data.tab as ArmoryTab) || 'trails';
+        const requestedTab = data.tab as ArmoryTab | undefined;
+        this.armoryTab =
+          requestedTab === 'relics' ||
+          requestedTab === 'trails' ||
+          requestedTab === 'themes' ||
+          requestedTab === 'achievements'
+            ? requestedTab
+            : 'relics';
         this.activeModal = 'armory';
         this.renderModal();
         break;
       }
       case 'armory-tab': {
         const tab = data.tab as ArmoryTab;
-        if (tab === 'trails' || tab === 'themes' || tab === 'achievements') {
+        if (
+          tab === 'relics' ||
+          tab === 'trails' ||
+          tab === 'themes' ||
+          tab === 'achievements'
+        ) {
           this.armoryTab = tab;
           this.renderModal();
+        }
+        break;
+      }
+      case 'upgrade-relic': {
+        const relicId = data.relicId as RelicId | undefined;
+        if (relicId === 'gourd' || relicId === 'compass' || relicId === 'bell') {
+          const res = this.session.upgradeRelic(relicId);
+          if (!res.ok && res.cost > 0) {
+            this.showToast(t(this.session.getProgress().locale, 'armory.insufficient'));
+          }
         }
         break;
       }
@@ -687,6 +741,7 @@ export class AppShell {
         this.bossFinaleInProgress = false;
         this.hideBossSkipOverlay();
         const state = this.session.getState();
+        this.lastRenderedBoard = cloneBoard(event.levelDef.board);
         this.displayedBossHpPct = this.computeBossHpPct(state);
         if (this.rendererReady) {
           this.renderer.setFeverMode(false);
@@ -696,6 +751,7 @@ export class AppShell {
             isBreakthroughTrial: Boolean(event.levelDef.isBreakthroughTrial),
             isBossStage: state.isBossStage,
           });
+          this.renderer.syncBoardBadges(event.levelDef.board);
           this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
           this.renderer.setComboAura(0);
         }
@@ -704,8 +760,17 @@ export class AppShell {
       }
       case 'tile_cleared': {
         const state = this.session.getState();
+        const locale = this.session.getProgress().locale;
         const hpRatio = this.computeBossHpRatio(state);
         const triggerSwordClash = state.isBossStage || event.combo >= 4;
+        const prevPartner =
+          event.outcome.linkedClearedId !== null
+            ? this.lastRenderedBoard?.tiles.find(
+                (tile) => tile.id === event.outcome.linkedClearedId,
+              )
+            : undefined;
+        const partnerDir: Direction = prevPartner?.dir ?? event.dir;
+        this.lastRenderedBoard = cloneBoard(state.board);
 
         if (event.usedPortalId !== null) {
           this.session.audio.playPortalWarp();
@@ -715,6 +780,12 @@ export class AppShell {
         }
         if (triggerSwordClash) {
           this.session.audio.playSwordClash();
+        }
+
+        if (event.outcome.linkedClearedId !== null) {
+          this.showToast(t(locale, 'feedback.twinLaunch'), 'gold');
+        } else if (event.outcome.armorCrackedIds.length > 0) {
+          this.showToast(t(locale, 'feedback.armorCracked'));
         }
 
         if (this.rendererReady) {
@@ -732,13 +803,29 @@ export class AppShell {
               triggerSwordClash,
             },
           );
+          if (event.outcome.linkedClearedId !== null) {
+            this.renderer.animateTileExit(
+              event.outcome.linkedClearedId,
+              partnerDir,
+              () => {},
+              {
+                rayWaypoints: event.outcome.linkedRayWaypoints,
+                feverActive: state.feverActive,
+                triggerSwordClash,
+              },
+            );
+          }
           if (event.lightningStrikeIds.length > 0) {
             this.renderer.animateLightningArc(event.tileId, event.lightningStrikeIds);
           }
           if (event.outcome.thawedIds.length > 0) {
             this.renderer.animateFrostShatter(event.outcome.thawedIds);
           }
+          if (event.outcome.armorCrackedIds.length > 0) {
+            this.renderer.animateArmorCrack(event.outcome.armorCrackedIds, state.board);
+          }
           this.renderer.syncFrozenCounters(state.board);
+          this.renderer.syncBoardBadges(state.board);
           if (event.outcome.shatteredSealIds.length > 0) {
             this.renderer.animateSealShatter(event.outcome.shatteredSealIds);
           }
@@ -764,7 +851,9 @@ export class AppShell {
         this.renderGameHud();
         break;
       }
-      case 'tile_frozen_tap': {
+      case 'tile_frozen_tap':
+      case 'tile_armored_tap':
+      case 'tile_boss_locked_tap': {
         if (this.rendererReady) {
           this.renderer.animateFrozenClink(event.tileId);
         }
@@ -775,12 +864,60 @@ export class AppShell {
         this.renderGameHud();
         break;
       }
+      case 'countdown_exploded': {
+        const state = this.session.getState();
+        this.lastRenderedBoard = cloneBoard(state.board);
+        if (this.rendererReady) {
+          this.renderer.animateCountdownExplosion(event.tileIds);
+          this.renderer.syncBoardBadges(state.board);
+        }
+        this.showToast(t(this.session.getProgress().locale, 'feedback.countdownExploded'), 'danger');
+        this.renderGameHud();
+        break;
+      }
+      case 'boss_counter_strike': {
+        this.lastRenderedBoard = cloneBoard(event.board);
+        if (this.rendererReady) {
+          this.renderer.animateBossCounterStrike(event.lockedTileId, event.board);
+          this.renderer.syncBoardBadges(event.board);
+        }
+        this.showToast(t(this.session.getProgress().locale, 'boss.counterStrike'), 'danger');
+        this.renderGameHud();
+        break;
+      }
+      case 'boss_strike_blocked': {
+        this.showToast(t(this.session.getProgress().locale, 'boss.bellBlocked'), 'gold');
+        this.renderGameHud();
+        break;
+      }
+      case 'boss_stunned': {
+        this.lastRenderedBoard = cloneBoard(event.board);
+        if (this.rendererReady) {
+          this.renderer.animateBossStunned(event.unlockedIds, event.board);
+          this.renderer.syncBoardBadges(event.board);
+        }
+        this.showToast(t(this.session.getProgress().locale, 'boss.stunnedToast'), 'gold');
+        this.renderGameHud();
+        break;
+      }
+      case 'relic_upgraded': {
+        const locale = this.session.getProgress().locale;
+        const name = t(locale, `relic.${event.relicId}.name`);
+        this.showToast(
+          t(locale, 'relic.upgradedToast', { name, level: event.newLevel }),
+          'gold',
+        );
+        this.renderHome();
+        this.renderModal();
+        break;
+      }
       case 'tile_animation_completed': {
         this.maybePresentPendingWinModal();
         break;
       }
       case 'undo': {
         const state = this.session.getState();
+        this.lastRenderedBoard = cloneBoard(event.board);
         this.displayedBossHpPct = this.computeBossHpPct(state);
         if (this.rendererReady) {
           this.renderer.setHammerMode(state.hammerMode);
@@ -789,6 +926,7 @@ export class AppShell {
             isBreakthroughTrial: state.isBreakthroughTrial,
             isBossStage: state.isBossStage,
           });
+          this.renderer.syncBoardBadges(event.board);
           this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
           this.renderer.setComboAura(0);
         }
@@ -833,9 +971,11 @@ export class AppShell {
       }
       case 'hammer_used': {
         const state = this.session.getState();
+        this.lastRenderedBoard = cloneBoard(event.board);
         if (this.rendererReady) {
           this.renderer.showHintHighlight(null);
           this.renderer.animateHammerImpact(event.tileId, event.action, event.board);
+          this.renderer.syncBoardBadges(event.board);
           this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
         }
         this.renderGameHud();
@@ -843,9 +983,11 @@ export class AppShell {
       }
       case 'board_shuffled': {
         const state = this.session.getState();
+        this.lastRenderedBoard = cloneBoard(event.board);
         if (this.rendererReady) {
           this.renderer.showHintHighlight(null);
           this.renderer.animateBoardShuffle(event.board, event.changedTileIds);
+          this.renderer.syncBoardBadges(event.board);
           this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
         }
         this.renderGameHud();
@@ -1177,9 +1319,10 @@ export class AppShell {
         if (nextCombo.combo > 0 || (prevCombo.combo > 0 && nextCombo.combo === 0)) {
           const fill = this.gameScreenEl.querySelector<HTMLElement>('.combo-bar-fill');
           if (fill) {
+            const comboWindowMs = Math.max(1, liveState.comboWindowMs);
             const pct =
               nextCombo.combo > 0
-                ? Math.max(0, Math.min(100, (nextCombo.comboRemainingMs / COMBO_WINDOW_MS) * 100))
+                ? Math.max(0, Math.min(100, (nextCombo.comboRemainingMs / comboWindowMs) * 100))
                 : 0;
             fill.style.width = `${pct}%`;
           }
@@ -1225,9 +1368,11 @@ export class AppShell {
     });
   }
 
-  private showToast(message: string): void {
+  private showToast(message: string, tone: ToastTone = 'default'): void {
     this.toastMessage = message;
     this.toastEl.textContent = message;
+    this.toastEl.classList.toggle('is-gold', tone === 'gold');
+    this.toastEl.classList.toggle('is-danger', tone === 'danger');
     this.toastEl.hidden = false;
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
@@ -1236,6 +1381,7 @@ export class AppShell {
       this.toastTimer = null;
       this.toastMessage = null;
       this.toastEl.hidden = true;
+      this.toastEl.classList.remove('is-gold', 'is-danger');
     }, 2600);
   }
 
@@ -1303,6 +1449,7 @@ export class AppShell {
     const prevScrollTop = this.homeScreenEl.querySelector<HTMLElement>('.path-scroll')?.scrollTop;
     const progress = this.session.getProgress();
     const locale = progress.locale;
+    const evoStage = getDragonEvolutionStage(progress.realmId);
     const realm = getRealmById(progress.realmId);
     const realmName = locale === 'vi' ? realm.nameVi : realm.nameEn;
     const subTierText = progress.pendingBreakthrough
@@ -1386,7 +1533,7 @@ export class AppShell {
         const placeRight = xPct < 50;
         const dragonPlaceRight = isChest ? !placeRight : placeRight;
         const dragonHtml = isActive
-          ? `<div class="path-dragon-perch ${dragonPlaceRight ? 'is-flipped' : ''}">${renderDragonMascot('happy', 'path-dragon-sprite')}</div>`
+          ? `<div class="path-dragon-perch ${dragonPlaceRight ? 'is-flipped' : ''}">${renderDragonMascot('happy', 'path-dragon-sprite', evoStage)}</div>`
           : '';
 
         const bossBadgeHtml =
@@ -1454,7 +1601,7 @@ export class AppShell {
             type="button"
             class="btn-reset stat-chip tactile"
             data-action="open-armory"
-            data-tab="trails"
+            data-tab="relics"
             aria-label="${escapeHtml(t(locale, 'hud.spiritStones'))}"
           >
             ${renderStudioIcon('stone', 'hud-mini-icon')}
@@ -1580,7 +1727,7 @@ export class AppShell {
             <span class="action-btn-label">${escapeHtml(t(locale, 'path.leaderboard'))}</span>
             ${hasLeagueReward ? '<span class="pill-notify-dot" aria-hidden="true"></span>' : ''}
           </button>
-          <button type="button" class="btn-reset porcelain-action-btn tactile" data-action="open-armory" data-tab="trails">
+          <button type="button" class="btn-reset porcelain-action-btn tactile" data-action="open-armory" data-tab="relics">
             ${renderStudioIcon('fever', 'dock-studio-icon')}
             <span class="action-btn-label">${escapeHtml(t(locale, 'path.armory'))}</span>
           </button>
@@ -1609,6 +1756,7 @@ export class AppShell {
     const state = this.session.getState();
     const progress = this.session.getProgress();
     const locale = progress.locale;
+    const evoStage = getDragonEvolutionStage(progress.realmId);
 
     const stageLabel = state.levelDef.isDaily
       ? t(locale, 'hud.dailyBadge')
@@ -1632,6 +1780,13 @@ export class AppShell {
     const startBossHpPct = this.displayedBossHpPct;
     const bossName = t(locale, `boss.${state.bossArchetype}`);
 
+    const bossStrikePillHtml =
+      state.bossStunnedMoves > 0
+        ? `<span class="boss-strike-pill is-stunned">${escapeHtml(t(locale, 'boss.stunnedTag', { moves: state.bossStunnedMoves }))}</span>`
+        : state.bossMovesUntilStrike > 0
+          ? `<span class="boss-strike-pill ${state.bossMovesUntilStrike <= 1 ? 'is-urgent' : ''}">${escapeHtml(t(locale, 'boss.strikeIn', { moves: state.bossMovesUntilStrike }))}</span>`
+          : '';
+
     const bossGaugeHtml = state.isBossStage
       ? `
         <div
@@ -1648,7 +1803,10 @@ export class AppShell {
           <div class="boss-gauge-content">
             <div class="boss-gauge-head">
               <span class="boss-gauge-name">${escapeHtml(bossName)}</span>
-              <span class="boss-gauge-count">${remainingArrows}/${totalArrows}</span>
+              <span class="boss-gauge-meta">
+                ${bossStrikePillHtml}
+                <span class="boss-gauge-count">${remainingArrows}/${totalArrows}</span>
+              </span>
             </div>
             <div class="boss-hp-track">
               <div class="boss-hp-fill" style="width: ${startBossHpPct}%"></div>
@@ -1669,7 +1827,10 @@ export class AppShell {
       ? `<div class="praise-pill praise-callout tier-${state.lastPraise.tier}">${escapeHtml(t(locale, state.lastPraise.key))}</div>`
       : '';
 
-    const comboPct = Math.max(0, Math.min(100, (state.comboRemainingMs / COMBO_WINDOW_MS) * 100));
+    const comboPct = Math.max(
+      0,
+      Math.min(100, (state.comboRemainingMs / Math.max(1, state.comboWindowMs)) * 100),
+    );
     const comboVisible = state.combo > 0;
 
     const hintBadge = progress.hintsRemaining > 0 ? String(progress.hintsRemaining) : t(locale, 'hud.adTag');
@@ -1797,7 +1958,7 @@ export class AppShell {
 
       <div class="hud-status-row playfield-top-overlay ${state.isBossStage ? 'has-boss' : ''}">
         <div class="dragon-perch-slot" aria-label="Tiểu Ngọc Long">
-          ${renderDragonMascot(state.mascotMood, 'hud-dragon-sprite')}
+          ${renderDragonMascot(state.mascotMood, 'hud-dragon-sprite', evoStage)}
         </div>
         <div class="praise-combo-stack">
           <div class="praise-ribbon">${praiseHtml}</div>
@@ -1905,6 +2066,7 @@ export class AppShell {
     const state = this.session.getState();
     const progress = this.session.getProgress();
     const locale = progress.locale;
+    const evoStage = getDragonEvolutionStage(progress.realmId);
 
     let cardHtml = '';
 
@@ -1990,7 +2152,7 @@ export class AppShell {
           <div class="modal-body">
             <div class="modal-center-hero">
               ${starsCrestHtml}
-              ${renderDragonMascot(isBt ? 'ascend' : 'ecstatic', 'modal-dragon-sprite')}
+              ${renderDragonMascot(isBt ? 'ascend' : 'ecstatic', 'modal-dragon-sprite', evoStage)}
               <p class="modal-subtitle">${escapeHtml(subtitle)}</p>
             </div>
             <div class="reward-strip">
@@ -2030,7 +2192,7 @@ export class AppShell {
           </div>
           <div class="modal-body">
             <div class="modal-center-hero">
-              ${renderDragonMascot('worried', 'modal-dragon-sprite')}
+              ${renderDragonMascot('worried', 'modal-dragon-sprite', evoStage)}
               <p class="modal-subtitle">${escapeHtml(t(locale, 'defeat.subtitle'))}</p>
             </div>
             <button type="button" class="btn-reset modal-btn game-btn-gold tactile" data-action="revive-ad">
@@ -2188,7 +2350,63 @@ export class AppShell {
       `;
     } else if (this.activeModal === 'armory') {
       let tabContentHtml = '';
-      if (this.armoryTab === 'trails') {
+      if (this.armoryTab === 'relics') {
+        tabContentHtml = RELICS.map((relic) => {
+          const level = Math.max(
+            0,
+            Math.min(MAX_RELIC_LEVEL, Math.floor(progress.relics?.[relic.id] ?? 0)),
+          );
+          const isMaxed = level >= MAX_RELIC_LEVEL;
+          const cost = isMaxed ? 0 : (relic.upgradeCosts[level] ?? 0);
+          const canAfford = !isMaxed && progress.spiritStones >= cost;
+          const name = t(locale, `relic.${relic.id}.name`);
+          const desc = formatRelicDescription(locale, relic.id, level);
+          const levelTag = t(locale, 'relic.levelTag', { level });
+          const btnLabel = isMaxed
+            ? t(locale, 'relic.maxLevel')
+            : level === 0
+              ? t(locale, 'relic.forge', { cost })
+              : t(locale, 'relic.upgrade', { cost });
+
+          const pipsHtml = Array.from({ length: MAX_RELIC_LEVEL }, (_, idx) => {
+            return `<span class="relic-pip ${idx < level ? 'is-filled' : ''}" aria-hidden="true"></span>`;
+          }).join('');
+
+          const btnClass = isMaxed
+            ? 'relic-upgrade-btn is-maxed'
+            : `relic-upgrade-btn game-btn-gold tactile ${!canAfford ? 'is-unaffordable' : ''}`;
+
+          return `
+            <div class="relic-card ${level > 0 ? 'is-forged' : ''} ${isMaxed ? 'is-maxed' : ''}">
+              <div class="relic-sprite-wrap">
+                ${renderRelicIcon(relic.id)}
+              </div>
+              <div class="relic-body">
+                <div class="relic-head">
+                  <span class="relic-name">${escapeHtml(name)}</span>
+                  <span class="relic-level-tag">${escapeHtml(levelTag)}</span>
+                </div>
+                <div class="relic-desc">${escapeHtml(desc)}</div>
+                <div class="relic-footer">
+                  <div class="relic-pips" aria-label="${escapeHtml(levelTag)}">
+                    ${pipsHtml}
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-reset ${btnClass}"
+                    data-action="upgrade-relic"
+                    data-relic-id="${relic.id}"
+                    ${isMaxed || !canAfford ? 'disabled' : ''}
+                  >
+                    ${!isMaxed ? renderStudioIcon('stone', 'relic-cost-icon') : ''}
+                    <span>${escapeHtml(btnLabel)}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } else if (this.armoryTab === 'trails') {
         tabContentHtml = TRAILS.map((trail) => {
           const owned = progress.unlockedTrails.includes(trail.id);
           const equipped = progress.equippedTrail === trail.id;
@@ -2286,14 +2504,17 @@ export class AppShell {
               <span class="reward-chip is-gold">${renderStudioIcon('stone', 'chip-studio-icon')} ${progress.spiritStones} ${escapeHtml(t(locale, 'hud.spiritStones'))}</span>
             </div>
             <div class="armory-tabs" role="tablist">
-              <button type="button" class="btn-reset armory-tab-btn ${this.armoryTab === 'achievements' ? 'is-active' : ''}" data-action="armory-tab" data-tab="achievements">
-                ${escapeHtml(t(locale, 'armory.tabAchievements'))}
+              <button type="button" class="btn-reset armory-tab-btn ${this.armoryTab === 'relics' ? 'is-active' : ''}" data-action="armory-tab" data-tab="relics">
+                ${escapeHtml(t(locale, 'armory.tabRelics'))}
+              </button>
+              <button type="button" class="btn-reset armory-tab-btn ${this.armoryTab === 'trails' ? 'is-active' : ''}" data-action="armory-tab" data-tab="trails">
+                ${escapeHtml(t(locale, 'armory.tabTrails'))}
               </button>
               <button type="button" class="btn-reset armory-tab-btn ${this.armoryTab === 'themes' ? 'is-active' : ''}" data-action="armory-tab" data-tab="themes">
                 ${escapeHtml(t(locale, 'armory.tabThemes'))}
               </button>
-              <button type="button" class="btn-reset armory-tab-btn ${this.armoryTab === 'trails' ? 'is-active' : ''}" data-action="armory-tab" data-tab="trails">
-                ${escapeHtml(t(locale, 'armory.tabTrails'))}
+              <button type="button" class="btn-reset armory-tab-btn ${this.armoryTab === 'achievements' ? 'is-active' : ''}" data-action="armory-tab" data-tab="achievements">
+                ${escapeHtml(t(locale, 'armory.tabAchievements'))}
               </button>
             </div>
             <div class="armory-list">
@@ -2540,7 +2761,7 @@ export class AppShell {
           </div>
           <div class="modal-body">
             <div class="modal-center-hero">
-              ${renderDragonMascot(this.mockAdState.ready ? 'ecstatic' : 'idle', 'modal-dragon-sprite')}
+              ${renderDragonMascot(this.mockAdState.ready ? 'ecstatic' : 'idle', 'modal-dragon-sprite', evoStage)}
               <p class="modal-subtitle">${escapeHtml(rewardLine)}</p>
               <p class="modal-subtitle">
                 ${escapeHtml(
@@ -2580,6 +2801,8 @@ export class AppShell {
     const currentRealm = getRealmById(progress.realmId);
     const currentRealmName = realmLabel(currentRealm);
     const currentSubTierLabel = getSubTierLabel(locale, progress.subTier);
+    const evoStage = getDragonEvolutionStage(progress.realmId);
+    const evoTitle = t(locale, `dragon.evo${evoStage}`);
     const qiPct = Math.round(getCultivationBarRatio(progress) * 100);
 
     const ascensionPillHtml =
@@ -2589,7 +2812,7 @@ export class AppShell {
 
     let nextMilestoneText = '';
     if (progress.pendingBreakthrough) {
-      if (progress.realmId < 7) {
+      if (progress.realmId < MAX_REALM_ID) {
         nextMilestoneText = t(locale, 'realms.readyBreakthrough', {
           realm: realmLabel(REALMS[progress.realmId + 1]),
         });
@@ -2598,7 +2821,7 @@ export class AppShell {
           tier: progress.ascensionTier + 1,
         });
       }
-    } else if (progress.subTier < 2) {
+    } else if (progress.subTier < MAX_SUB_TIER) {
       const remaining = Math.max(1, currentRealm.qiPerSubTier - progress.qi);
       nextMilestoneText = t(locale, 'realms.nextSubTier', {
         qi: remaining,
@@ -2607,7 +2830,7 @@ export class AppShell {
     } else {
       const remaining = Math.max(1, currentRealm.qiPerSubTier - progress.qi);
       const nextRealmName =
-        progress.realmId < 7
+        progress.realmId < MAX_REALM_ID
           ? realmLabel(REALMS[progress.realmId + 1])
           : t(locale, 'path.ascensionTier', { tier: progress.ascensionTier + 1 });
       nextMilestoneText = t(locale, 'realms.nextRealm', {
@@ -2621,7 +2844,7 @@ export class AppShell {
       const themeName = locale === 'vi' ? theme.nameVi : theme.nameEn;
       const isCurrent =
         (r.id === progress.realmId && progress.ascensionTier === 0) ||
-        (r.id === 7 && progress.ascensionTier > 0);
+        (r.id === MAX_REALM_ID && progress.ascensionTier > 0);
       const isCompleted = !isCurrent && (r.id < progress.realmId || progress.ascensionTier > 0);
 
       const stateClass = isCurrent ? 'is-current' : isCompleted ? 'is-completed' : 'is-locked';
@@ -2632,7 +2855,7 @@ export class AppShell {
           ? `<span class="realm-status-badge is-completed">${renderCheckSvg()}<span>${escapeHtml(t(locale, 'realms.completed'))}</span></span>`
           : `<span class="realm-status-badge is-locked">${renderLockSvg()}<span>${escapeHtml(t(locale, 'realms.locked'))}</span></span>`;
 
-      const subTierPipsHtml = ([0, 1, 2] as const)
+      const subTierPipsHtml = ([0, 1, 2, 3] as const)
         .map((tierIdx) => {
           const tierLabel = getSubTierLabel(locale, tierIdx);
           if (isCompleted) {
@@ -2662,7 +2885,7 @@ export class AppShell {
       return `
         <div class="realm-ladder-item ${stateClass}" role="listitem" style="--realm-accent: ${r.accentHex};">
           <div class="realm-ladder-medallion-col">
-            ${renderColoredRealmMedallionSvg(r.accentHex)}
+            ${renderRealmCrest(r.id)}
             <span class="realm-ladder-index">${r.id + 1}</span>
           </div>
           <div class="realm-ladder-content">
@@ -2697,13 +2920,16 @@ export class AppShell {
         <div class="modal-body realm-modal-body">
           <div class="realm-standing-banner ${progress.pendingBreakthrough ? 'is-ready' : ''}">
             <div class="realm-standing-dragon-wrap">
-              ${renderDragonMascot(progress.pendingBreakthrough ? 'ascend' : 'happy', 'realm-modal-dragon')}
+              ${renderDragonMascot(progress.pendingBreakthrough ? 'ascend' : 'happy', 'realm-modal-dragon', evoStage)}
             </div>
             <div class="realm-standing-info">
               <div class="realm-standing-top">
                 <span class="realm-standing-name game-title-sculpted">${escapeHtml(currentRealmName)}</span>
                 <span class="realm-standing-subtier">${escapeHtml(currentSubTierLabel)}</span>
                 ${ascensionPillHtml}
+              </div>
+              <div class="realm-evo-title-row">
+                <span class="realm-evo-badge evo-stage-${evoStage}">${escapeHtml(evoTitle)}</span>
               </div>
               <div class="realm-standing-bar-row">
                 <div class="realm-qi-track is-standing" role="progressbar" aria-valuenow="${qiPct}" aria-valuemin="0" aria-valuemax="100">

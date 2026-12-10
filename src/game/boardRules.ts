@@ -44,7 +44,14 @@ export function reflectDirection(dir: Direction, mirror: MirrorKind): Direction 
 }
 
 /** Result status for tapping a tile on the board. */
-export type MoveStatus = 'cleared' | 'blocked' | 'frozen_tap' | 'seal_tap' | 'invalid';
+export type MoveStatus =
+  | 'cleared'
+  | 'blocked'
+  | 'frozen_tap'
+  | 'seal_tap'
+  | 'armored_tap'
+  | 'boss_locked_tap'
+  | 'invalid';
 
 /** Deterministic outcome returned by applying a tile tap to a BoardState. */
 export interface MoveOutcome {
@@ -58,6 +65,11 @@ export interface MoveOutcome {
   usedPortalId: number | null;
   usedMirrorIds: number[];
   rayWaypoints: Array<{ row: number; col: number }>;
+  linkedClearedId: number | null;
+  linkedRayWaypoints: Array<{ row: number; col: number }>;
+  armorCrackedIds: number[];
+  countdownExplodedIds: number[];
+  bossUnlockedIds: number[];
 }
 
 /** Deterministic outcome returned by applying a Jade Hammer power-up to a tile. */
@@ -123,7 +135,13 @@ function traceTileRayWithOccupancy(
   tile: TileState,
   occupied: Set<number>,
 ): RayTraceResult {
-  if (tile.kind !== 'arrow' || tile.frozen > 0 || tile.dir === null) {
+  if (
+    tile.kind !== 'arrow' ||
+    tile.frozen > 0 ||
+    (tile.armor ?? 0) > 0 ||
+    tile.bossLocked ||
+    tile.dir === null
+  ) {
     return { clear: false, usedPortalId: null, usedMirrorIds: [], rayWaypoints: [] };
   }
 
@@ -194,7 +212,39 @@ function isTileClearableWithOccupancy(
   tile: TileState,
   occupied: Set<number>,
 ): boolean {
-  return traceTileRayWithOccupancy(board, tile, occupied).clear;
+  if (
+    tile.kind !== 'arrow' ||
+    tile.frozen > 0 ||
+    (tile.armor ?? 0) > 0 ||
+    tile.bossLocked ||
+    tile.dir === null
+  ) {
+    return false;
+  }
+
+  if (!traceTileRayWithOccupancy(board, tile, occupied).clear) {
+    return false;
+  }
+
+  if (tile.linkedId != null) {
+    const partner = board.tiles.find((t) => t.id === tile.linkedId);
+    if (partner) {
+      if (
+        partner.kind !== 'arrow' ||
+        partner.frozen > 0 ||
+        (partner.armor ?? 0) > 0 ||
+        partner.bossLocked ||
+        partner.dir === null
+      ) {
+        return false;
+      }
+      if (!traceTileRayWithOccupancy(board, partner, occupied).clear) {
+        return false;
+      }
+    }
+  }
+
+  return true;
 }
 
 function emptyOutcome(
@@ -212,6 +262,11 @@ function emptyOutcome(
     usedPortalId: null,
     usedMirrorIds: [],
     rayWaypoints: [],
+    linkedClearedId: null,
+    linkedRayWaypoints: [],
+    armorCrackedIds: [],
+    countdownExplodedIds: [],
+    bossUnlockedIds: [],
   };
 }
 
@@ -243,7 +298,11 @@ export function computeTileExitWaypoints(
   if (!tile) {
     return null;
   }
-  const trace = traceTileRayWithOccupancy(board, tile, buildOccupiedCellSet(board));
+  const occupied = buildOccupiedCellSet(board);
+  if (!isTileClearableWithOccupancy(board, tile, occupied)) {
+    return null;
+  }
+  const trace = traceTileRayWithOccupancy(board, tile, occupied);
   if (!trace.clear) {
     return null;
   }
@@ -283,6 +342,12 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
   if (target.kind === 'seal') {
     return emptyOutcome('seal_tap', board);
   }
+  if (target.bossLocked) {
+    return emptyOutcome('boss_locked_tap', board);
+  }
+  if ((target.armor ?? 0) > 0) {
+    return emptyOutcome('armored_tap', board);
+  }
   if (target.frozen > 0) {
     return emptyOutcome('frozen_tap', board);
   }
@@ -293,6 +358,28 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
     return emptyOutcome('blocked', board);
   }
 
+  let partner: TileState | null = null;
+  let partnerRay: RayTraceResult | null = null;
+  if (target.linkedId != null) {
+    const foundPartner = board.tiles.find((t) => t.id === target.linkedId) ?? null;
+    if (foundPartner) {
+      if (
+        foundPartner.kind !== 'arrow' ||
+        foundPartner.frozen > 0 ||
+        (foundPartner.armor ?? 0) > 0 ||
+        foundPartner.bossLocked ||
+        foundPartner.dir === null
+      ) {
+        return emptyOutcome('blocked', board);
+      }
+      partnerRay = traceTileRayWithOccupancy(board, foundPartner, beforeOccupied);
+      if (!partnerRay.clear) {
+        return emptyOutcome('blocked', board);
+      }
+      partner = foundPartner;
+    }
+  }
+
   const wasClearableIds = new Set<number>();
   for (const tile of board.tiles) {
     if (isTileClearableWithOccupancy(board, tile, beforeOccupied)) {
@@ -300,23 +387,44 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
     }
   }
 
+  const clearedTiles: TileState[] = partner ? [target, partner] : [target];
+  const clearedIdSet = new Set<number>(clearedTiles.map((t) => t.id));
+  const activeKeyColors = new Set<TileColor>();
+  for (const ct of clearedTiles) {
+    if (ct.keyColor != null) {
+      activeKeyColors.add(ct.keyColor);
+    }
+  }
+
   const thawedIds: number[] = [];
   const lightningStrikeIds: number[] = [];
   const shatteredSealIds: number[] = [];
   const rotatedSpinnerIds: number[] = [];
+  const armorCrackedIds: number[] = [];
+  const countdownExplodedIds: number[] = [];
+  const bossUnlockedIds: number[] = [];
   const remainingTiles: TileState[] = [];
-  const activeKeyColor = target.keyColor ?? null;
 
   for (const tile of board.tiles) {
-    if (tile.id === tileId) {
+    if (clearedIdSet.has(tile.id)) {
       continue;
     }
-    if (activeKeyColor !== null && doesSealMatchKey(tile, activeKeyColor)) {
+    let matchedSeal = false;
+    for (const keyColor of activeKeyColors) {
+      if (doesSealMatchKey(tile, keyColor)) {
+        matchedSeal = true;
+        break;
+      }
+    }
+    if (matchedSeal) {
       shatteredSealIds.push(tile.id);
       continue;
     }
 
     const nextTile: TileState = { ...tile };
+    if (nextTile.linkedId != null && clearedIdSet.has(nextTile.linkedId)) {
+      nextTile.linkedId = null;
+    }
     if (nextTile.frozen > 0) {
       nextTile.frozen -= 1;
       if (nextTile.frozen === 0) {
@@ -328,22 +436,64 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
       rotatedSpinnerIds.push(nextTile.id);
     }
 
+    const isAdjacentToCleared = clearedTiles.some(
+      (ct) => Math.abs(nextTile.row - ct.row) + Math.abs(nextTile.col - ct.col) === 1,
+    );
+    if (isAdjacentToCleared) {
+      if ((nextTile.armor ?? 0) > 0) {
+        nextTile.armor = (nextTile.armor ?? 0) - 1;
+        armorCrackedIds.push(nextTile.id);
+      }
+      if (nextTile.bossLocked) {
+        nextTile.bossLocked = false;
+        bossUnlockedIds.push(nextTile.id);
+      }
+    }
+
+    if (nextTile.countdown != null && nextTile.countdown > 0) {
+      nextTile.countdown -= 1;
+      if (nextTile.countdown <= 0) {
+        countdownExplodedIds.push(nextTile.id);
+        nextTile.countdown = 4;
+      }
+    }
+
     remainingTiles.push(nextTile);
   }
 
-  if (target.lightning) {
+  for (const ct of clearedTiles) {
+    if (!ct.lightning) {
+      continue;
+    }
     for (const nextTile of remainingTiles) {
-      if (nextTile.frozen <= 0) {
-        continue;
-      }
-      const manhattan = Math.abs(nextTile.row - target.row) + Math.abs(nextTile.col - target.col);
+      const manhattan = Math.abs(nextTile.row - ct.row) + Math.abs(nextTile.col - ct.col);
       if (manhattan !== 1) {
         continue;
       }
-      nextTile.frozen -= 1;
-      lightningStrikeIds.push(nextTile.id);
-      if (nextTile.frozen === 0 && !thawedIds.includes(nextTile.id)) {
-        thawedIds.push(nextTile.id);
+      let struck = false;
+      if (nextTile.frozen > 0) {
+        nextTile.frozen -= 1;
+        struck = true;
+        if (nextTile.frozen === 0 && !thawedIds.includes(nextTile.id)) {
+          thawedIds.push(nextTile.id);
+        }
+      }
+      if ((nextTile.armor ?? 0) > 0) {
+        nextTile.armor = (nextTile.armor ?? 0) - 1;
+        struck = true;
+        if (!armorCrackedIds.includes(nextTile.id)) {
+          armorCrackedIds.push(nextTile.id);
+        }
+      }
+      if (nextTile.bossLocked) {
+        nextTile.bossLocked = false;
+        struck = true;
+        if (!bossUnlockedIds.includes(nextTile.id)) {
+          bossUnlockedIds.push(nextTile.id);
+        }
+      }
+      if (struck && !lightningStrikeIds.includes(nextTile.id)) {
+        lightningStrikeIds.push(nextTile.id);
       }
     }
   }
@@ -383,13 +533,20 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
     usedPortalId: targetRay.usedPortalId,
     usedMirrorIds: targetRay.usedMirrorIds,
     rayWaypoints: targetRay.rayWaypoints,
+    linkedClearedId: partner ? partner.id : null,
+    linkedRayWaypoints: partnerRay ? partnerRay.rayWaypoints : [],
+    armorCrackedIds,
+    countdownExplodedIds,
+    bossUnlockedIds,
   };
 }
 
 /**
  * Purely apply the Jade Hammer power-up to tileId:
- * - Frozen tile (frozen > 0) is immediately thawed (frozen = 0) -> status 'thawed'
- * - Any thawed arrow or stone seal is immediately shattered/removed -> status 'shattered'
+ * - Boss-locked tile -> clears bossLocked ('thawed')
+ * - Armored tile (armor > 0) -> strips all armor layers ('thawed')
+ * - Frozen tile (frozen > 0) -> immediately thawed ('thawed')
+ * - Any unlocked/unarmored/thawed arrow or stone seal -> shattered/removed ('shattered')
  */
 export function applyHammerToTile(board: BoardState, tileId: number): HammerOutcome {
   const target = board.tiles.find((t) => t.id === tileId);
@@ -413,12 +570,25 @@ export function applyHammerToTile(board: BoardState, tileId: number): HammerOutc
   const nextBoard = cloneBoard(board);
   let status: 'shattered' | 'thawed';
 
-  if (target.frozen > 0) {
+  if (target.bossLocked) {
+    const nextTarget = nextBoard.tiles.find((t) => t.id === tileId)!;
+    nextTarget.bossLocked = false;
+    status = 'thawed';
+  } else if ((target.armor ?? 0) > 0) {
+    const nextTarget = nextBoard.tiles.find((t) => t.id === tileId)!;
+    nextTarget.armor = 0;
+    status = 'thawed';
+  } else if (target.frozen > 0) {
     const nextTarget = nextBoard.tiles.find((t) => t.id === tileId)!;
     nextTarget.frozen = 0;
     status = 'thawed';
   } else {
     nextBoard.tiles = nextBoard.tiles.filter((t) => t.id !== tileId);
+    for (const remaining of nextBoard.tiles) {
+      if (remaining.linkedId === tileId) {
+        remaining.linkedId = null;
+      }
+    }
     status = 'shattered';
   }
 
@@ -436,4 +606,52 @@ export function applyHammerToTile(board: BoardState, tileId: number): HammerOutc
     targetTileId: tileId,
     newlyFreedCount,
   };
+}
+
+/**
+ * Boss Counter-Attack helper: deterministically applies Thiên Kiếp Lôi Phù (bossLocked)
+ * to 1 safe arrow tile without ever causing a deadlock (getValidMoveIds > 0 guaranteed).
+ */
+export function applyBossCounterLock(
+  board: BoardState,
+  seed: number,
+): { lockedTileId: number | null; nextBoard: BoardState } {
+  const candidates = board.tiles.filter((t) => t.kind === 'arrow' && !t.bossLocked);
+  const safeCandidates: TileState[] = [];
+
+  for (const candidate of candidates) {
+    const testBoard = cloneBoard(board);
+    const testTile = testBoard.tiles.find((t) => t.id === candidate.id)!;
+    testTile.bossLocked = true;
+    if (getValidMoveIds(testBoard).length > 0) {
+      safeCandidates.push(candidate);
+    }
+  }
+
+  if (safeCandidates.length === 0) {
+    return { lockedTileId: null, nextBoard: cloneBoard(board) };
+  }
+
+  const index = (Math.floor(seed) >>> 0) % safeCandidates.length;
+  const chosen = safeCandidates[index];
+  const nextBoard = cloneBoard(board);
+  const target = nextBoard.tiles.find((t) => t.id === chosen.id)!;
+  target.bossLocked = true;
+
+  return { lockedTileId: chosen.id, nextBoard };
+}
+
+/** Clear all active Boss Counter-Attack seals (bossLocked) across the board (e.g., on Fever activation). */
+export function clearAllBossLocks(
+  board: BoardState,
+): { unlockedIds: number[]; nextBoard: BoardState } {
+  const nextBoard = cloneBoard(board);
+  const unlockedIds: number[] = [];
+  for (const tile of nextBoard.tiles) {
+    if (tile.bossLocked) {
+      tile.bossLocked = false;
+      unlockedIds.push(tile.id);
+    }
+  }
+  return { unlockedIds, nextBoard };
 }

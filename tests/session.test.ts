@@ -7,6 +7,9 @@ import { t } from '../src/core/i18n/i18n';
 import { REALMS } from '../src/game/catalog';
 import { createInitialProgress } from '../src/game/cultivation';
 import {
+  BOSS_STRIKE_INTERVAL,
+  BOSS_STUN_TURNS,
+  COMBO_WINDOW_MS,
   FEVER_CHARGE_PER_CLEAR,
   FEVER_DURATION_MS,
   GameSession,
@@ -1055,5 +1058,317 @@ describe('GameSession', () => {
 
     expect(await session.spinAlchemyFurnace(1, '2026-12-10')).toBeNull();
     expect(events.filter((e) => e.type === 'alchemy_spun')).toHaveLength(2);
+  });
+
+  it('handles armored_tap & boss_locked_tap harmlessly and deducts hearts / triggers defeat on Countdown explosion', () => {
+    const { session } = makeHarness();
+    const events: SessionEvent[] = [];
+    session.subscribe((ev) => events.push(ev));
+
+    session.startCustomBoard({
+      id: 40,
+      seed: 40,
+      board: {
+        rows: 4,
+        cols: 4,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+          makeTile({ id: 3, row: 0, col: 2, dir: 'up' }),
+          makeTile({ id: 4, row: 0, col: 3, dir: 'up' }),
+          makeTile({ id: 5, row: 2, col: 0, dir: 'left', armor: 2 }),
+          makeTile({ id: 6, row: 2, col: 2, dir: 'right', bossLocked: true }),
+          makeTile({ id: 7, row: 3, col: 3, dir: 'down', countdown: 1 }),
+          makeTile({ id: 8, row: 3, col: 0, dir: 'down', countdown: 2 }),
+          makeTile({ id: 9, row: 3, col: 1, dir: 'down', countdown: 3 }),
+        ],
+      },
+    });
+
+    // Armored and Boss-Locked taps do NOT lose hearts or break combo
+    const armTap = session.tapTile(5);
+    expect(armTap.moveStatus).toBe('armored_tap');
+    expect(session.getState().hearts).toBe(3);
+    expect(session.getState().mascotMood).toBe('curious');
+
+    const lockTap = session.tapTile(6);
+    expect(lockTap.moveStatus).toBe('boss_locked_tap');
+    expect(session.getState().hearts).toBe(3);
+    expect(session.getState().mascotMood).toBe('curious');
+
+    // Clear tile 1 -> tile 7 countdown 1 -> 0 explodes (-1 Heart, resets to 4!)
+    session.tapTile(1);
+    expect(session.getState().hearts).toBe(2);
+    expect(session.getState().mistakesThisLevel).toBe(1);
+    expect(session.getState().mascotMood).toBe('worried');
+    expect(session.getState().board.tiles.find((t) => t.id === 7)?.countdown).toBe(4);
+    expect(events.some((e) => e.type === 'countdown_exploded' && e.tileIds.includes(7))).toBe(true);
+
+    // Clear tile 2 -> tile 8 countdown hits 0 (-1 Heart -> 1)
+    session.tapTile(2);
+    expect(session.getState().hearts).toBe(1);
+
+    // Clear tile 3 -> tile 9 countdown hits 0 (-1 Heart -> 0 -> lost!)
+    session.tapTile(3);
+    expect(session.getState().hearts).toBe(0);
+    expect(session.getState().status).toBe('lost');
+    expect(events.some((e) => e.type === 'level_lost')).toBe(true);
+  });
+
+  it('executes Active Boss Counter-Attack (combo pause, strike lock, Bell shield, and Fever stun & unlock)', () => {
+    // 1. Boss stage with Bell Lv1 (1 shield charge): 4 slow moves (combo < 3) trigger shield block, next 4 trigger counter lock!
+    const { session } = makeHarness({
+      progress: {
+        ...createInitialProgress('vi'),
+        relics: { gourd: 0, compass: 0, bell: 1 },
+      },
+    });
+    const events: SessionEvent[] = [];
+    session.subscribe((ev) => events.push(ev));
+
+    const makeBossBoard = (): LevelDefinition => ({
+      id: 20,
+      seed: 2026,
+      isBossStage: true,
+      board: {
+        rows: 4,
+        cols: 5,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+          makeTile({ id: 3, row: 0, col: 2, dir: 'up' }),
+          makeTile({ id: 4, row: 0, col: 3, dir: 'up' }),
+          makeTile({ id: 5, row: 0, col: 4, dir: 'up' }),
+          makeTile({ id: 6, row: 3, col: 0, dir: 'down' }),
+          makeTile({ id: 7, row: 3, col: 1, dir: 'down' }),
+          makeTile({ id: 8, row: 3, col: 2, dir: 'down' }),
+          makeTile({ id: 9, row: 3, col: 3, dir: 'down' }),
+          makeTile({ id: 10, row: 3, col: 4, dir: 'down' }),
+          makeTile({ id: 11, row: 2, col: 0, dir: 'left' }),
+          makeTile({ id: 12, row: 2, col: 4, dir: 'right' }),
+        ],
+      },
+    });
+
+    session.startCustomBoard(makeBossBoard());
+    expect(session.getState().bossMovesUntilStrike).toBe(BOSS_STRIKE_INTERVAL);
+    expect(session.getState().bossStunnedMoves).toBe(0);
+    expect(session.getState().bellShieldsLeft).toBe(1);
+
+    // 4 moves with combo expiring between moves (and Fever decaying so Fever doesn't trigger stun on move 4? Wait: 4 clears triggers Fever!)
+    // Let's test Fever Stun FIRST on moves 1-4 (high combo pauses strike on move 3, move 4 triggers Fever -> stuns Boss!)
+    session.tapTile(1); // combo 1 (<3) -> bossMovesUntilStrike 4->3, fever 25
+    expect(session.getState().bossMovesUntilStrike).toBe(3);
+    session.tapTile(2); // combo 2 (<3) -> bossMovesUntilStrike 3->2, fever 50
+    expect(session.getState().bossMovesUntilStrike).toBe(2);
+    session.tapTile(3); // combo 3 (>=3) -> paused! bossMovesUntilStrike stays 2, fever 75
+    expect(session.getState().bossMovesUntilStrike).toBe(2);
+    session.tapTile(4); // fever 100 -> FEVER STUN! bossStunnedMoves = 2, bossMovesUntilStrike = 4
+    expect(session.getState().bossStunnedMoves).toBe(BOSS_STUN_TURNS);
+    expect(session.getState().bossMovesUntilStrike).toBe(BOSS_STRIKE_INTERVAL);
+    expect(events.some((e) => e.type === 'boss_stunned' && e.turns === BOSS_STUN_TURNS)).toBe(true);
+
+    // Next 2 clears tick down bossStunnedMoves (2 -> 1 -> 0) without ticking bossMovesUntilStrike
+    session.tick(COMBO_WINDOW_MS); // reset combo
+    session.tapTile(5);
+    expect(session.getState().bossStunnedMoves).toBe(1);
+    expect(session.getState().bossMovesUntilStrike).toBe(BOSS_STRIKE_INTERVAL);
+
+    session.tick(COMBO_WINDOW_MS);
+    session.tapTile(6);
+    expect(session.getState().bossStunnedMoves).toBe(0);
+    expect(session.getState().bossMovesUntilStrike).toBe(BOSS_STRIKE_INTERVAL);
+
+    // Now Fever is still active (6000ms elapsed? Wait we ticked 7000ms < 8000ms), so Fever won't re-trigger.
+    // Tick combo to 0 between clears 7, 8, 9, 10 (each has combo 1 < 3) -> 4th clear triggers Bell Shield block!
+    session.tick(COMBO_WINDOW_MS); // also expires fever cleanly (10500ms > 8000ms)
+    // Wait: once fever expires, 4 clears will recharge fever on 4th clear! So let's keep fever active during clears 7..10?
+    // Even cleaner: tick only 3500ms once after move 6 -> wait: let's test Bell Shield & Counter Lock cleanly on a fresh board while fever is active (or with combo reset + fever active)!
+    session.startCustomBoard(makeBossBoard());
+    events.length = 0;
+    // Charge Fever on moves 1-4 (stuns for 2 turns)
+    session.tapTile(1);
+    session.tapTile(2);
+    session.tapTile(3);
+    session.tapTile(4);
+    expect(session.getState().feverActive).toBe(true);
+    // While Fever is active (8000ms), tick 3500ms only once? No, tick 1000ms doesn't expire combo.
+    // To drop combo WITHOUT ticking Fever out, tap a blocked tile? No, just use a fresh board with 18 tiles or keep feverActive while combo resets via 2x 3500ms!
+    // Wait: during Fever (8000ms), we can do 2 slow moves (2 * 3500 = 7000ms) while Fever is STILL active (1000ms left) -> feverCharge stays 100 and does NOT re-trigger!
+    // Better yet: with 4 moves, if we have a board where move 1,2,3 have combo=1 (<3), move 4 activates Fever. To trigger Boss Strike WITHOUT triggering Fever on move 4, simply have 1 blocked tap? No, blocked tap doesn't reset feverCharge.
+    // Wait: after Fever activates on move 4, Fever lasts 8000ms. During those 8000ms, bossStunnedMoves takes 2 moves (moves 5, 6), then moves 7, 8, 9, 10 have feverActive === true if done rapidly, wait rapid moves have combo >= 3!
+    // How does a player get combo < 3 without re-triggering Fever?
+    // Tap a blocked tile (loses 1 heart, resets combo to 0, fever stays active or doesn't charge)!
+    // Let's verify:
+    const bossWithBlocker: LevelDefinition = {
+      id: 20,
+      seed: 77,
+      isBossStage: true,
+      board: {
+        rows: 4,
+        cols: 5,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+          makeTile({ id: 3, row: 0, col: 2, dir: 'up' }),
+          makeTile({ id: 4, row: 0, col: 3, dir: 'up' }),
+          makeTile({ id: 5, row: 0, col: 4, dir: 'up' }),
+          makeTile({ id: 6, row: 1, col: 0, dir: 'up' }),
+          makeTile({ id: 7, row: 1, col: 1, dir: 'up' }),
+          makeTile({ id: 8, row: 1, col: 2, dir: 'up' }),
+          makeTile({ id: 9, row: 1, col: 3, dir: 'up' }),
+          makeTile({ id: 10, row: 1, col: 4, dir: 'up' }),
+          makeTile({ id: 11, row: 2, col: 0, dir: 'left' }),
+          makeTile({ id: 12, row: 2, col: 4, dir: 'right' }),
+          makeTile({ id: 13, row: 3, col: 0, dir: 'down' }),
+          makeTile({ id: 14, row: 3, col: 4, dir: 'down' }),
+          makeTile({ id: 15, row: 3, col: 2, dir: 'up' }), // blocked by tile 8 until tile 8 clears
+        ],
+      },
+    };
+    session.startCustomBoard(bossWithBlocker);
+    events.length = 0;
+
+    // Activate Fever on moves 1-4 (stuns for 2 turns, feverRemainingMs = 8000)
+    session.tapTile(1);
+    session.tapTile(2);
+    session.tapTile(3);
+    session.tapTile(4);
+    expect(session.getState().feverActive).toBe(true);
+    expect(session.getState().bossStunnedMoves).toBe(2);
+
+    // Spend 2 stunned moves quickly (moves 5, 6)
+    session.tapTile(5);
+    session.tapTile(6);
+    expect(session.getState().bossStunnedMoves).toBe(0);
+
+    // Now Fever is active (so feverJustStarted won't fire again!). Drop combo via blocked tap on tile 15 (blocked by tile 8):
+    session.tapTile(15); // combo -> 0, hearts 3 -> 2
+    session.tapTile(7); // combo 1 -> strike 4->3
+    session.tapTile(9); // combo 2 -> strike 3->2
+    session.tapTile(15); // combo -> 0, hearts 2 -> 1
+    session.tapTile(10); // combo 1 -> strike 2->1
+    session.tapTile(11); // combo 2 -> strike 1->0 -> BLOCKED BY BELL SHIELD!
+
+    expect(session.getState().bellShieldsLeft).toBe(0);
+    expect(session.getState().bossMovesUntilStrike).toBe(BOSS_STRIKE_INTERVAL);
+    expect(events.some((e) => e.type === 'boss_strike_blocked' && e.shieldsRemaining === 0)).toBe(true);
+
+    // Now test actual Boss Counter-Lock + Fever unlocking all Boss locks with Bell Lv0!
+    const { session: noShieldSession } = makeHarness({
+      progress: createInitialProgress('vi'),
+    });
+    const bossEvents: SessionEvent[] = [];
+    noShieldSession.subscribe((ev) => bossEvents.push(ev));
+    noShieldSession.startCustomBoard(bossWithBlocker);
+
+    // Charge Fever on moves 1-4, spend 2 stunned moves (5, 6)
+    noShieldSession.tapTile(1);
+    noShieldSession.tapTile(2);
+    noShieldSession.tapTile(3);
+    noShieldSession.tapTile(4);
+    noShieldSession.tapTile(5);
+    noShieldSession.tapTile(6);
+
+    // Reset combo with blocked tap on 15, then 4 clears at combo < 3 while Fever is active -> Boss Counter-Strike!
+    noShieldSession.tapTile(15);
+    noShieldSession.tapTile(7); // 4->3
+    noShieldSession.tapTile(9); // 3->2
+    noShieldSession.tapTile(15);
+    noShieldSession.tapTile(10); // 2->1
+    noShieldSession.tapTile(11); // 1->0 -> BOSS COUNTER STRIKE!
+
+    const strikeEvent = bossEvents.find((e) => e.type === 'boss_counter_strike');
+    expect(strikeEvent).toBeDefined();
+    if (strikeEvent && strikeEvent.type === 'boss_counter_strike') {
+      expect(
+        noShieldSession.getState().board.tiles.find((t) => t.id === strikeEvent.lockedTileId)?.bossLocked,
+      ).toBe(true);
+    }
+    expect(noShieldSession.getState().status).toBe('playing'); // anti-deadlock guaranteed!
+
+    // Verify Fever activation on a Boss stage unlocks all bossLocked tiles and emits boss_stunned with unlockedIds
+    const feverUnlockEvents: SessionEvent[] = [];
+    const unsub = noShieldSession.subscribe((ev) => feverUnlockEvents.push(ev));
+    noShieldSession.startCustomBoard({
+      id: 30,
+      seed: 30,
+      isBossStage: true,
+      board: {
+        rows: 3,
+        cols: 5,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+          makeTile({ id: 3, row: 0, col: 2, dir: 'up' }),
+          makeTile({ id: 4, row: 0, col: 3, dir: 'up' }),
+          makeTile({ id: 5, row: 2, col: 4, dir: 'down', bossLocked: true }),
+        ],
+      },
+    });
+    noShieldSession.tapTile(1);
+    noShieldSession.tapTile(2);
+    noShieldSession.tapTile(3);
+    noShieldSession.tapTile(4); // triggers Fever -> unlocks tile 5!
+    expect(noShieldSession.getState().feverActive).toBe(true);
+    expect(noShieldSession.getState().board.tiles.find((t) => t.id === 5)?.bossLocked).toBe(false);
+    expect(
+      feverUnlockEvents.some(
+        (e) => e.type === 'boss_stunned' && e.unlockedIds.includes(5) && e.turns === BOSS_STUN_TURNS,
+      ),
+    ).toBe(true);
+    unsub();
+  });
+
+  it('applies Passive Spirit Relic bonuses (Gourd Fever/Qi, Compass Undo/Combo, Bell Countdown Grace) and upgradeRelic', () => {
+    const { session, storage } = makeHarness({
+      progress: {
+        ...createInitialProgress('en'),
+        spiritStones: 500,
+        relics: { gourd: 5, compass: 3, bell: 4 },
+      },
+    });
+    const events: SessionEvent[] = [];
+    session.subscribe((ev) => events.push(ev));
+
+    session.startCustomBoard({
+      id: 35,
+      seed: 35,
+      board: {
+        rows: 3,
+        cols: 4,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+          makeTile({ id: 3, row: 0, col: 2, dir: 'up' }),
+          makeTile({ id: 4, row: 2, col: 3, dir: 'down', countdown: 5 }),
+        ],
+      },
+    });
+
+    const startState = session.getState();
+    // Compass Lv3 -> +1 extra free Undo (2 total) & +1300ms combo window (4800ms)
+    expect(startState.freeUndosLeft).toBe(2);
+    expect(startState.comboWindowMs).toBe(COMBO_WINDOW_MS + 1300);
+    // Bell Lv4 -> 2 Boss shield charges & +1 countdown grace moves (5 -> 6)
+    expect(startState.bellShieldsLeft).toBe(2);
+    expect(startState.board.tiles.find((t) => t.id === 4)?.countdown).toBe(6);
+
+    // Gourd Lv5 -> +40% Fever charge (35 per clear -> 3 clears reaches 100% Fever!)
+    session.tapTile(1);
+    expect(session.getState().comboRemainingMs).toBe(COMBO_WINDOW_MS + 1300);
+    expect(session.getState().feverCharge).toBe(35);
+    session.tapTile(2);
+    expect(session.getState().feverCharge).toBe(70);
+    session.tapTile(3);
+    expect(session.getState().feverActive).toBe(true);
+
+    // Upgrade Compass Lv3 -> Lv4 via GameSession.upgradeRelic and verify persistence + event
+    const up = session.upgradeRelic('compass');
+    expect(up.ok).toBe(true);
+    expect(up.newLevel).toBe(4);
+    expect(session.getProgress().relics.compass).toBe(4);
+    expect(events.some((e) => e.type === 'relic_upgraded' && e.relicId === 'compass' && e.newLevel === 4)).toBe(true);
+    expect(JSON.parse(storage.getItem(PROGRESS_STORAGE_KEY)!).relics.compass).toBe(4);
   });
 });

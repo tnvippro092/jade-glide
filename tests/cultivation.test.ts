@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
   REALMS,
+  RELICS,
+  MAX_RELIC_LEVEL,
   THEMES,
   TRAILS,
   ACHIEVEMENTS,
   STREAK_FREEZE_COST,
+  getDragonEvolutionStage,
+  getRelicBonuses,
+  getRelicById,
 } from '../src/game/catalog';
 import {
   STAR_CHEST_COST,
@@ -16,6 +21,7 @@ import {
   applyDoubleQiBonus,
   purchaseTrail,
   purchaseStreakFreeze,
+  upgradeRelic,
   claimMilestoneChest,
   claimStarChest,
   spinAlchemyFurnace,
@@ -23,11 +29,24 @@ import {
   canSpinAlchemyAd,
   getCultivationBarRatio,
 } from '../src/game/cultivation';
+import { MAX_REALM_ID, MAX_SUB_TIER } from '../src/game/types';
 
 describe('catalog definitions', () => {
-  it('defines 8 realms, 8 themes, 6 trails, 12 achievements, and streak freeze cost', () => {
-    expect(REALMS).toHaveLength(8);
-    expect(REALMS.map((r) => r.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  it('defines 12 realms, 3 relics, 8 themes, 6 trails, 12 achievements, and streak freeze cost', () => {
+    expect(REALMS).toHaveLength(12);
+    expect(REALMS.map((r) => r.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(MAX_REALM_ID).toBe(11);
+    expect(MAX_SUB_TIER).toBe(3);
+
+    expect(RELICS).toHaveLength(3);
+    expect(RELICS.map((r) => r.id)).toEqual(['gourd', 'compass', 'bell']);
+    expect(MAX_RELIC_LEVEL).toBe(5);
+    expect(getDragonEvolutionStage(0)).toBe(1);
+    expect(getDragonEvolutionStage(3)).toBe(1);
+    expect(getDragonEvolutionStage(4)).toBe(2);
+    expect(getDragonEvolutionStage(7)).toBe(2);
+    expect(getDragonEvolutionStage(8)).toBe(3);
+    expect(getDragonEvolutionStage(11)).toBe(3);
 
     expect(THEMES).toHaveLength(8);
     expect(THEMES.map((t) => t.id)).toEqual([
@@ -90,6 +109,7 @@ describe('createInitialProgress', () => {
     expect(vi.equippedTheme).toBe('jade');
     expect(vi.unlockedTrails).toEqual(['azure_dragon']);
     expect(vi.equippedTrail).toBe('azure_dragon');
+    expect(vi.relics).toEqual({ gourd: 0, compass: 0, bell: 0 });
     expect(vi.locale).toBe('vi');
 
     const en = createInitialProgress('en');
@@ -151,22 +171,22 @@ describe('calculateLevelReward', () => {
 });
 
 describe('cultivation progression and breakthroughs', () => {
-  it('advances sub-tiers (+1 hint each), arms pendingBreakthrough at Peak 100%, and completes Breakthrough', () => {
+  it('advances 4 sub-tiers (0->1->2->3, +1 hint each), arms pendingBreakthrough at Viên Mãn 100%, and completes Breakthrough', () => {
     const initial = createInitialProgress('en');
     const qiPerSub = REALMS[0].qiPerSubTier;
 
-    // Advance from subTier 0 -> 1 -> 2 without mutating initial
-    const bonusRes = applyDoubleQiBonus(initial, qiPerSub * 2 + 10, 0);
+    // Advance from subTier 0 -> 1 -> 2 -> 3 without mutating initial
+    const bonusRes = applyDoubleQiBonus(initial, qiPerSub * 3 + 10, 0);
     expect(initial.subTier).toBe(0);
     expect(initial.hintsRemaining).toBe(3);
 
     expect(bonusRes.nextProgress.realmId).toBe(0);
-    expect(bonusRes.nextProgress.subTier).toBe(2);
-    expect(bonusRes.nextProgress.hintsRemaining).toBe(5);
+    expect(bonusRes.nextProgress.subTier).toBe(3);
+    expect(bonusRes.nextProgress.hintsRemaining).toBe(6);
     expect(bonusRes.nextProgress.pendingBreakthrough).toBe(false);
     expect(getCultivationBarRatio(bonusRes.nextProgress)).toBeCloseTo(10 / qiPerSub, 5);
 
-    // Fill Peak subTier to 100% -> arms pendingBreakthrough and clamps bar at 1
+    // Fill subTier 3 (Viên Mãn) to 100% -> arms pendingBreakthrough and clamps bar at 1
     const armRes = applyLevelCompletion(bonusRes.nextProgress, {
       levelId: 1,
       tilesCleared: 40,
@@ -176,7 +196,7 @@ describe('cultivation progression and breakthroughs', () => {
     });
     expect(armRes.breakthroughArmed).toBe(true);
     expect(armRes.nextProgress.realmId).toBe(0);
-    expect(armRes.nextProgress.subTier).toBe(2);
+    expect(armRes.nextProgress.subTier).toBe(3);
     expect(armRes.nextProgress.pendingBreakthrough).toBe(true);
     expect(armRes.nextProgress.highestLevel).toBe(2);
     expect(getCultivationBarRatio(armRes.nextProgress)).toBe(1);
@@ -201,16 +221,56 @@ describe('cultivation progression and breakthroughs', () => {
     expect(btRes.unlockedAchievements).toContain('realm_foundation');
   });
 
-  it('increments ascensionTier when breaking through at max realm (realmId 7)', () => {
-    const maxRealmPending = {
+  it('advances through Realm 7 -> 8..11, unlocks realm_ascension at Realm 11, and increments ascensionTier beyond Realm 11', () => {
+    // Realm 7 -> 8 does NOT yet unlock realm_ascension or increment ascensionTier
+    const realm7Pending = {
       ...createInitialProgress(),
       realmId: 7 as const,
-      subTier: 2 as const,
+      subTier: 3 as const,
       qi: REALMS[7].qiPerSubTier,
       pendingBreakthrough: true,
-      unlockedThemes: REALMS.map((r) => r.themeId),
+      unlockedThemes: Array.from(new Set(REALMS.map((r) => r.themeId))),
     };
+    const toRealm8 = applyLevelCompletion(realm7Pending, {
+      levelId: 100,
+      tilesCleared: 16,
+      maxCombo: 8,
+      heartsLeft: 3,
+      durationSec: 18,
+      isBreakthrough: true,
+    });
+    expect(toRealm8.breakthroughCompleted).toBe(true);
+    expect(toRealm8.nextProgress.realmId).toBe(8);
+    expect(toRealm8.nextProgress.ascensionTier).toBe(0);
+    expect(toRealm8.nextProgress.unlockedAchievements).not.toContain('realm_ascension');
 
+    // Realm 10 -> 11 unlocks Chí Tôn Tiên Đế and realm_ascension
+    const realm10Pending = {
+      ...toRealm8.nextProgress,
+      realmId: 10 as const,
+      subTier: 3 as const,
+      qi: REALMS[10].qiPerSubTier,
+      pendingBreakthrough: true,
+    };
+    const toRealm11 = applyLevelCompletion(realm10Pending, {
+      levelId: 119,
+      tilesCleared: 16,
+      maxCombo: 8,
+      heartsLeft: 3,
+      durationSec: 18,
+      isBreakthrough: true,
+    });
+    expect(toRealm11.nextProgress.realmId).toBe(11);
+    expect(toRealm11.nextProgress.ascensionTier).toBe(0);
+    expect(toRealm11.unlockedAchievements).toContain('realm_ascension');
+
+    // Breaking through at max realm (realmId 11) increments ascensionTier
+    const maxRealmPending = {
+      ...toRealm11.nextProgress,
+      subTier: 3 as const,
+      qi: REALMS[11].qiPerSubTier,
+      pendingBreakthrough: true,
+    };
     const res = applyLevelCompletion(maxRealmPending, {
       levelId: 120,
       tilesCleared: 16,
@@ -221,7 +281,7 @@ describe('cultivation progression and breakthroughs', () => {
     });
 
     expect(res.breakthroughCompleted).toBe(true);
-    expect(res.nextProgress.realmId).toBe(7);
+    expect(res.nextProgress.realmId).toBe(11);
     expect(res.nextProgress.ascensionTier).toBe(1);
     expect(res.nextProgress.subTier).toBe(0);
     expect(res.nextProgress.pendingBreakthrough).toBe(false);
@@ -571,5 +631,64 @@ describe('3-Star Mastery, Star Chest & Daily Alchemy Furnace', () => {
     const spin4 = spinAlchemyFurnace(spin3.progress, day2, 5, true);
     expect(spin4.spun).toBe(true);
     expect(spin4.progress.streakFreezes).toBe(spin3.progress.streakFreezes + 1);
+  });
+
+  it('upgrades Passive Spirit Relics Lv0..5, enforces costs & max level, and applies Gourd Qi bonus in applyLevelCompletion', () => {
+    const gourdDef = getRelicById('gourd');
+    let p = { ...createInitialProgress(), spiritStones: 50 };
+
+    // Insufficient stones fails without mutation
+    const fail = upgradeRelic(p, 'gourd');
+    expect(fail.ok).toBe(false);
+    expect(fail.newLevel).toBe(0);
+    expect(fail.cost).toBe(gourdDef.upgradeCosts[0]);
+    expect(fail.nextProgress.spiritStones).toBe(50);
+
+    // Upgrade Gourd from Lv0 -> Lv5 cleanly
+    p = { ...p, spiritStones: 2000 };
+    for (let lvl = 1; lvl <= MAX_RELIC_LEVEL; lvl++) {
+      const expectedCost = gourdDef.upgradeCosts[lvl - 1];
+      const stonesBefore = p.spiritStones;
+      const res = upgradeRelic(p, 'gourd');
+      expect(res.ok).toBe(true);
+      expect(res.newLevel).toBe(lvl);
+      expect(res.cost).toBe(expectedCost);
+      expect(res.nextProgress.relics.gourd).toBe(lvl);
+      expect(res.nextProgress.spiritStones).toBe(stonesBefore - expectedCost);
+      p = res.nextProgress;
+    }
+
+    // Cannot upgrade beyond MAX_RELIC_LEVEL (5)
+    const maxFail = upgradeRelic(p, 'gourd');
+    expect(maxFail.ok).toBe(false);
+    expect(maxFail.newLevel).toBe(5);
+    expect(maxFail.cost).toBe(0);
+
+    // Verify getRelicBonuses and +30% Qi multiplier at Gourd Lv5 in applyLevelCompletion
+    const bonuses = getRelicBonuses({ gourd: 5, compass: 3, bell: 4 });
+    expect(bonuses).toEqual({
+      feverChargeMult: 1.4,
+      qiBonusMult: 1.3,
+      comboWindowBonusMs: 1300,
+      extraFreeUndos: 1,
+      bossShieldCharges: 2,
+      countdownGraceMoves: 1,
+    });
+
+    const baseReward = calculateLevelReward({
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 2,
+      isDaily: false,
+      isBreakthrough: false,
+    });
+    const completionWithGourd5 = applyLevelCompletion(p, {
+      levelId: 1,
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 2,
+      durationSec: 20,
+    });
+    expect(completionWithGourd5.reward.qi).toBe(Math.round(baseReward.qi * 1.3));
   });
 });

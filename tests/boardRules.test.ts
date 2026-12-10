@@ -9,6 +9,8 @@ import {
   isDeadlocked,
   applyTileTap,
   applyHammerToTile,
+  applyBossCounterLock,
+  clearAllBossLocks,
 } from '../src/game/boardRules';
 import { solveBoard, shuffleBoardToSolvable } from '../src/game/solver';
 
@@ -396,5 +398,171 @@ describe('boardRules', () => {
     // Already-won board returns shuffled: false
     const wonBoard: BoardState = { rows: 2, cols: 2, tiles: [] };
     expect(shuffleBoardToSolvable(wonBoard, 42).shuffled).toBe(false);
+  });
+
+  it('enforces Song Liên Tiễn (Linked Twins): blocks if either twin is obstructed/locked and clears both simultaneously when clear', () => {
+    // Tile 1 (0,0) 'up' linked to Tile 2 (1,2) 'right' (blocked by Tile 3 at (1,3))
+    const board: BoardState = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up', linkedId: 2 }),
+        makeTile({ id: 2, row: 1, col: 2, dir: 'right', linkedId: 1, keyColor: 'gold' }),
+        makeTile({ id: 3, row: 1, col: 3, dir: 'right' }),
+        makeTile({ id: 4, row: 3, col: 3, dir: null, kind: 'seal', color: 'gold', sealColor: 'gold' }),
+      ],
+    };
+
+    // Tile 1's own ray is clear, but partner Tile 2 is blocked by Tile 3 -> neither is clearable!
+    expect(isTileClearable(board, 1)).toBe(false);
+    expect(isTileClearable(board, 2)).toBe(false);
+    expect(computeTileExitWaypoints(board, 1)).toBeNull();
+    expect(applyTileTap(board, 1).status).toBe('blocked');
+
+    // Clear blocker Tile 3 first -> both twins become clearable
+    const after3 = applyTileTap(board, 3);
+    expect(after3.status).toBe('cleared');
+    expect(isTileClearable(after3.nextBoard, 1)).toBe(true);
+    expect(isTileClearable(after3.nextBoard, 2)).toBe(true);
+
+    // Tapping Tile 1 clears BOTH Tile 1 and Tile 2 simultaneously and shatters partner's gold seal!
+    const twinClear = applyTileTap(after3.nextBoard, 1);
+    expect(twinClear.status).toBe('cleared');
+    expect(twinClear.linkedClearedId).toBe(2);
+    expect(twinClear.linkedRayWaypoints).toEqual([{ row: 1, col: 4 }]);
+    expect(twinClear.shatteredSealIds).toEqual([4]);
+    expect(twinClear.nextBoard.tiles).toHaveLength(0);
+    expect(isBoardWon(twinClear.nextBoard)).toBe(true);
+  });
+
+  it('handles Huyền Thiết Giáp (armor): armored_tap, orthogonal adjacent cracking, Chain Lightning double-crack, and Hammer strip', () => {
+    const board: BoardState = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        makeTile({ id: 1, row: 1, col: 1, dir: 'up', armor: 2 }), // armored target
+        makeTile({ id: 2, row: 0, col: 0, dir: 'up' }), // diagonal from (1,1) -> must NOT crack
+        makeTile({ id: 3, row: 1, col: 0, dir: 'left' }), // orthogonal -> cracks 2 -> 1
+        makeTile({ id: 4, row: 1, col: 2, dir: 'right', lightning: true }), // orthogonal lightning -> double-crack
+        makeTile({ id: 5, row: 2, col: 2, dir: 'down', armor: 2 }), // orthogonal to tile 4 -> 2 -> 1 -> 0 in 1 shot!
+      ],
+    };
+
+    expect(isTileClearable(board, 1)).toBe(false);
+    const armTap = applyTileTap(board, 1);
+    expect(armTap.status).toBe('armored_tap');
+    expect(armTap.nextBoard).toEqual(board);
+
+    // Diagonal clear (tile 2) does not crack armor on tile 1
+    const afterDiag = applyTileTap(board, 2);
+    expect(afterDiag.armorCrackedIds).toEqual([]);
+    expect(afterDiag.nextBoard.tiles.find((t) => t.id === 1)?.armor).toBe(2);
+
+    // Orthogonal clear (tile 3) cracks tile 1 armor 2 -> 1
+    const afterAdj = applyTileTap(afterDiag.nextBoard, 3);
+    expect(afterAdj.armorCrackedIds).toEqual([1]);
+    expect(afterAdj.nextBoard.tiles.find((t) => t.id === 1)?.armor).toBe(1);
+    expect(isTileClearable(afterAdj.nextBoard, 1)).toBe(false);
+
+    // Chain Lightning tile 4 at (1,2) is adjacent to tile 1 (armor 1 -> 0) and tile 5 (armor 2 -> 1 -> 0!)
+    const afterLight = applyTileTap(afterAdj.nextBoard, 4);
+    expect(new Set(afterLight.armorCrackedIds)).toEqual(new Set([1, 5]));
+    expect(afterLight.lightningStrikeIds).toContain(5);
+    expect(afterLight.nextBoard.tiles.find((t) => t.id === 1)?.armor).toBe(0);
+    expect(afterLight.nextBoard.tiles.find((t) => t.id === 5)?.armor).toBe(0);
+    expect(isTileClearable(afterLight.nextBoard, 1)).toBe(true);
+    expect(isTileClearable(afterLight.nextBoard, 5)).toBe(true);
+
+    // Jade Hammer strips full armor immediately ('thawed')
+    const hammered = applyHammerToTile(board, 1);
+    expect(hammered.status).toBe('thawed');
+    expect(hammered.nextBoard.tiles.find((t) => t.id === 1)?.armor).toBe(0);
+  });
+
+  it('ticks Tâm Ma Đếm Ngược (countdown) on clears, explodes & resets to 4 at 0, and defuses when cleared', () => {
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+        makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+        makeTile({ id: 3, row: 2, col: 2, dir: 'down', countdown: 2 }),
+      ],
+    };
+
+    const step1 = applyTileTap(board, 1);
+    expect(step1.countdownExplodedIds).toEqual([]);
+    expect(step1.nextBoard.tiles.find((t) => t.id === 3)?.countdown).toBe(1);
+
+    // Clearing tile 2 drives tile 3 countdown 1 -> 0 -> explodes and resets to 4!
+    const step2 = applyTileTap(step1.nextBoard, 2);
+    expect(step2.countdownExplodedIds).toEqual([3]);
+    expect(step2.nextBoard.tiles.find((t) => t.id === 3)?.countdown).toBe(4);
+
+    // Clearing tile 3 directly defuses it cleanly
+    const defuse = applyTileTap(step1.nextBoard, 3);
+    expect(defuse.status).toBe('cleared');
+    expect(defuse.countdownExplodedIds).toEqual([]);
+  });
+
+  it('handles Thiên Kiếp Lôi Phù (bossLocked), anti-deadlock applyBossCounterLock, clearAllBossLocks, and Hammer unlink', () => {
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+        makeTile({ id: 2, row: 0, col: 1, dir: 'up', bossLocked: true }),
+        makeTile({ id: 3, row: 2, col: 0, dir: 'down', linkedId: 4 }),
+        makeTile({ id: 4, row: 2, col: 2, dir: 'down', linkedId: 3 }),
+      ],
+    };
+
+    expect(isTileClearable(board, 2)).toBe(false);
+    expect(applyTileTap(board, 2).status).toBe('boss_locked_tap');
+
+    // Clearing adjacent tile 1 unlocks bossLocked on tile 2
+    const afterAdj = applyTileTap(board, 1);
+    expect(afterAdj.bossUnlockedIds).toEqual([2]);
+    expect(afterAdj.nextBoard.tiles.find((t) => t.id === 2)?.bossLocked).toBe(false);
+
+    // Hammer clears bossLocked first ('thawed')
+    const hammerLock = applyHammerToTile(board, 2);
+    expect(hammerLock.status).toBe('thawed');
+    expect(hammerLock.nextBoard.tiles.find((t) => t.id === 2)?.bossLocked).toBe(false);
+
+    // Hammer shattering a linked tile clears partner's linkedId cleanly
+    const hammerLinked = applyHammerToTile(board, 3);
+    expect(hammerLinked.status).toBe('shattered');
+    expect(hammerLinked.nextBoard.tiles.find((t) => t.id === 4)?.linkedId).toBeNull();
+
+    // applyBossCounterLock deterministically picks a safe candidate and NEVER deadlocks
+    const multiClearBoard: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+        makeTile({ id: 2, row: 0, col: 2, dir: 'up' }),
+      ],
+    };
+    const lockA = applyBossCounterLock(multiClearBoard, 7);
+    const lockB = applyBossCounterLock(multiClearBoard, 7);
+    expect(lockA).toEqual(lockB);
+    expect(lockA.lockedTileId).not.toBeNull();
+    expect(getValidMoveIds(lockA.nextBoard).length).toBeGreaterThan(0);
+
+    // clearAllBossLocks unlocks all boss-locked tiles
+    const cleared = clearAllBossLocks(lockA.nextBoard);
+    expect(cleared.unlockedIds).toEqual([lockA.lockedTileId!]);
+    expect(cleared.nextBoard.tiles.every((t) => !t.bossLocked)).toBe(true);
+
+    // Anti-deadlock guarantee: if only 1 valid move exists, locking it would deadlock -> returns null!
+    const singleValidBoard: BoardState = {
+      rows: 2,
+      cols: 2,
+      tiles: [makeTile({ id: 1, row: 0, col: 0, dir: 'up' })],
+    };
+    const noDeadlock = applyBossCounterLock(singleValidBoard, 42);
+    expect(noDeadlock.lockedTileId).toBeNull();
+    expect(getValidMoveIds(noDeadlock.nextBoard)).toEqual([1]);
   });
 });

@@ -15,6 +15,7 @@ import {
   type DoubleQiResult,
   type LevelCompletionResult,
   type MilestoneChestResult,
+  type RelicUpgradeResult,
   type StarChestResult,
   applyDoubleQiBonus,
   applyLevelCompletion,
@@ -25,7 +26,9 @@ import {
   purchaseStreakFreeze,
   purchaseTrail,
   spinAlchemyFurnace as spinAlchemyFurnaceProgress,
+  upgradeRelic as upgradeRelicProgress,
 } from './cultivation';
+import { getRelicBonuses } from './catalog';
 import {
   type ClaimWeeklyRewardResult,
   type WeeklyBracketSnapshot,
@@ -39,8 +42,10 @@ import {
   type HammerOutcome,
   type MoveOutcome,
   type MoveStatus,
+  applyBossCounterLock,
   applyHammerToTile,
   applyTileTap,
+  clearAllBossLocks,
   isBoardWon,
   isDeadlocked,
 } from './boardRules';
@@ -55,6 +60,7 @@ import {
   type Locale,
   type MascotMood,
   type PlayerProgress,
+  type RelicId,
   type ThemeId,
   type TrailId,
   cloneBoard,
@@ -67,6 +73,8 @@ export const REVIVE_HEARTS = 2;
 export const FREE_UNDOS_PER_LEVEL = 1;
 export const FEVER_CHARGE_PER_CLEAR = 25;
 export const FEVER_DURATION_MS = 8000;
+export const BOSS_STRIKE_INTERVAL = 4;
+export const BOSS_STUN_TURNS = 2;
 
 /** Determine the escalating Spirit Guardian boss archetype for a given stage number. */
 export function getBossArchetypeForLevel(levelId: number): BossArchetype {
@@ -119,6 +127,10 @@ export interface SessionState {
   mistakesThisLevel: number;
   starsPreview: 1 | 2 | 3;
   bossArchetype: BossArchetype;
+  bossMovesUntilStrike: number;
+  bossStunnedMoves: number;
+  bellShieldsLeft: number;
+  comboWindowMs: number;
 }
 
 export type GameSessionState = SessionState;
@@ -146,6 +158,13 @@ export type SessionEvent =
   | { type: 'tile_blocked'; tileId: number; dir: Direction; hearts: number }
   | { type: 'tile_frozen_tap'; tileId: number }
   | { type: 'tile_seal_tap'; tileId: number }
+  | { type: 'tile_armored_tap'; tileId: number }
+  | { type: 'tile_boss_locked_tap'; tileId: number }
+  | { type: 'countdown_exploded'; tileIds: number[]; hearts: number }
+  | { type: 'boss_counter_strike'; lockedTileId: number; board: BoardState }
+  | { type: 'boss_strike_blocked'; shieldsRemaining: number }
+  | { type: 'boss_stunned'; turns: number; unlockedIds: number[]; board: BoardState }
+  | { type: 'relic_upgraded'; relicId: RelicId; newLevel: number }
   | { type: 'tile_animation_completed'; tileId: number }
   | { type: 'undo'; board: BoardState }
   | { type: 'hint_shown'; tileId: number }
@@ -185,6 +204,8 @@ interface UndoSnapshot {
   frozenThawedCount: number;
   spinnersClearedCount: number;
   sealsShatteredCount: number;
+  bossMovesUntilStrike: number;
+  bossStunnedMoves: number;
 }
 
 export function getTodayIsoDate(nowMs = Date.now()): string {
@@ -204,6 +225,11 @@ function cloneProgressPayload(progress: PlayerProgress): PlayerProgress {
     unlockedThemes: [...progress.unlockedThemes],
     unlockedTrails: [...progress.unlockedTrails],
     unlockedAchievements: [...progress.unlockedAchievements],
+    relics: {
+      gourd: progress.relics?.gourd ?? 0,
+      compass: progress.relics?.compass ?? 0,
+      bell: progress.relics?.bell ?? 0,
+    },
     stats: { ...progress.stats },
     weeklyLeague: progress.weeklyLeague
       ? {
@@ -294,6 +320,10 @@ export class GameSession {
   private feverTriggeredThisLevel = false;
   private hammerMode = false;
 
+  private bossMovesUntilStrike = 0;
+  private bossStunnedMoves = 0;
+  private bellShieldsLeft = 0;
+
   constructor(deps: GameSessionDependencies = {}) {
     this.storageWriter = deps.storageWriter;
     this.now = deps.now ?? (() => Date.now());
@@ -356,6 +386,10 @@ export class GameSession {
       bossArchetype: getBossArchetypeForLevel(
         this.levelDef.id > 0 ? this.levelDef.id : this.progress.highestLevel,
       ),
+      bossMovesUntilStrike: this.bossMovesUntilStrike,
+      bossStunnedMoves: this.bossStunnedMoves,
+      bellShieldsLeft: this.bellShieldsLeft,
+      comboWindowMs: this.getComboWindowMs(),
     };
   }
 
@@ -481,6 +515,22 @@ export class GameSession {
       return { accepted: true, moveStatus: 'seal_tap', outcome };
     }
 
+    if (outcome.status === 'armored_tap') {
+      this.mascotMood = 'curious';
+      this.audio.playFrozenClink();
+      this.haptics.light();
+      this.emit({ type: 'tile_armored_tap', tileId });
+      return { accepted: true, moveStatus: 'armored_tap', outcome };
+    }
+
+    if (outcome.status === 'boss_locked_tap') {
+      this.mascotMood = 'curious';
+      this.audio.playFrozenClink();
+      this.haptics.light();
+      this.emit({ type: 'tile_boss_locked_tap', tileId });
+      return { accepted: true, moveStatus: 'boss_locked_tap', outcome };
+    }
+
     if (outcome.status === 'blocked') {
       this.hearts = Math.max(0, this.hearts - 1);
       this.mistakesThisLevel += 1;
@@ -509,33 +559,47 @@ export class GameSession {
     }
 
     // status === 'cleared'
+    const linkedPartner =
+      outcome.linkedClearedId !== null
+        ? this.board.tiles.find((t) => t.id === outcome.linkedClearedId)
+        : undefined;
+
     this.undoStack.push({
       board: cloneBoard(this.board),
       tilesCleared: this.tilesCleared,
       frozenThawedCount: this.frozenThawedCount,
       spinnersClearedCount: this.spinnersClearedCount,
       sealsShatteredCount: this.sealsShatteredCount,
+      bossMovesUntilStrike: this.bossMovesUntilStrike,
+      bossStunnedMoves: this.bossStunnedMoves,
     });
 
     this.animatingTileIds.add(tileId);
     this.board = outcome.nextBoard;
     this.activeHintTileId = null;
 
-    this.tilesCleared += 1;
+    this.tilesCleared += outcome.linkedClearedId !== null ? 2 : 1;
     this.frozenThawedCount += outcome.thawedIds.length;
     if (target.spinner) {
       this.spinnersClearedCount += 1;
     }
+    if (linkedPartner?.spinner) {
+      this.spinnersClearedCount += 1;
+    }
     this.sealsShatteredCount += outcome.shatteredSealIds.length;
 
+    const bonuses = getRelicBonuses(this.progress.relics);
     this.combo += 1;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    this.comboRemainingMs = COMBO_WINDOW_MS;
+    this.comboRemainingMs = this.getComboWindowMs();
     this.lastPraise = resolvePraiseFeedback(this.combo, outcome.newlyFreedCount);
 
     let feverJustStarted = false;
     if (!this.feverActive) {
-      this.feverCharge = Math.min(100, this.feverCharge + FEVER_CHARGE_PER_CLEAR);
+      this.feverCharge = Math.min(
+        100,
+        this.feverCharge + FEVER_CHARGE_PER_CLEAR * bonuses.feverChargeMult,
+      );
       if (this.feverCharge >= 100) {
         this.feverActive = true;
         this.feverRemainingMs = FEVER_DURATION_MS;
@@ -547,7 +611,12 @@ export class GameSession {
 
     this.audio.playClear(this.combo);
     this.haptics.light();
-    if (outcome.thawedIds.length > 0 || outcome.shatteredSealIds.length > 0) {
+    if (
+      outcome.thawedIds.length > 0 ||
+      outcome.shatteredSealIds.length > 0 ||
+      outcome.armorCrackedIds.length > 0 ||
+      outcome.bossUnlockedIds.length > 0
+    ) {
       this.audio.playShatter();
       if (outcome.shatteredSealIds.length > 0) {
         this.haptics.heavy();
@@ -557,14 +626,77 @@ export class GameSession {
     }
 
     const won = isBoardWon(this.board);
-    const deadlocked = !won && isDeadlocked(this.board);
+
+    let countdownExploded = false;
+    let lostFromCountdown = false;
+    if (outcome.countdownExplodedIds.length > 0) {
+      countdownExploded = true;
+      this.hearts = Math.max(0, this.hearts - 1);
+      this.mistakesThisLevel += 1;
+      this.audio.playBlocked();
+      this.haptics.error();
+      if (!won && this.hearts <= 0) {
+        lostFromCountdown = true;
+        this.status = 'lost';
+        this.mascotMood = 'worried';
+      }
+    }
+
+    let queuedBossEvent: SessionEvent | null = null;
+    if (Boolean(this.levelDef.isBossStage) && !won && !lostFromCountdown) {
+      if (feverJustStarted) {
+        this.bossStunnedMoves = BOSS_STUN_TURNS;
+        this.bossMovesUntilStrike = BOSS_STRIKE_INTERVAL;
+        const clearedLocks = clearAllBossLocks(this.board);
+        this.board = clearedLocks.nextBoard;
+        queuedBossEvent = {
+          type: 'boss_stunned',
+          turns: BOSS_STUN_TURNS,
+          unlockedIds: clearedLocks.unlockedIds,
+          board: cloneBoard(this.board),
+        };
+      } else if (this.bossStunnedMoves > 0) {
+        this.bossStunnedMoves -= 1;
+      } else if (this.combo < 3) {
+        this.bossMovesUntilStrike -= 1;
+        if (this.bossMovesUntilStrike <= 0) {
+          this.bossMovesUntilStrike = BOSS_STRIKE_INTERVAL;
+          if (this.bellShieldsLeft > 0) {
+            this.bellShieldsLeft -= 1;
+            queuedBossEvent = {
+              type: 'boss_strike_blocked',
+              shieldsRemaining: this.bellShieldsLeft,
+            };
+          } else {
+            const strike = applyBossCounterLock(
+              this.board,
+              this.tilesCleared + this.levelDef.seed,
+            );
+            if (strike.lockedTileId !== null) {
+              this.board = strike.nextBoard;
+              queuedBossEvent = {
+                type: 'boss_counter_strike',
+                lockedTileId: strike.lockedTileId,
+                board: cloneBoard(this.board),
+              };
+            }
+          }
+        }
+      }
+    }
+
+    const deadlocked = !won && !lostFromCountdown && isDeadlocked(this.board);
 
     if (won) {
       this.completeLevelWin(nowMs);
+    } else if (lostFromCountdown) {
+      this.mascotMood = 'worried';
     } else if (deadlocked) {
       this.status = 'deadlocked';
       this.combo = 0;
       this.comboRemainingMs = 0;
+      this.mascotMood = 'worried';
+    } else if (countdownExploded) {
       this.mascotMood = 'worried';
     } else if (feverJustStarted) {
       this.mascotMood = 'fever';
@@ -592,8 +724,22 @@ export class GameSession {
       this.emit({ type: 'fever_started', durationMs: FEVER_DURATION_MS });
     }
 
+    if (countdownExploded) {
+      this.emit({
+        type: 'countdown_exploded',
+        tileIds: [...outcome.countdownExplodedIds],
+        hearts: this.hearts,
+      });
+    }
+
+    if (queuedBossEvent) {
+      this.emit(queuedBossEvent);
+    }
+
     if (won && this.lastReward) {
       this.emit({ type: 'level_won', result: this.lastReward });
+    } else if (lostFromCountdown) {
+      this.emit({ type: 'level_lost', levelId: this.levelDef.id });
     } else if (deadlocked) {
       this.emit({ type: 'deadlocked' });
     }
@@ -684,6 +830,8 @@ export class GameSession {
       this.frozenThawedCount = snapshot.frozenThawedCount;
       this.spinnersClearedCount = snapshot.spinnersClearedCount;
       this.sealsShatteredCount = snapshot.sealsShatteredCount;
+      this.bossMovesUntilStrike = snapshot.bossMovesUntilStrike;
+      this.bossStunnedMoves = snapshot.bossStunnedMoves;
 
       this.animatingTileIds.clear();
       this.activeHintTileId = null;
@@ -826,6 +974,8 @@ export class GameSession {
       frozenThawedCount: this.frozenThawedCount,
       spinnersClearedCount: this.spinnersClearedCount,
       sealsShatteredCount: this.sealsShatteredCount,
+      bossMovesUntilStrike: this.bossMovesUntilStrike,
+      bossStunnedMoves: this.bossStunnedMoves,
     });
 
     this.progress = {
@@ -943,6 +1093,8 @@ export class GameSession {
         frozenThawedCount: this.frozenThawedCount,
         spinnersClearedCount: this.spinnersClearedCount,
         sealsShatteredCount: this.sealsShatteredCount,
+        bossMovesUntilStrike: this.bossMovesUntilStrike,
+        bossStunnedMoves: this.bossStunnedMoves,
       });
 
       this.progress = {
@@ -1091,6 +1243,24 @@ export class GameSession {
     this.haptics.medium();
     this.emit({ type: 'progress_changed', progress: this.getProgress() });
     return true;
+  }
+
+  /** Upgrade a Passive Spirit Relic (Pháp Bảo Bị Động) using Spirit Stones and persist. */
+  upgradeRelic(relicId: RelicId): RelicUpgradeResult {
+    const res = upgradeRelicProgress(this.progress, relicId);
+    if (!res.ok) {
+      return res;
+    }
+    this.progress = res.nextProgress;
+    this.persistProgress();
+    this.audio.playChestOpen();
+    this.haptics.medium();
+    this.emit({ type: 'relic_upgraded', relicId, newLevel: res.newLevel });
+    this.emit({ type: 'progress_changed', progress: this.getProgress() });
+    return {
+      ...res,
+      nextProgress: this.getProgress(),
+    };
   }
 
   async earnStreakFreezeWithAd(): Promise<boolean> {
@@ -1295,7 +1465,20 @@ export class GameSession {
     this.combo = 0;
     this.maxCombo = 0;
     this.comboRemainingMs = 0;
-    this.freeUndosLeft = FREE_UNDOS_PER_LEVEL;
+
+    const bonuses = getRelicBonuses(this.progress.relics);
+    this.freeUndosLeft = FREE_UNDOS_PER_LEVEL + bonuses.extraFreeUndos;
+    if (bonuses.countdownGraceMoves > 0) {
+      for (const tile of this.board.tiles) {
+        if (tile.countdown != null && tile.countdown > 0) {
+          tile.countdown += bonuses.countdownGraceMoves;
+        }
+      }
+    }
+    this.bossMovesUntilStrike = def.isBossStage ? BOSS_STRIKE_INTERVAL : 0;
+    this.bossStunnedMoves = 0;
+    this.bellShieldsLeft = bonuses.bossShieldCharges;
+
     this.undoStack = [];
     this.animatingTileIds.clear();
 
@@ -1321,6 +1504,10 @@ export class GameSession {
     this.feverRemainingMs = 0;
     this.feverTriggeredThisLevel = false;
     this.hammerMode = false;
+  }
+
+  private getComboWindowMs(): number {
+    return COMBO_WINDOW_MS + getRelicBonuses(this.progress.relics).comboWindowBonusMs;
   }
 
   private computeStarsPreview(): 1 | 2 | 3 {

@@ -58,6 +58,22 @@ interface MirrorVisualEntry {
   flashTimer: number;
 }
 
+interface LinkCordVisualEntry {
+  key: string;
+  tileIdA: number;
+  tileIdB: number;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  group: THREE.Group;
+  cordGeometry: THREE.TubeGeometry;
+  knotA: THREE.Mesh;
+  knotB: THREE.Mesh;
+  apexCharm: THREE.Mesh;
+  phase: number;
+}
+
 const DIRECTION_TO_YAW: Record<Direction, number> = {
   up: 0,
   right: -Math.PI / 2,
@@ -82,6 +98,11 @@ interface TileVisualEntry {
   color: TileColor;
   sealColor: TileColor | null;
   frozenLayers: number;
+  linkedId: number | null;
+  armorLayers: number;
+  countdownValue: number | null;
+  bossLocked: boolean;
+  bossLockSparkTimer: number;
   group: THREE.Group;
   bodyGroup: THREE.Group;
   arrowMesh: THREE.Mesh | null;
@@ -89,6 +110,10 @@ interface TileVisualEntry {
   iceMesh: THREE.Mesh | null;
   glacierSpikesGroup: THREE.Group | null;
   frostBadge: THREE.Sprite | null;
+  armorGroup: THREE.Group | null;
+  countdownRing: THREE.Mesh | null;
+  countdownBadge: THREE.Sprite | null;
+  bossLockGroup: THREE.Group | null;
   shadowMesh: THREE.Mesh;
   sealBands: THREE.Mesh[];
   keyGroup: THREE.Group | null;
@@ -459,6 +484,58 @@ function createFrostBadgeTexture(layers: 1 | 2): THREE.CanvasTexture {
   return tex;
 }
 
+function createCountdownBadgeTexture(digit: number): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const urgent = digit <= 2;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // High-contrast vermilion-amber medallion with antique-gold rim
+  const bgGrad = ctx.createRadialGradient(cx, cy - 8, 6, cx, cy, 40);
+  if (urgent) {
+    bgGrad.addColorStop(0, '#ff5938');
+    bgGrad.addColorStop(1, '#b81f14');
+  } else {
+    bgGrad.addColorStop(0, '#f06e44');
+    bgGrad.addColorStop(1, '#c43e21');
+  }
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 39, 0, Math.PI * 2);
+  ctx.fillStyle = bgGrad;
+  ctx.fill();
+
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = urgent ? '#ffe07a' : '#f5d282';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 33, 0, Math.PI * 2);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(72, 16, 8, 0.55)';
+  ctx.stroke();
+
+  ctx.font = '800 50px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(66, 14, 6, 0.78)';
+  ctx.strokeText(String(digit), cx, cy + 2);
+  ctx.fillStyle = '#fff9ef';
+  ctx.fillText(String(digit), cx, cy + 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
  * Stylized 3D Isometric Three.js WebGL Game Renderer for Linh Tiễn Đột Phá.
  * Matches the sunlit Celadon Porcelain & Imperial Jade Art Bible with
@@ -487,6 +564,8 @@ export class ThreeGameRenderer {
   private contactShadowTex: THREE.CanvasTexture | null = null;
   private frostBadge1Tex: THREE.CanvasTexture | null = null;
   private frostBadge2Tex: THREE.CanvasTexture | null = null;
+  private readonly countdownBadgeTextures = new Map<number, THREE.CanvasTexture>();
+  private readonly countdownBadgeMaterials = new Map<number, THREE.SpriteMaterial>();
 
   private tileMaterials: Record<TileColor, THREE.MeshPhysicalMaterial> | null = null;
   private sealBandMaterials: Record<TileColor, THREE.MeshStandardMaterial> | null = null;
@@ -523,24 +602,46 @@ export class ThreeGameRenderer {
   private portalBezelGeo: THREE.RingGeometry | null = null;
   private portalOuterRingGeo: THREE.RingGeometry | null = null;
   private portalInnerVortexGeo: THREE.RingGeometry | null = null;
+  private linkKnotGeo: THREE.SphereGeometry | null = null;
+  private linkCharmGeo: THREE.OctahedronGeometry | null = null;
+  private countdownRingGeo: THREE.TorusGeometry | null = null;
+  private armorStrapGeo: THREE.BoxGeometry | null = null;
+  private armorClampGeo: THREE.BoxGeometry | null = null;
+  private armorRivetGeo: THREE.CylinderGeometry | null = null;
+  private armorFissureGeo: THREE.BoxGeometry | null = null;
+  private talismanPlaqueGeo: THREE.BoxGeometry | null = null;
+  private talismanRimGeo: THREE.BoxGeometry | null = null;
+  private talismanSigilGeo: THREE.BoxGeometry | null = null;
+  private talismanHaloGeo: THREE.RingGeometry | null = null;
 
   private lightningMat: THREE.MeshStandardMaterial | null = null;
   private portalDiscMaterials: Record<TileColor, THREE.MeshBasicMaterial> | null = null;
   private portalVortexMaterials: Record<TileColor, THREE.MeshBasicMaterial> | null = null;
   private swordBladeMat: THREE.MeshPhysicalMaterial | null = null;
   private swordAuraMat: THREE.MeshBasicMaterial | null = null;
+  private linkCordMaterial: THREE.MeshStandardMaterial | null = null;
+  private countdownRingNormalMat: THREE.MeshStandardMaterial | null = null;
+  private countdownRingUrgentMat: THREE.MeshStandardMaterial | null = null;
+  private armorIronMaterial: THREE.MeshStandardMaterial | null = null;
+  private armorBronzeMaterial: THREE.MeshStandardMaterial | null = null;
+  private armorFissureMaterial: THREE.MeshStandardMaterial | null = null;
+  private talismanCrimsonMaterial: THREE.MeshStandardMaterial | null = null;
+  private talismanGoldMaterial: THREE.MeshStandardMaterial | null = null;
+  private talismanHaloMaterial: THREE.MeshBasicMaterial | null = null;
 
   private sanctuaryGroup: THREE.Group | null = null;
   private altarGroup: THREE.Group | null = null;
   private boardGroup: THREE.Group | null = null;
   private portalsGroup: THREE.Group | null = null;
   private mirrorsGroup: THREE.Group | null = null;
+  private linksGroup: THREE.Group | null = null;
   private backdropGroup: THREE.Group | null = null;
   private biomeGroup: THREE.Group | null = null;
   private biomeAnimators: BiomeAnimator[] = [];
   private clouds: CloudCluster[] = [];
   private portalVisuals: PortalVisualEntry[] = [];
   private mirrorVisuals: MirrorVisualEntry[] = [];
+  private readonly linkCords = new Map<string, LinkCordVisualEntry>();
 
   private hemiLight: THREE.HemisphereLight | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
@@ -698,8 +799,10 @@ export class ThreeGameRenderer {
     this.boardGroup = new THREE.Group();
     this.portalsGroup = new THREE.Group();
     this.mirrorsGroup = new THREE.Group();
+    this.linksGroup = new THREE.Group();
     this.boardGroup.add(this.portalsGroup);
     this.boardGroup.add(this.mirrorsGroup);
+    this.boardGroup.add(this.linksGroup);
     this.sanctuaryGroup.add(this.altarGroup);
     this.sanctuaryGroup.add(this.boardGroup);
     scene.add(this.sanctuaryGroup);
@@ -1042,6 +1145,156 @@ export class ThreeGameRenderer {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
+
+    this.ensureMechanicResources();
+  }
+
+  private ensureMechanicResources(): void {
+    if (!this.linkKnotGeo) {
+      this.linkKnotGeo = new THREE.SphereGeometry(0.064, 10, 8);
+    }
+    if (!this.linkCharmGeo) {
+      this.linkCharmGeo = new THREE.OctahedronGeometry(0.056, 0);
+    }
+    if (!this.countdownRingGeo) {
+      this.countdownRingGeo = new THREE.TorusGeometry(0.455, 0.03, 10, 32);
+      this.countdownRingGeo.rotateX(Math.PI / 2);
+    }
+    if (!this.armorStrapGeo) {
+      this.armorStrapGeo = new THREE.BoxGeometry(0.95, 0.042, 0.1);
+    }
+    if (!this.armorClampGeo) {
+      this.armorClampGeo = new THREE.BoxGeometry(0.058, 0.195, 0.12);
+    }
+    if (!this.armorRivetGeo) {
+      this.armorRivetGeo = new THREE.CylinderGeometry(0.044, 0.052, 0.055, 8);
+    }
+    if (!this.armorFissureGeo) {
+      this.armorFissureGeo = new THREE.BoxGeometry(0.68, 0.018, 0.028);
+    }
+    if (!this.talismanPlaqueGeo) {
+      this.talismanPlaqueGeo = new THREE.BoxGeometry(0.36, 0.036, 0.36);
+    }
+    if (!this.talismanRimGeo) {
+      this.talismanRimGeo = new THREE.BoxGeometry(0.42, 0.022, 0.42);
+    }
+    if (!this.talismanSigilGeo) {
+      this.talismanSigilGeo = new THREE.BoxGeometry(0.18, 0.022, 0.042);
+    }
+    if (!this.talismanHaloGeo) {
+      this.talismanHaloGeo = new THREE.RingGeometry(0.28, 0.34, 4);
+      this.talismanHaloGeo.rotateX(-Math.PI / 2);
+    }
+
+    if (!this.linkCordMaterial) {
+      this.linkCordMaterial = new THREE.MeshStandardMaterial({
+        color: 0xf7d87c,
+        emissive: 0xd99b2e,
+        emissiveIntensity: 0.72,
+        roughness: 0.24,
+        metalness: 0.72,
+      });
+    }
+    if (!this.countdownRingNormalMat) {
+      this.countdownRingNormalMat = new THREE.MeshStandardMaterial({
+        color: 0xd94f30,
+        emissive: 0xd94f30,
+        emissiveIntensity: 0.78,
+        roughness: 0.24,
+        metalness: 0.2,
+      });
+    }
+    if (!this.countdownRingUrgentMat) {
+      this.countdownRingUrgentMat = new THREE.MeshStandardMaterial({
+        color: 0xff3b24,
+        emissive: 0xff2b14,
+        emissiveIntensity: 1.25,
+        roughness: 0.18,
+        metalness: 0.22,
+      });
+    }
+    if (!this.armorIronMaterial) {
+      this.armorIronMaterial = new THREE.MeshStandardMaterial({
+        color: 0x33373d,
+        emissive: 0x15181c,
+        emissiveIntensity: 0.15,
+        metalness: 0.82,
+        roughness: 0.34,
+        roughnessMap: this.brushedGoldTex,
+      });
+    }
+    if (!this.armorBronzeMaterial) {
+      this.armorBronzeMaterial = new THREE.MeshStandardMaterial({
+        color: 0xb5884a,
+        emissive: 0x3d280c,
+        emissiveIntensity: 0.14,
+        metalness: 0.86,
+        roughness: 0.26,
+        roughnessMap: this.brushedGoldTex,
+      });
+    }
+    if (!this.armorFissureMaterial) {
+      this.armorFissureMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffd773,
+        emissive: 0xffaa2b,
+        emissiveIntensity: 1.35,
+        roughness: 0.16,
+        metalness: 0.3,
+      });
+    }
+    if (!this.talismanCrimsonMaterial) {
+      this.talismanCrimsonMaterial = new THREE.MeshStandardMaterial({
+        color: 0xc2251b,
+        emissive: 0x991810,
+        emissiveIntensity: 0.75,
+        roughness: 0.24,
+        metalness: 0.32,
+      });
+    }
+    if (!this.talismanGoldMaterial) {
+      this.talismanGoldMaterial = new THREE.MeshStandardMaterial({
+        color: 0xf4cf6b,
+        emissive: 0xd49b2e,
+        emissiveIntensity: 0.65,
+        roughness: 0.2,
+        metalness: 0.86,
+      });
+    }
+    if (!this.talismanHaloMaterial) {
+      this.talismanHaloMaterial = new THREE.MeshBasicMaterial({
+        color: 0xff6942,
+        transparent: true,
+        opacity: 0.56,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+    }
+  }
+
+  private getCountdownBadgeMaterial(value: number): THREE.SpriteMaterial {
+    const digit = Math.max(1, Math.min(9, Math.floor(value)));
+    const cached = this.countdownBadgeMaterials.get(digit);
+    if (cached) return cached;
+
+    const tex = createCountdownBadgeTexture(digit);
+    let mat: THREE.SpriteMaterial;
+    if (tex) {
+      this.countdownBadgeTextures.set(digit, tex);
+      mat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: false,
+      });
+    } else {
+      mat = new THREE.SpriteMaterial({
+        color: digit <= 2 ? 0xff3b24 : 0xd94f30,
+        transparent: true,
+        depthTest: false,
+      });
+    }
+    this.countdownBadgeMaterials.set(digit, mat);
+    return mat;
   }
 
   private buildSanctuaryEnvironment(scene: THREE.Scene): void {
@@ -1816,12 +2069,17 @@ export class ThreeGameRenderer {
       }
     }
 
+    // Dispose previous Song Liên Tiễn silk cords cleanly before creating new tiles
+    this.clearLinkCords();
+
     for (const tile of board.tiles) {
       const entry = this.createTileVisual(tile, board.rows, board.cols);
       this.tilesById.set(tile.id, entry);
       this.tileCoordsById.set(tile.id, { x: entry.baseX, z: entry.baseZ });
       this.boardGroup.add(entry.group);
     }
+
+    this.syncLinkCords(board);
 
     if (tutorialHintTileId !== undefined) {
       this.showHintHighlight(tutorialHintTileId);
@@ -1885,6 +2143,340 @@ export class ThreeGameRenderer {
     }
     this.mirrorVisuals.length = 0;
     this.mirrorsGroup?.clear();
+  }
+
+  private ensureLinksGroup(): THREE.Group | null {
+    if (!this.boardGroup) return null;
+    if (!this.linksGroup) {
+      this.linksGroup = new THREE.Group();
+      this.boardGroup.add(this.linksGroup);
+    }
+    return this.linksGroup;
+  }
+
+  private clearLinkCords(): void {
+    for (const cord of this.linkCords.values()) {
+      cord.cordGeometry.dispose();
+      this.linksGroup?.remove(cord.group);
+    }
+    this.linkCords.clear();
+    this.linksGroup?.clear();
+  }
+
+  private disposeLinkCord(key: string, spawnDetachSparks = false): void {
+    const cord = this.linkCords.get(key);
+    if (!cord) return;
+    if (spawnDetachSparks) {
+      const mx = (cord.ax + cord.bx) * 0.5;
+      const mz = (cord.az + cord.bz) * 0.5;
+      this.vfx.spawnBurst3D(mx, 0.58, mz, 10, 0xf7d87c, 2.4);
+    }
+    cord.cordGeometry.dispose();
+    this.linksGroup?.remove(cord.group);
+    this.linkCords.delete(key);
+  }
+
+  private removeLinkCordsForTile(tileId: number, spawnDetachSparks = false): void {
+    const keysToRemove: string[] = [];
+    for (const [key, cord] of this.linkCords.entries()) {
+      if (cord.tileIdA === tileId || cord.tileIdB === tileId) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      this.disposeLinkCord(key, spawnDetachSparks);
+    }
+  }
+
+  private createLinkCordVisual(
+    key: string,
+    entryA: TileVisualEntry,
+    entryB: TileVisualEntry,
+  ): LinkCordVisualEntry {
+    this.ensureMechanicResources();
+    const ax = entryA.baseX;
+    const az = entryA.baseZ;
+    const bx = entryB.baseX;
+    const bz = entryB.baseZ;
+    const dist = Math.hypot(bx - ax, bz - az);
+    const archY = 0.56 + Math.min(0.42, dist * 0.14);
+
+    const start = new THREE.Vector3(ax, 0.27, az);
+    const mid = new THREE.Vector3((ax + bx) * 0.5, archY, (az + bz) * 0.5);
+    const end = new THREE.Vector3(bx, 0.27, bz);
+    const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+    const cordGeometry = new THREE.TubeGeometry(curve, 18, 0.028, 7, false);
+
+    const group = new THREE.Group();
+    const cordMesh = new THREE.Mesh(cordGeometry, this.linkCordMaterial!);
+    group.add(cordMesh);
+
+    const knotMat = this.goldMaterial ?? this.linkCordMaterial!;
+    const knotA = new THREE.Mesh(this.linkKnotGeo!, knotMat);
+    knotA.position.copy(start);
+    const knotB = new THREE.Mesh(this.linkKnotGeo!, knotMat);
+    knotB.position.copy(end);
+
+    const apexPos = curve.getPoint(0.5);
+    const apexCharm = new THREE.Mesh(this.linkCharmGeo!, this.linkCordMaterial!);
+    apexCharm.position.copy(apexPos);
+
+    group.add(knotA, knotB, apexCharm);
+    return {
+      key,
+      tileIdA: entryA.id,
+      tileIdB: entryB.id,
+      ax,
+      az,
+      bx,
+      bz,
+      group,
+      cordGeometry,
+      knotA,
+      knotB,
+      apexCharm,
+      phase: (entryA.id * 0.73 + entryB.id * 1.19) % (Math.PI * 2),
+    };
+  }
+
+  private syncLinkCords(board: BoardState): void {
+    const linksGroup = this.ensureLinksGroup();
+    if (!linksGroup) return;
+
+    const liveTileById = new Map<number, TileState>();
+    for (const t of board.tiles) {
+      const entry = this.tilesById.get(t.id);
+      if (entry && !entry.exiting) {
+        liveTileById.set(t.id, t);
+      }
+    }
+
+    const desiredPairs = new Map<string, [TileVisualEntry, TileVisualEntry]>();
+    for (const t of liveTileById.values()) {
+      if (t.linkedId == null) continue;
+      const partner = liveTileById.get(t.linkedId);
+      if (!partner || partner.id === t.id) continue;
+      const idA = Math.min(t.id, partner.id);
+      const idB = Math.max(t.id, partner.id);
+      const key = `${idA}:${idB}`;
+      if (!desiredPairs.has(key)) {
+        const entryA = this.tilesById.get(idA);
+        const entryB = this.tilesById.get(idB);
+        if (entryA && entryB && !entryA.exiting && !entryB.exiting) {
+          desiredPairs.set(key, [entryA, entryB]);
+        }
+      }
+    }
+
+    // Remove & dispose cords no longer active or whose endpoints moved
+    for (const [key, existing] of Array.from(this.linkCords.entries())) {
+      const desired = desiredPairs.get(key);
+      if (!desired) {
+        this.disposeLinkCord(key, false);
+        continue;
+      }
+      const [entryA, entryB] = desired;
+      const moved =
+        Math.abs(existing.ax - entryA.baseX) > 0.005 ||
+        Math.abs(existing.az - entryA.baseZ) > 0.005 ||
+        Math.abs(existing.bx - entryB.baseX) > 0.005 ||
+        Math.abs(existing.bz - entryB.baseZ) > 0.005;
+      if (moved) {
+        this.disposeLinkCord(key, false);
+      }
+    }
+
+    // Create any missing cords
+    for (const [key, [entryA, entryB]] of desiredPairs.entries()) {
+      if (this.linkCords.has(key)) continue;
+      const cord = this.createLinkCordVisual(key, entryA, entryB);
+      linksGroup.add(cord.group);
+      this.linkCords.set(key, cord);
+    }
+  }
+
+  private buildArmorGroup(layers: number): THREE.Group {
+    this.ensureMechanicResources();
+    const group = new THREE.Group();
+    const ironMat = this.armorIronMaterial!;
+    const bronzeMat = this.armorBronzeMaterial!;
+
+    const makeDiagonalBand = (angleY: number, includeFissure: boolean): THREE.Group => {
+      const band = new THREE.Group();
+      band.rotation.y = angleY;
+
+      const topStrap = new THREE.Mesh(this.armorStrapGeo!, ironMat);
+      topStrap.position.y = 0.232;
+      topStrap.castShadow = true;
+      band.add(topStrap);
+
+      const clampL = new THREE.Mesh(this.armorClampGeo!, bronzeMat);
+      clampL.position.set(-0.46, 0.132, 0);
+      const clampR = new THREE.Mesh(this.armorClampGeo!, bronzeMat);
+      clampR.position.set(0.46, 0.132, 0);
+      band.add(clampL, clampR);
+
+      if (includeFissure) {
+        const fissure = new THREE.Mesh(this.armorFissureGeo!, this.armorFissureMaterial!);
+        fissure.position.set(0, 0.256, 0);
+        band.add(fissure);
+      }
+      return band;
+    };
+
+    if (layers >= 2) {
+      // 2 heavy crossed dark basalt-bronze straps + 4 corner rivets
+      group.add(makeDiagonalBand(Math.PI / 4, false));
+      group.add(makeDiagonalBand(-Math.PI / 4, false));
+      const corners: Array<[number, number]> = [
+        [-0.31, -0.31],
+        [0.31, -0.31],
+        [-0.31, 0.31],
+        [0.31, 0.31],
+      ];
+      for (const [rx, rz] of corners) {
+        const rivet = new THREE.Mesh(this.armorRivetGeo!, bronzeMat);
+        rivet.position.set(rx, 0.236, rz);
+        group.add(rivet);
+      }
+    } else {
+      // 1 remaining cracked diagonal band with warm golden fissure glow + 2 rivets
+      group.add(makeDiagonalBand(Math.PI / 4, true));
+      const corners: Array<[number, number]> = [
+        [-0.31, 0.31],
+        [0.31, -0.31],
+      ];
+      for (const [rx, rz] of corners) {
+        const rivet = new THREE.Mesh(this.armorRivetGeo!, bronzeMat);
+        rivet.position.set(rx, 0.236, rz);
+        group.add(rivet);
+      }
+    }
+    return group;
+  }
+
+  private applyTileArmorVisual(entry: TileVisualEntry, targetArmor: number): void {
+    const clamped = Math.max(0, Math.floor(targetArmor));
+    if (entry.armorGroup) {
+      entry.bodyGroup.remove(entry.armorGroup);
+      entry.armorGroup = null;
+    }
+    entry.armorLayers = clamped;
+    if (clamped <= 0) return;
+
+    const armorGroup = this.buildArmorGroup(clamped);
+    entry.bodyGroup.add(armorGroup);
+    entry.armorGroup = armorGroup;
+  }
+
+  private applyTileCountdownVisual(entry: TileVisualEntry, targetCountdown: number | null): void {
+    const normalized =
+      targetCountdown != null && targetCountdown > 0 ? Math.floor(targetCountdown) : null;
+    entry.countdownValue = normalized;
+
+    if (normalized === null) {
+      if (entry.countdownRing) {
+        entry.bodyGroup.remove(entry.countdownRing);
+        entry.countdownRing = null;
+      }
+      if (entry.countdownBadge) {
+        entry.bodyGroup.remove(entry.countdownBadge);
+        entry.countdownBadge = null;
+      }
+      return;
+    }
+
+    this.ensureMechanicResources();
+    const urgent = normalized <= 2;
+    const ringMat = urgent ? this.countdownRingUrgentMat! : this.countdownRingNormalMat!;
+
+    if (!entry.countdownRing) {
+      const ring = new THREE.Mesh(this.countdownRingGeo!, ringMat);
+      ring.position.y = 0.055;
+      entry.bodyGroup.add(ring);
+      entry.countdownRing = ring;
+    } else {
+      entry.countdownRing.material = ringMat;
+    }
+
+    const badgeMat = this.getCountdownBadgeMaterial(normalized);
+    if (!entry.countdownBadge) {
+      const badge = new THREE.Sprite(badgeMat);
+      badge.scale.set(0.34, 0.34, 1);
+      badge.position.set(-0.26, 0.48, 0.26);
+      entry.bodyGroup.add(badge);
+      entry.countdownBadge = badge;
+    } else {
+      entry.countdownBadge.material = badgeMat;
+    }
+  }
+
+  private buildBossLockGroup(): THREE.Group {
+    this.ensureMechanicResources();
+    const group = new THREE.Group();
+    group.position.set(0, 0.44, 0);
+
+    // Rotated crimson-gold diamond thunder talisman plaque tilted subtly toward camera
+    const plaquePivot = new THREE.Group();
+    plaquePivot.rotation.set(0.2, Math.PI / 4, 0);
+
+    const rim = new THREE.Mesh(this.talismanRimGeo!, this.talismanGoldMaterial!);
+    rim.position.y = -0.008;
+    plaquePivot.add(rim);
+
+    const plaque = new THREE.Mesh(this.talismanPlaqueGeo!, this.talismanCrimsonMaterial!);
+    plaque.castShadow = true;
+    plaquePivot.add(plaque);
+
+    // Crisp raised golden thunder rune bar sigil
+    const sigilA = new THREE.Mesh(this.talismanSigilGeo!, this.talismanGoldMaterial!);
+    sigilA.position.set(0, 0.024, -0.055);
+    sigilA.rotation.y = 0.35;
+    const sigilB = new THREE.Mesh(this.talismanSigilGeo!, this.talismanGoldMaterial!);
+    sigilB.position.set(0, 0.024, 0.055);
+    sigilB.rotation.y = 0.35;
+    const sigilBridge = new THREE.Mesh(this.talismanSigilGeo!, this.talismanGoldMaterial!);
+    sigilBridge.position.set(0, 0.024, 0);
+    sigilBridge.rotation.y = -0.65;
+    sigilBridge.scale.set(0.75, 1, 0.85);
+    plaquePivot.add(sigilA, sigilB, sigilBridge);
+
+    group.add(plaquePivot);
+
+    const halo = new THREE.Mesh(this.talismanHaloGeo!, this.talismanHaloMaterial!);
+    halo.position.y = -0.04;
+    halo.rotation.z = Math.PI / 4;
+    group.add(halo);
+
+    return group;
+  }
+
+  private applyTileBossLockVisual(
+    entry: TileVisualEntry,
+    locked: boolean,
+    spawnShatterVfx = false,
+  ): void {
+    const wasLocked = entry.bossLocked;
+    entry.bossLocked = locked;
+
+    if (!locked) {
+      if (entry.bossLockGroup) {
+        entry.bodyGroup.remove(entry.bossLockGroup);
+        entry.bossLockGroup = null;
+      }
+      if (spawnShatterVfx && wasLocked) {
+        this.vfx.spawnBurst3D(entry.baseX, 0.46, entry.baseZ, 16, 0xffd970, 3.2);
+        this.vfx.spawnShards3D(entry.baseX, 0.46, entry.baseZ, 10, 0xc2251b);
+        this.vfx.spawnShockwave3D(entry.baseX, 0.36, entry.baseZ, 1.0, 0xf4cf6b);
+      }
+      return;
+    }
+
+    if (!entry.bossLockGroup) {
+      const talisman = this.buildBossLockGroup();
+      entry.bodyGroup.add(talisman);
+      entry.bossLockGroup = talisman;
+    }
   }
 
   private createMirrorVisual(
@@ -2164,7 +2756,7 @@ export class ThreeGameRenderer {
       bodyGroup.add(frostBadge);
     }
 
-    return {
+    const entry: TileVisualEntry = {
       id: tile.id,
       row: tile.row,
       col: tile.col,
@@ -2174,6 +2766,11 @@ export class ThreeGameRenderer {
       color: tile.color,
       sealColor: tile.sealColor ?? null,
       frozenLayers: tile.frozen,
+      linkedId: tile.linkedId ?? null,
+      armorLayers: 0,
+      countdownValue: null,
+      bossLocked: false,
+      bossLockSparkTimer: (tile.id * 0.13) % 0.35,
       group,
       bodyGroup,
       arrowMesh,
@@ -2181,6 +2778,10 @@ export class ThreeGameRenderer {
       iceMesh,
       glacierSpikesGroup,
       frostBadge,
+      armorGroup: null,
+      countdownRing: null,
+      countdownBadge: null,
+      bossLockGroup: null,
       shadowMesh,
       sealBands,
       keyGroup,
@@ -2229,6 +2830,18 @@ export class ThreeGameRenderer {
       swordSpawned: false,
       onExitComplete: undefined,
     };
+
+    if (tile.armor && tile.armor > 0) {
+      this.applyTileArmorVisual(entry, tile.armor);
+    }
+    if (tile.countdown != null && tile.countdown > 0) {
+      this.applyTileCountdownVisual(entry, tile.countdown);
+    }
+    if (tile.bossLocked) {
+      this.applyTileBossLockVisual(entry, true, false);
+    }
+
+    return entry;
   }
 
   /** Sync remaining frost counters & 2-layer vs 1-layer glacier shells without rebuilding the board. */
@@ -2246,6 +2859,215 @@ export class ThreeGameRenderer {
         }
       }
     }
+  }
+
+  /** Sync frozen, armor, countdown, bossLocked, and linkedId silk cords on all remaining live tiles cleanly. */
+  syncBoardBadges(board: BoardState): void {
+    for (const tile of board.tiles) {
+      const entry = this.tilesById.get(tile.id);
+      if (!entry || entry.exiting) continue;
+
+      if (tile.frozen !== entry.frozenLayers) {
+        this.applyTileFrostVisual(entry, tile.frozen, true);
+      } else if (entry.frostBadge) {
+        if (tile.frozen >= 2 && this.frostBadge2Material) {
+          entry.frostBadge.material = this.frostBadge2Material;
+        } else if (tile.frozen === 1 && this.frostBadge1Material) {
+          entry.frostBadge.material = this.frostBadge1Material;
+        }
+      }
+
+      const nextArmor = Math.max(0, Math.floor(tile.armor ?? 0));
+      if (nextArmor !== entry.armorLayers) {
+        this.applyTileArmorVisual(entry, nextArmor);
+      }
+
+      const nextCountdown =
+        tile.countdown != null && tile.countdown > 0 ? Math.floor(tile.countdown) : null;
+      if (nextCountdown !== entry.countdownValue) {
+        this.applyTileCountdownVisual(entry, nextCountdown);
+      }
+
+      const nextBossLocked = Boolean(tile.bossLocked);
+      if (nextBossLocked !== entry.bossLocked) {
+        this.applyTileBossLockVisual(entry, nextBossLocked, entry.bossLocked && !nextBossLocked);
+      }
+
+      entry.linkedId = tile.linkedId ?? null;
+    }
+
+    this.syncLinkCords(board);
+  }
+
+  /** Play metallic gold/bronze shard burst + crisp shake on each cracked armored tile and update its 3D armor visual. */
+  animateArmorCrack(tileIds: number[], board: BoardState): void {
+    if (tileIds.length === 0) return;
+
+    this.vfx.triggerHitstop(2);
+    this.vfx.triggerShake(0.18);
+
+    const tileById = new Map<number, TileState>();
+    for (const t of board.tiles) {
+      tileById.set(t.id, t);
+    }
+
+    for (const id of tileIds) {
+      const entry = this.tilesById.get(id);
+      const updated = tileById.get(id);
+      const coord = entry
+        ? { x: entry.baseX, z: entry.baseZ }
+        : this.tileCoordsById.get(id) ??
+          (updated ? boardToWorld(updated.row, updated.col, board.rows, board.cols) : undefined);
+
+      if (coord) {
+        this.vfx.spawnShards3D(coord.x, 0.34, coord.z, 14, 0xb5884a);
+        this.vfx.spawnShards3D(coord.x, 0.32, coord.z, 10, 0x33373d);
+        this.vfx.spawnBurst3D(coord.x, 0.34, coord.z, 16, 0xf2cf7e, 3.2);
+        this.vfx.spawnShockwave3D(coord.x, 0.16, coord.z, 1.12, 0xd4a14e);
+      }
+
+      if (entry && !entry.exiting) {
+        entry.isClinking = true;
+        entry.clinkElapsed = 0;
+        entry.clinkDuration = 0.22;
+        const nextArmor = updated ? Math.max(0, Math.floor(updated.armor ?? 0)) : 0;
+        this.applyTileArmorVisual(entry, nextArmor);
+      }
+    }
+  }
+
+  /** Play vermilion-amber radial burst + stronger screen shake on exploding Countdown Cores. */
+  animateCountdownExplosion(tileIds: number[]): void {
+    if (tileIds.length === 0) return;
+
+    this.vfx.triggerHitstop(3);
+    this.vfx.triggerShake(0.36);
+
+    for (const id of tileIds) {
+      const entry = this.tilesById.get(id);
+      const coord = entry
+        ? { x: entry.baseX, z: entry.baseZ }
+        : this.tileCoordsById.get(id);
+
+      if (coord) {
+        this.vfx.spawnShockwave3D(coord.x, 0.18, coord.z, 2.05, 0xd94f30);
+        this.vfx.spawnShockwave3D(coord.x, 0.22, coord.z, 1.45, 0xffaa3b);
+        this.vfx.spawnBurst3D(coord.x, 0.36, coord.z, 26, 0xd94f30, 4.4);
+        this.vfx.spawnBurst3D(coord.x, 0.38, coord.z, 18, 0xffc254, 3.8);
+        this.vfx.spawnShards3D(coord.x, 0.36, coord.z, 14, 0xd94f30);
+      }
+
+      if (entry && !entry.exiting) {
+        entry.isClinking = true;
+        entry.clinkElapsed = 0;
+        entry.clinkDuration = 0.28;
+      }
+    }
+  }
+
+  private getBossWorldOrigin(): { x: number; y: number; z: number } {
+    if (this.spiritGuardian && this.spiritGuardian.root.visible) {
+      const p = this.spiritGuardian.root.position;
+      return { x: p.x, y: p.y, z: p.z };
+    }
+    return this.getBossTargetCoords();
+  }
+
+  /** Fire a crackling crimson-gold lightning bolt from the Boss Guardian down to lockedTileId and reveal its Thunder Talisman seal. */
+  animateBossCounterStrike(lockedTileId: number, board: BoardState): void {
+    const bossOrigin = this.getBossWorldOrigin();
+    const entry = this.tilesById.get(lockedTileId);
+    const tileState = board.tiles.find((t) => t.id === lockedTileId);
+    const dst = entry
+      ? { x: entry.baseX, z: entry.baseZ }
+      : this.tileCoordsById.get(lockedTileId) ??
+        (tileState ? boardToWorld(tileState.row, tileState.col, board.rows, board.cols) : undefined);
+
+    this.vfx.triggerShake(0.24);
+    this.bossHitFlashTimer = 0.22;
+    this.bossRecoilOffset.set(0, -0.18, 0.28);
+
+    if (dst) {
+      this.vfx.spawnLightningArc3D(
+        bossOrigin.x,
+        bossOrigin.y - 0.18,
+        bossOrigin.z,
+        dst.x,
+        0.44,
+        dst.z,
+        0xd93829,
+        0.46,
+      );
+      this.vfx.spawnLightningArc3D(
+        bossOrigin.x,
+        bossOrigin.y - 0.14,
+        bossOrigin.z,
+        dst.x,
+        0.46,
+        dst.z,
+        0xffd260,
+        0.4,
+      );
+      this.vfx.spawnLightningArc3D(
+        bossOrigin.x,
+        bossOrigin.y - 0.22,
+        bossOrigin.z,
+        dst.x,
+        0.42,
+        dst.z,
+        0xb86bff,
+        0.34,
+      );
+      this.vfx.spawnShockwave3D(dst.x, 0.2, dst.z, 1.5, 0xd93829);
+      this.vfx.spawnShockwave3D(dst.x, 0.24, dst.z, 1.05, 0xffd260);
+      this.vfx.spawnBurst3D(dst.x, 0.44, dst.z, 22, 0xffd260, 3.6);
+      this.vfx.spawnBurst3D(dst.x, 0.42, dst.z, 16, 0xd93829, 3.0);
+    }
+
+    this.syncBoardBadges(board);
+    if (entry && !entry.exiting && !entry.bossLocked) {
+      this.applyTileBossLockVisual(entry, true, false);
+    }
+  }
+
+  /** Fire an upward golden Sword-Qi shockwave toward the Boss and shatter all crimson Thunder Talisman seals on unlockedIds. */
+  animateBossStunned(unlockedIds: number[], board: BoardState): void {
+    const bossOrigin = this.getBossWorldOrigin();
+    const altarR = Math.max(2.6, this.getAltarRadius() * 0.9);
+
+    this.vfx.triggerHitstop(3);
+    this.vfx.triggerShake(0.28);
+    this.bossHitFlashTimer = 0.26;
+    this.bossRecoilOffset.set(0, 0.35, -0.55);
+
+    this.vfx.spawnShockwave3D(0, 0.24, 0, altarR, 0xffdf7a);
+    this.vfx.spawnBreakthroughPillar(bossOrigin.x, 0.2, bossOrigin.z, bossOrigin.y + 2.4, 0xffdf7a);
+    this.vfx.spawnLightningArc3D(0, 0.35, 0, bossOrigin.x, bossOrigin.y, bossOrigin.z, 0xffdf7a, 0.44);
+    this.vfx.spawnLightningArc3D(0, 0.38, 0, bossOrigin.x, bossOrigin.y, bossOrigin.z, 0x7ef0c4, 0.38);
+    this.vfx.spawnShockwave3D(bossOrigin.x, bossOrigin.y, bossOrigin.z, 2.2, 0xffdf7a);
+    this.vfx.spawnBurst3D(bossOrigin.x, bossOrigin.y, bossOrigin.z, 28, 0xffdf7a, 4.4);
+
+    for (const id of unlockedIds) {
+      const entry = this.tilesById.get(id);
+      if (entry) {
+        const hadLock = entry.bossLocked;
+        this.applyTileBossLockVisual(entry, false, true);
+        if (!hadLock) {
+          this.vfx.spawnBurst3D(entry.baseX, 0.46, entry.baseZ, 16, 0xffd970, 3.2);
+          this.vfx.spawnShards3D(entry.baseX, 0.46, entry.baseZ, 10, 0xc2251b);
+          this.vfx.spawnShockwave3D(entry.baseX, 0.36, entry.baseZ, 1.0, 0xf4cf6b);
+        }
+      } else {
+        const coord = this.tileCoordsById.get(id);
+        if (coord) {
+          this.vfx.spawnBurst3D(coord.x, 0.46, coord.z, 16, 0xffd970, 3.2);
+          this.vfx.spawnShards3D(coord.x, 0.46, coord.z, 10, 0xc2251b);
+          this.vfx.spawnShockwave3D(coord.x, 0.36, coord.z, 1.0, 0xf4cf6b);
+        }
+      }
+    }
+
+    this.syncBoardBadges(board);
   }
 
   /**
@@ -2271,6 +3093,9 @@ export class ThreeGameRenderer {
     if (this.hintTileId === tileId) {
       this.showHintHighlight(null);
     }
+
+    // Detach & dispose any Song Liên Tiễn silk cord connected to the launching tile
+    this.removeLinkCordsForTile(tileId, true);
 
     const usedPortalId = options?.usedPortalId ?? null;
     let portalEntryX = 0;
@@ -2540,6 +3365,7 @@ export class ThreeGameRenderer {
       this.vfx.spawnShards3D(entry.baseX, 0.38, entry.baseZ, 12, accentHex);
       this.vfx.spawnBurst3D(entry.baseX, 0.35, entry.baseZ, 16, 0xf2cf7e, 3.4);
 
+      this.removeLinkCordsForTile(id, false);
       this.boardGroup?.remove(entry.group);
       this.tilesById.delete(id);
     }
@@ -2708,7 +3534,11 @@ export class ThreeGameRenderer {
       this.showHintHighlight(null);
     }
 
+    // Detach & dispose any Song Liên Tiễn silk cord connected to the launching tile
+    this.removeLinkCordsForTile(tileId, true);
+
     if (action === 'shattered' && entry) {
+      this.removeLinkCordsForTile(tileId, true);
       this.boardGroup?.remove(entry.group);
       this.tilesById.delete(tileId);
     }
@@ -2810,6 +3640,24 @@ export class ThreeGameRenderer {
         this.applyTileFrostVisual(existing, tile.frozen, false);
       }
 
+      const nextArmor = Math.max(0, Math.floor(tile.armor ?? 0));
+      if (nextArmor !== existing.armorLayers) {
+        this.applyTileArmorVisual(existing, nextArmor);
+      }
+
+      const nextCountdown =
+        tile.countdown != null && tile.countdown > 0 ? Math.floor(tile.countdown) : null;
+      if (nextCountdown !== existing.countdownValue) {
+        this.applyTileCountdownVisual(existing, nextCountdown);
+      }
+
+      const nextBossLocked = Boolean(tile.bossLocked);
+      if (nextBossLocked !== existing.bossLocked) {
+        this.applyTileBossLockVisual(existing, nextBossLocked, existing.bossLocked && !nextBossLocked);
+      }
+
+      existing.linkedId = tile.linkedId ?? null;
+
       if (!skipYawSyncIds?.has(tile.id) && tile.dir !== null && tile.dir !== existing.dir) {
         const yaw = DIRECTION_TO_YAW[tile.dir];
         existing.dir = tile.dir;
@@ -2819,6 +3667,8 @@ export class ThreeGameRenderer {
         if (existing.spinnerMesh) existing.spinnerMesh.rotation.y = yaw;
       }
     }
+
+    this.syncLinkCords(nextBoard);
   }
 
   /** Update Boss / Spirit Guardian normalized HP ratio [0..1] for tension & aura scaling. */
@@ -3078,6 +3928,7 @@ export class ThreeGameRenderer {
         this.updateRibbons(dt);
         this.updatePortals(dt);
         this.updateMirrors(dt);
+        this.updateLinkCords(dt);
         this.updateBackdropAndAmbient(dt);
         this.updateBreakthroughEmblem(dt);
         this.updateBossAndFinale(dt);
@@ -3103,6 +3954,25 @@ export class ThreeGameRenderer {
     if (this.lightningMat) {
       this.lightningMat.emissiveIntensity = 0.65 + 0.35 * Math.sin(this.elapsedSec * 6.5);
     }
+    if (this.countdownRingNormalMat) {
+      this.countdownRingNormalMat.emissiveIntensity =
+        0.66 + 0.24 * Math.sin(this.elapsedSec * 3.6);
+    }
+    if (this.countdownRingUrgentMat) {
+      this.countdownRingUrgentMat.emissiveIntensity =
+        0.95 + 0.9 * (0.5 + 0.5 * Math.sin(this.elapsedSec * 11.2));
+    }
+    if (this.armorFissureMaterial) {
+      this.armorFissureMaterial.emissiveIntensity =
+        1.1 + 0.45 * Math.sin(this.elapsedSec * 5.0);
+    }
+    if (this.talismanCrimsonMaterial) {
+      const flicker =
+        0.68 +
+        0.26 * Math.sin(this.elapsedSec * 8.4) +
+        0.12 * Math.sin(this.elapsedSec * 23.0);
+      this.talismanCrimsonMaterial.emissiveIntensity = flicker;
+    }
 
     for (const entry of this.tilesById.values()) {
       // 1. Key & Lightning emblem subtle bob
@@ -3113,6 +3983,45 @@ export class ThreeGameRenderer {
       if (entry.lightningGroup && !entry.exiting) {
         entry.lightningGroup.position.y =
           TILE_TOP_Y + 0.024 + Math.cos(this.elapsedSec * 3.6 + entry.id) * 0.018;
+      }
+
+      // 1b. Tâm Ma Đếm Ngược ring & badge heartbeat pulse
+      if (entry.countdownValue != null && !entry.exiting) {
+        const urgent = entry.countdownValue <= 2;
+        if (entry.countdownRing) {
+          const ringScale = urgent
+            ? 1 + 0.075 * Math.sin(this.elapsedSec * 11.2 + entry.id * 0.7)
+            : 1 + 0.024 * Math.sin(this.elapsedSec * 3.6 + entry.id * 0.7);
+          entry.countdownRing.scale.set(ringScale, 1, ringScale);
+        }
+        if (entry.countdownBadge) {
+          const badgeScale = urgent
+            ? 0.35 + 0.055 * Math.abs(Math.sin(this.elapsedSec * 9.8 + entry.id * 0.7))
+            : 0.34;
+          entry.countdownBadge.scale.set(badgeScale, badgeScale, 1);
+        }
+      }
+
+      // 1c. Thiên Kiếp Lôi Phù hovering diamond talisman + subtle violet-gold spark flicker
+      if (entry.bossLockGroup && !entry.exiting) {
+        entry.bossLockGroup.position.y =
+          0.44 + Math.sin(this.elapsedSec * 4.0 + entry.id * 1.1) * 0.03;
+        entry.bossLockGroup.rotation.y =
+          Math.sin(this.elapsedSec * 2.1 + entry.id) * 0.16;
+
+        entry.bossLockSparkTimer -= dt;
+        if (entry.bossLockSparkTimer <= 0) {
+          entry.bossLockSparkTimer = 0.36;
+          const sparkHex = (Math.floor(this.elapsedSec * 10) + entry.id) % 2 === 0 ? 0xc97bff : 0xffd970;
+          this.vfx.spawnBurst3D(
+            entry.baseX,
+            entry.bossLockGroup.position.y + 0.04,
+            entry.baseZ,
+            1,
+            sparkHex,
+            1.2,
+          );
+        }
       }
 
       // 2. Spinner rotation
@@ -3412,6 +4321,7 @@ export class ThreeGameRenderer {
     for (const id of completedIds) {
       const entry = this.tilesById.get(id);
       if (!entry) continue;
+      this.removeLinkCordsForTile(id, false);
       this.boardGroup?.remove(entry.group);
       this.tilesById.delete(id);
       const cb = entry.onExitComplete;
@@ -3542,6 +4452,21 @@ export class ThreeGameRenderer {
       const shimmer = 0.36 + 0.22 * Math.sin(this.elapsedSec * 3.4 + m.phase);
       const flashBoost = m.flashTimer > 0 ? (m.flashTimer / 0.34) * 1.15 : 0;
       m.glassMaterial.emissiveIntensity = shimmer + flashBoost;
+    }
+  }
+
+  private updateLinkCords(_dt: number): void {
+    if (this.linkCords.size === 0) return;
+    if (this.linkCordMaterial) {
+      this.linkCordMaterial.emissiveIntensity =
+        0.62 + 0.34 * Math.sin(this.elapsedSec * 4.2);
+    }
+    for (const cord of this.linkCords.values()) {
+      const pulse = 1 + 0.14 * Math.sin(this.elapsedSec * 4.2 + cord.phase);
+      cord.knotA.scale.setScalar(pulse);
+      cord.knotB.scale.setScalar(pulse);
+      cord.apexCharm.scale.setScalar(0.95 + 0.18 * Math.sin(this.elapsedSec * 5.0 + cord.phase));
+      cord.apexCharm.rotation.y = this.elapsedSec * 2.4 + cord.phase;
     }
   }
 
@@ -4006,6 +4931,7 @@ export class ThreeGameRenderer {
     this.lightningVisuals.length = 0;
     this.portalVisuals.length = 0;
     this.clearMirrors();
+    this.clearLinkCords();
     this.biomeAnimators.length = 0;
     this.bossFinaleActive = false;
     this.bossFinaleOnComplete = undefined;
@@ -4028,6 +4954,7 @@ export class ThreeGameRenderer {
     this.boardGroup = null;
     this.portalsGroup = null;
     this.mirrorsGroup = null;
+    this.linksGroup = null;
     this.backdropGroup = null;
     this.biomeGroup = null;
 
@@ -4055,6 +4982,17 @@ export class ThreeGameRenderer {
     this.portalBezelGeo?.dispose();
     this.portalOuterRingGeo?.dispose();
     this.portalInnerVortexGeo?.dispose();
+    this.linkKnotGeo?.dispose();
+    this.linkCharmGeo?.dispose();
+    this.countdownRingGeo?.dispose();
+    this.armorStrapGeo?.dispose();
+    this.armorClampGeo?.dispose();
+    this.armorRivetGeo?.dispose();
+    this.armorFissureGeo?.dispose();
+    this.talismanPlaqueGeo?.dispose();
+    this.talismanRimGeo?.dispose();
+    this.talismanSigilGeo?.dispose();
+    this.talismanHaloGeo?.dispose();
 
     this.skyTexture?.dispose();
     this.porcelainVeinTex?.dispose();
@@ -4062,9 +5000,17 @@ export class ThreeGameRenderer {
     this.contactShadowTex?.dispose();
     this.frostBadge1Tex?.dispose();
     this.frostBadge2Tex?.dispose();
+    for (const tex of this.countdownBadgeTextures.values()) {
+      tex.dispose();
+    }
+    this.countdownBadgeTextures.clear();
 
     this.frostBadge1Material?.dispose();
     this.frostBadge2Material?.dispose();
+    for (const mat of this.countdownBadgeMaterials.values()) {
+      mat.dispose();
+    }
+    this.countdownBadgeMaterials.clear();
     this.contactShadowMaterial?.dispose();
     this.goldMaterial?.dispose();
     this.bronzeMaterial?.dispose();
@@ -4084,6 +5030,36 @@ export class ThreeGameRenderer {
     this.lightningMat?.dispose();
     this.swordBladeMat?.dispose();
     this.swordAuraMat?.dispose();
+    this.linkCordMaterial?.dispose();
+    this.countdownRingNormalMat?.dispose();
+    this.countdownRingUrgentMat?.dispose();
+    this.armorIronMaterial?.dispose();
+    this.armorBronzeMaterial?.dispose();
+    this.armorFissureMaterial?.dispose();
+    this.talismanCrimsonMaterial?.dispose();
+    this.talismanGoldMaterial?.dispose();
+    this.talismanHaloMaterial?.dispose();
+
+    this.linkKnotGeo = null;
+    this.linkCharmGeo = null;
+    this.countdownRingGeo = null;
+    this.armorStrapGeo = null;
+    this.armorClampGeo = null;
+    this.armorRivetGeo = null;
+    this.armorFissureGeo = null;
+    this.talismanPlaqueGeo = null;
+    this.talismanRimGeo = null;
+    this.talismanSigilGeo = null;
+    this.talismanHaloGeo = null;
+    this.linkCordMaterial = null;
+    this.countdownRingNormalMat = null;
+    this.countdownRingUrgentMat = null;
+    this.armorIronMaterial = null;
+    this.armorBronzeMaterial = null;
+    this.armorFissureMaterial = null;
+    this.talismanCrimsonMaterial = null;
+    this.talismanGoldMaterial = null;
+    this.talismanHaloMaterial = null;
 
     const colors: TileColor[] = ['jade', 'azure', 'gold', 'violet'];
     for (const c of colors) {

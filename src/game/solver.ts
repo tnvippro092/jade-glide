@@ -30,14 +30,40 @@ function encodeBoardState(board: BoardState): string {
     if (tile.frozen > 0) {
       key += `f${tile.frozen}`;
     }
+    if ((tile.armor ?? 0) > 0) {
+      key += `a${tile.armor}`;
+    }
+    if (tile.bossLocked) {
+      key += 'b';
+    }
+    if (tile.countdown != null && tile.countdown > 0) {
+      key += `c${tile.countdown}`;
+    }
     key += ';';
   }
   return key;
 }
 
+function scoreCountdownUrgency(countdown: number | null | undefined): number {
+  if (countdown == null || countdown <= 0) {
+    return 0;
+  }
+  if (countdown <= 2) {
+    return 350;
+  }
+  if (countdown <= 4) {
+    return 120;
+  }
+  return 0;
+}
+
 function scoreCandidate(board: BoardState, tileId: number, outcome: MoveOutcome): number {
   const tile = board.tiles.find((t) => t.id === tileId);
-  const keyBonus = tile?.keyColor ? 25 : 0;
+  const partner =
+    outcome.linkedClearedId !== null
+      ? board.tiles.find((t) => t.id === outcome.linkedClearedId)
+      : undefined;
+  const keyBonus = tile?.keyColor || partner?.keyColor ? 25 : 0;
   const hasAdjacentFrozen =
     tile?.lightning === true &&
     board.tiles.some(
@@ -48,10 +74,19 @@ function scoreCandidate(board: BoardState, tileId: number, outcome: MoveOutcome)
     );
   const lightningBonus =
     outcome.lightningStrikeIds.length * 20 + (hasAdjacentFrozen ? 15 : 0);
+  const countdownBonus =
+    scoreCountdownUrgency(tile?.countdown) + scoreCountdownUrgency(partner?.countdown);
+  const armorBonus = outcome.armorCrackedIds.length * 120;
+  const bossUnlockBonus = outcome.bossUnlockedIds.length * 100;
+  const twinBonus = outcome.linkedClearedId !== null ? 80 : 0;
   return (
     outcome.shatteredSealIds.length * 1000 +
     outcome.newlyFreedCount * 100 +
     outcome.thawedIds.length * 50 +
+    countdownBonus +
+    armorBonus +
+    bossUnlockBonus +
+    twinBonus +
     keyBonus +
     lightningBonus
   );
@@ -201,12 +236,17 @@ function getOutwardBiasedDirections(
 
 function computeChangedIds(original: BoardState, candidate: BoardState): number[] {
   const origDirs = new Map<number, Direction | null>();
+  const origLinks = new Map<number, number | null>();
   for (const tile of original.tiles) {
     origDirs.set(tile.id, tile.dir);
+    origLinks.set(tile.id, tile.linkedId ?? null);
   }
   const changed: number[] = [];
   for (const tile of candidate.tiles) {
-    if (origDirs.get(tile.id) !== tile.dir) {
+    if (
+      origDirs.get(tile.id) !== tile.dir ||
+      origLinks.get(tile.id) !== (tile.linkedId ?? null)
+    ) {
       changed.push(tile.id);
     }
   }
@@ -228,12 +268,115 @@ function tryConstructivePeelShuffle(
       tileId: number;
       exitDir: Direction;
       initialDir: Direction | null;
+      partnerId: number | null;
+      partnerExitDir: Direction | null;
+      partnerInitialDir: Direction | null;
       priority: number;
     }
     const options: PeelOption[] = [];
+    const seenPairKeys = new Set<string>();
 
     for (const tile of simBoard.tiles) {
-      if (tile.kind !== 'arrow' || tile.frozen > 0) {
+      if (
+        tile.kind !== 'arrow' ||
+        tile.frozen > 0 ||
+        (tile.armor ?? 0) > 0 ||
+        tile.bossLocked
+      ) {
+        continue;
+      }
+
+      const partner =
+        tile.linkedId != null
+          ? (simBoard.tiles.find((t) => t.id === tile.linkedId) ?? null)
+          : null;
+
+      if (partner) {
+        const pairKey =
+          tile.id < partner.id ? `${tile.id}:${partner.id}` : `${partner.id}:${tile.id}`;
+        if (seenPairKeys.has(pairKey)) {
+          continue;
+        }
+        seenPairKeys.add(pairKey);
+
+        if (
+          partner.kind !== 'arrow' ||
+          partner.frozen > 0 ||
+          (partner.armor ?? 0) > 0 ||
+          partner.bossLocked
+        ) {
+          continue;
+        }
+
+        const savedDirA = tile.dir;
+        const savedDirB = partner.dir;
+        const origDirA = origDirs.get(tile.id) ?? null;
+        const origDirB = origDirs.get(partner.id) ?? null;
+
+        const dirsA = mutableIds.has(tile.id)
+          ? getOutwardBiasedDirections(
+              tile.row,
+              tile.col,
+              simBoard.rows,
+              simBoard.cols,
+              origDirA,
+              rng,
+            )
+          : tile.dir !== null
+            ? [tile.dir]
+            : [];
+        const dirsB = mutableIds.has(partner.id)
+          ? getOutwardBiasedDirections(
+              partner.row,
+              partner.col,
+              simBoard.rows,
+              simBoard.cols,
+              origDirB,
+              rng,
+            )
+          : partner.dir !== null
+            ? [partner.dir]
+            : [];
+
+        let foundPair = false;
+        for (const exitDirA of dirsA) {
+          tile.dir = exitDirA;
+          for (const exitDirB of dirsB) {
+            partner.dir = exitDirB;
+            if (isTileClearable(simBoard, tile.id)) {
+              const initA = mutableIds.has(tile.id)
+                ? tile.spinner
+                  ? rotateCWCount(exitDirA, 4 - (step % 4))
+                  : exitDirA
+                : null;
+              const initB = mutableIds.has(partner.id)
+                ? partner.spinner
+                  ? rotateCWCount(exitDirB, 4 - (step % 4))
+                  : exitDirB
+                : null;
+              const changedBonus =
+                (initA !== null && initA !== origDirA ? 10 : 0) +
+                (initB !== null && initB !== origDirB ? 10 : 0);
+              const keyBonus = tile.keyColor || partner.keyColor ? 100 : 0;
+              options.push({
+                tileId: tile.id,
+                exitDir: exitDirA,
+                initialDir: initA,
+                partnerId: partner.id,
+                partnerExitDir: exitDirB,
+                partnerInitialDir: initB,
+                priority: keyBonus + changedBonus + 12 + rng() * 6,
+              });
+              foundPair = true;
+              break;
+            }
+          }
+          if (foundPair) {
+            break;
+          }
+        }
+        tile.dir = savedDirA;
+        partner.dir = savedDirB;
         continue;
       }
 
@@ -243,6 +386,9 @@ function tryConstructivePeelShuffle(
             tileId: tile.id,
             exitDir: tile.dir,
             initialDir: null,
+            partnerId: null,
+            partnerExitDir: null,
+            partnerInitialDir: null,
             priority: (tile.keyColor ? 100 : 20) + rng() * 5,
           });
         }
@@ -270,6 +416,9 @@ function tryConstructivePeelShuffle(
             tileId: tile.id,
             exitDir,
             initialDir,
+            partnerId: null,
+            partnerExitDir: null,
+            partnerInitialDir: null,
             priority: keyBonus + changedBonus + rng() * 6,
           });
           break;
@@ -288,12 +437,21 @@ function tryConstructivePeelShuffle(
     if (chosen.initialDir !== null) {
       assignedInitialDirs.set(chosen.tileId, chosen.initialDir);
     }
+    if (chosen.partnerId !== null && chosen.partnerInitialDir !== null) {
+      assignedInitialDirs.set(chosen.partnerId, chosen.partnerInitialDir);
+    }
 
     const simTile = simBoard.tiles.find((t) => t.id === chosen.tileId);
     if (!simTile) {
       return null;
     }
     simTile.dir = chosen.exitDir;
+    if (chosen.partnerId !== null && chosen.partnerExitDir !== null) {
+      const simPartner = simBoard.tiles.find((t) => t.id === chosen.partnerId);
+      if (simPartner) {
+        simPartner.dir = chosen.partnerExitDir;
+      }
+    }
     const outcome = applyTileTap(simBoard, chosen.tileId);
     if (outcome.status !== 'cleared') {
       return null;
@@ -312,33 +470,18 @@ function tryConstructivePeelShuffle(
   return candidate;
 }
 
-/**
- * Deterministically re-orient thawed arrow tiles so the resulting board is guaranteed
- * solvable (validated via solveBoard) and has at least 1 valid move when arrows remain.
- * Never mutates the input board.
- */
-export function shuffleBoardToSolvable(board: BoardState, seed?: number): ShuffleOutcome {
-  if (isBoardWon(board)) {
-    return { shuffled: false, nextBoard: cloneBoard(board), changedTileIds: [] };
-  }
-
-  const mutableTiles = board.tiles.filter((t) => t.kind === 'arrow' && t.frozen === 0);
-  if (mutableTiles.length === 0) {
-    return { shuffled: false, nextBoard: cloneBoard(board), changedTileIds: [] };
-  }
-
-  const mutableIds = new Set<number>(mutableTiles.map((t) => t.id));
-  const origDirs = new Map<number, Direction | null>();
-  for (const tile of board.tiles) {
-    origDirs.set(tile.id, tile.dir);
-  }
-
-  const rng = createRng(seed ?? defaultSeedFromBoard(board));
+function attemptShuffleOnBoard(
+  originalBoard: BoardState,
+  workingBoard: BoardState,
+  mutableIds: Set<number>,
+  origDirs: Map<number, Direction | null>,
+  rng: () => number,
+): ShuffleOutcome | null {
   let fallbackUnchanged: BoardState | null = null;
 
   // Phase 1: Seeded random outward-biased permutations validated by solveBoard
   for (let attempt = 0; attempt < 24; attempt++) {
-    const candidate = cloneBoard(board);
+    const candidate = cloneBoard(workingBoard);
     for (const tile of candidate.tiles) {
       if (!mutableIds.has(tile.id)) {
         continue;
@@ -358,7 +501,7 @@ export function shuffleBoardToSolvable(board: BoardState, seed?: number): Shuffl
       continue;
     }
     if (solveBoard(candidate, 1500) !== null) {
-      const changedTileIds = computeChangedIds(board, candidate);
+      const changedTileIds = computeChangedIds(originalBoard, candidate);
       if (changedTileIds.length > 0) {
         return { shuffled: true, nextBoard: candidate, changedTileIds };
       }
@@ -368,7 +511,7 @@ export function shuffleBoardToSolvable(board: BoardState, seed?: number): Shuffl
 
   // Phase 2: Constructive forward-peel re-orientation guaranteeing solvability on dense boards
   for (let attempt = 0; attempt < 16; attempt++) {
-    const candidate = tryConstructivePeelShuffle(board, mutableIds, origDirs, rng);
+    const candidate = tryConstructivePeelShuffle(workingBoard, mutableIds, origDirs, rng);
     if (!candidate) {
       continue;
     }
@@ -376,7 +519,7 @@ export function shuffleBoardToSolvable(board: BoardState, seed?: number): Shuffl
       continue;
     }
     if (solveBoard(candidate, 1500) !== null) {
-      const changedTileIds = computeChangedIds(board, candidate);
+      const changedTileIds = computeChangedIds(originalBoard, candidate);
       if (changedTileIds.length > 0) {
         return { shuffled: true, nextBoard: candidate, changedTileIds };
       }
@@ -388,8 +531,54 @@ export function shuffleBoardToSolvable(board: BoardState, seed?: number): Shuffl
     return {
       shuffled: true,
       nextBoard: fallbackUnchanged,
-      changedTileIds: computeChangedIds(board, fallbackUnchanged),
+      changedTileIds: computeChangedIds(originalBoard, fallbackUnchanged),
     };
+  }
+
+  return null;
+}
+
+/**
+ * Deterministically re-orient thawed arrow tiles so the resulting board is guaranteed
+ * solvable (validated via solveBoard) and has at least 1 valid move when arrows remain.
+ * Preserves armor, countdown, bossLocked, and linked pairs (unlinking only as an emergency fallback).
+ * Never mutates the input board.
+ */
+export function shuffleBoardToSolvable(board: BoardState, seed?: number): ShuffleOutcome {
+  if (isBoardWon(board)) {
+    return { shuffled: false, nextBoard: cloneBoard(board), changedTileIds: [] };
+  }
+
+  const mutableTiles = board.tiles.filter((t) => t.kind === 'arrow' && t.frozen === 0);
+  if (mutableTiles.length === 0) {
+    return { shuffled: false, nextBoard: cloneBoard(board), changedTileIds: [] };
+  }
+
+  const mutableIds = new Set<number>(mutableTiles.map((t) => t.id));
+  const origDirs = new Map<number, Direction | null>();
+  for (const tile of board.tiles) {
+    origDirs.set(tile.id, tile.dir);
+  }
+
+  const rng = createRng(seed ?? defaultSeedFromBoard(board));
+
+  const primary = attemptShuffleOnBoard(board, board, mutableIds, origDirs, rng);
+  if (primary) {
+    return primary;
+  }
+
+  // Emergency fallback: if linked pairs prevented solvability, unlink and retry cleanly
+  if (board.tiles.some((t) => t.linkedId != null)) {
+    const unlinkedBoard = cloneBoard(board);
+    for (const tile of unlinkedBoard.tiles) {
+      if (tile.linkedId != null) {
+        tile.linkedId = null;
+      }
+    }
+    const fallback = attemptShuffleOnBoard(board, unlinkedBoard, mutableIds, origDirs, rng);
+    if (fallback) {
+      return fallback;
+    }
   }
 
   return { shuffled: false, nextBoard: cloneBoard(board), changedTileIds: [] };

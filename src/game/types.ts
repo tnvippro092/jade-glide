@@ -34,6 +34,14 @@ export interface TileState {
   sealColor?: TileColor | null;
   /** Whether clearing this tile discharges Chain Lightning to double-thaw orthogonal neighbors. */
   lightning?: boolean;
+  /** Song Liên Tiễn: partner tile ID that launches simultaneously iff both paths are clear. */
+  linkedId?: number | null;
+  /** Tâm Ma Đếm Ngược: moves remaining before exploding (-1 Heart) and resetting to 4. */
+  countdown?: number | null;
+  /** Huyền Thiết Giáp: 0 = unarmored, 1-2 = armor layers cracked only by orthogonal adjacent clears / Hammer / Lightning. */
+  armor?: number;
+  /** Thiên Kiếp Lôi Phù: temporary Boss counter-attack seal cleared by adjacent clear, Fever, or Hammer. */
+  bossLocked?: boolean;
 }
 
 /** Linked twin portal pair occupying two distinct empty board cells. */
@@ -98,11 +106,26 @@ export interface LevelDefinition {
   isBossStage?: boolean;
 }
 
-/** Eight major Xianxia cultivation realms (0 = Luyện Khí .. 7 = Phi Thăng). */
-export type RealmId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+/** Twelve major Xianxia cultivation realms (0 = Luyện Khí .. 11 = Chí Tôn Tiên Đế). */
+export type RealmId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
-/** Three cultivation sub-tiers per realm (0 = Sơ Kỳ, 1 = Trung Kỳ, 2 = Hậu Kỳ). */
-export type SubTier = 0 | 1 | 2;
+/** Highest canonical realm ID (Chí Tôn Tiên Đế). */
+export const MAX_REALM_ID: RealmId = 11;
+
+/** Four cultivation sub-tiers per realm (0 = Sơ Kỳ, 1 = Trung Kỳ, 2 = Hậu Kỳ, 3 = Viên Mãn). */
+export type SubTier = 0 | 1 | 2 | 3;
+
+/** Highest sub-tier before triggering a realm Breakthrough Trial. */
+export const MAX_SUB_TIER: SubTier = 3;
+
+/** Three visual evolution stages of Tiểu Ngọc Long across the 12 Realms. */
+export type DragonEvolutionStage = 1 | 2 | 3;
+
+/** Three passive Spirit Relics (Pháp Bảo Bị Động) upgradable from Lv 0 to Lv 5. */
+export type RelicId = 'gourd' | 'compass' | 'bell';
+
+/** Upgrade level map (0 = not yet forged, 1..5 = active passive level) for Spirit Relics. */
+export type RelicLevels = Record<RelicId, number>;
 
 /** Eight unlockable realm visual themes. */
 export type ThemeId =
@@ -231,6 +254,7 @@ export interface PlayerProgress {
   unlockedTrails: TrailId[];
   equippedTrail: TrailId;
   unlockedAchievements: AchievementId[];
+  relics: RelicLevels;
   locale: Locale;
   soundEnabled: boolean;
   hapticsEnabled: boolean;

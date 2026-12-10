@@ -1,19 +1,24 @@
 import {
   ACHIEVEMENTS,
-  REALMS,
+  MAX_RELIC_LEVEL,
   STREAK_FREEZE_COST,
   getRealmById,
+  getRelicBonuses,
+  getRelicById,
   getTrailById,
 } from './catalog';
 import { createInitialWeeklyLeague } from './leaderboard';
-import type {
-  AchievementId,
-  Locale,
-  PlayerProgress,
-  PlayerStats,
-  RealmId,
-  SubTier,
-  TrailId,
+import {
+  MAX_REALM_ID,
+  MAX_SUB_TIER,
+  type AchievementId,
+  type Locale,
+  type PlayerProgress,
+  type PlayerStats,
+  type RealmId,
+  type RelicId,
+  type SubTier,
+  type TrailId,
 } from './types';
 
 const MS_PER_DAY = 86_400_000;
@@ -121,6 +126,14 @@ export interface PurchaseResult {
   nextProgress: PlayerProgress;
 }
 
+/** Outcome returned by upgradeRelic. */
+export interface RelicUpgradeResult {
+  ok: boolean;
+  nextProgress: PlayerProgress;
+  newLevel: number;
+  cost: number;
+}
+
 /** Outcome returned by claimMilestoneChest. */
 export interface MilestoneChestResult {
   ok: boolean;
@@ -159,6 +172,7 @@ export function createInitialProgress(locale: Locale = 'vi', now?: Date): Player
     unlockedTrails: ['azure_dragon'],
     equippedTrail: 'azure_dragon',
     unlockedAchievements: [],
+    relics: { gourd: 0, compass: 0, bell: 0 },
     locale,
     soundEnabled: true,
     hapticsEnabled: true,
@@ -213,6 +227,11 @@ function cloneProgress(progress: PlayerProgress): PlayerProgress {
     unlockedThemes: [...progress.unlockedThemes],
     unlockedTrails: [...progress.unlockedTrails],
     unlockedAchievements: [...progress.unlockedAchievements],
+    relics: {
+      gourd: progress.relics?.gourd ?? 0,
+      compass: progress.relics?.compass ?? 0,
+      bell: progress.relics?.bell ?? 0,
+    },
     stats: { ...progress.stats },
     weeklyLeague: progress.weeklyLeague
       ? {
@@ -243,7 +262,7 @@ function advanceCultivationQi(
   let breakthroughArmed = false;
 
   while (qi >= realm.qiPerSubTier) {
-    if (subTier < 2) {
+    if (subTier < MAX_SUB_TIER) {
       qi -= realm.qiPerSubTier;
       subTier = (subTier + 1) as SubTier;
       next.hintsRemaining += 1;
@@ -327,7 +346,7 @@ const ACHIEVEMENT_CHECKS: Record<AchievementId, (p: PlayerProgress) => boolean> 
   seal_breaker: (p) => p.stats.sealsShatteredTotal >= 15,
   realm_foundation: (p) => p.realmId >= 1 || p.ascensionTier > 0,
   realm_golden_core: (p) => p.realmId >= 2 || p.ascensionTier > 0,
-  realm_ascension: (p) => p.realmId >= 7 || p.ascensionTier > 0,
+  realm_ascension: (p) => p.realmId >= MAX_REALM_ID || p.ascensionTier > 0,
 };
 
 function evaluateAchievements(next: PlayerProgress): AchievementId[] {
@@ -378,7 +397,7 @@ export function applyLevelCompletion(
   const next = cloneProgress(progress);
   const isBreakthrough =
     progress.pendingBreakthrough && !input.isDaily && input.isBreakthrough !== false;
-  const reward = calculateLevelReward({
+  const baseReward = calculateLevelReward({
     tilesCleared: input.tilesCleared,
     maxCombo: input.maxCombo,
     heartsLeft: input.heartsLeft,
@@ -386,6 +405,11 @@ export function applyLevelCompletion(
     isBreakthrough,
     feverTriggered: Boolean(input.feverTriggered),
   });
+  const relicBonuses = getRelicBonuses(progress.relics);
+  const reward: LevelReward = {
+    ...baseReward,
+    qi: Math.round(baseReward.qi * relicBonuses.qiBonusMult),
+  };
 
   const effectiveMistakes =
     typeof input.mistakes === 'number'
@@ -423,7 +447,7 @@ export function applyLevelCompletion(
     next.qi = 0;
     next.hintsRemaining += 1;
 
-    if (next.realmId < 7) {
+    if (next.realmId < MAX_REALM_ID) {
       next.realmId = (next.realmId + 1) as RealmId;
       const unlockedTheme = getRealmById(next.realmId).themeId;
       if (!next.unlockedThemes.includes(unlockedTheme)) {
@@ -431,7 +455,7 @@ export function applyLevelCompletion(
       }
     } else {
       next.ascensionTier += 1;
-      const maxTheme = getRealmById(7).themeId;
+      const maxTheme = getRealmById(MAX_REALM_ID).themeId;
       if (!next.unlockedThemes.includes(maxTheme)) {
         next.unlockedThemes.push(maxTheme);
       }
@@ -517,6 +541,32 @@ export function purchaseStreakFreeze(progress: PlayerProgress): PurchaseResult {
   next.spiritStones -= STREAK_FREEZE_COST;
   next.streakFreezes += 1;
   return { ok: true, nextProgress: next };
+}
+
+/** Upgrade a Passive Spirit Relic (Pháp Bảo Bị Động) from Lv 0..4 to Lv 1..5 using Spirit Stones. */
+export function upgradeRelic(
+  progress: PlayerProgress,
+  relicId: RelicId,
+): RelicUpgradeResult {
+  const def = getRelicById(relicId);
+  const currentLevel = Math.max(
+    0,
+    Math.min(MAX_RELIC_LEVEL, Math.floor(progress.relics?.[relicId] ?? 0)),
+  );
+  if (currentLevel >= MAX_RELIC_LEVEL) {
+    return { ok: false, nextProgress: progress, newLevel: currentLevel, cost: 0 };
+  }
+
+  const cost = def.upgradeCosts[currentLevel] ?? 0;
+  if (progress.spiritStones < cost) {
+    return { ok: false, nextProgress: progress, newLevel: currentLevel, cost };
+  }
+
+  const next = cloneProgress(progress);
+  next.spiritStones -= cost;
+  const newLevel = currentLevel + 1;
+  next.relics[relicId] = newLevel;
+  return { ok: true, nextProgress: next, newLevel, cost };
 }
 
 /** Claim a Rương Cơ Duyên Milestone Chest every 5 cleared levels. */

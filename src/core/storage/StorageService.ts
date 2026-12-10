@@ -1,7 +1,9 @@
-import { ACHIEVEMENTS, REALMS, TRAILS } from '../../game/catalog';
+import { ACHIEVEMENTS, MAX_RELIC_LEVEL, REALMS, TRAILS } from '../../game/catalog';
 import { createInitialProgress } from '../../game/cultivation';
 import { BRACKET_SIZE } from '../../game/leaderboard';
 import {
+  MAX_REALM_ID,
+  MAX_SUB_TIER,
   SUPPORTED_LOCALES,
   type AchievementId,
   type LeagueTierId,
@@ -9,6 +11,7 @@ import {
   type PlayerProgress,
   type PlayerStats,
   type RealmId,
+  type RelicLevels,
   type SubTier,
   type ThemeId,
   type TrailId,
@@ -89,6 +92,17 @@ function readFilteredArray<T>(
     }
   }
   return Array.from(seen);
+}
+
+function sanitizeRelics(rawRelics: unknown, defaults: RelicLevels): RelicLevels {
+  if (!isPlainObject(rawRelics)) {
+    return { ...defaults };
+  }
+  return {
+    gourd: readInt(rawRelics.gourd, defaults.gourd, 0, MAX_RELIC_LEVEL),
+    compass: readInt(rawRelics.compass, defaults.compass, 0, MAX_RELIC_LEVEL),
+    bell: readInt(rawRelics.bell, defaults.bell, 0, MAX_RELIC_LEVEL),
+  };
 }
 
 function sanitizeStats(rawStats: unknown, defaults: PlayerStats): PlayerStats {
@@ -261,8 +275,8 @@ export function loadProgress(storage?: StorageReader): PlayerProgress {
     schemaVersion: readInt(parsed.schemaVersion, defaults.schemaVersion, 1),
     highestLevel: readInt(parsed.highestLevel, defaults.highestLevel, 1),
     qi: readNonNegNumber(parsed.qi, defaults.qi),
-    realmId: readInt(parsed.realmId, defaults.realmId, 0, 7) as RealmId,
-    subTier: readInt(parsed.subTier, defaults.subTier, 0, 2) as SubTier,
+    realmId: readInt(parsed.realmId, defaults.realmId, 0, MAX_REALM_ID) as RealmId,
+    subTier: readInt(parsed.subTier, defaults.subTier, 0, MAX_SUB_TIER) as SubTier,
     ascensionTier: readInt(parsed.ascensionTier, defaults.ascensionTier, 0),
     pendingBreakthrough: readBool(parsed.pendingBreakthrough, defaults.pendingBreakthrough),
     spiritStones: readNonNegNumber(parsed.spiritStones, defaults.spiritStones),
@@ -298,6 +312,7 @@ export function loadProgress(storage?: StorageReader): PlayerProgress {
         typeof x === 'string' && VALID_ACHIEVEMENT_IDS.has(x as AchievementId),
       defaults.unlockedAchievements,
     ),
+    relics: sanitizeRelics(parsed.relics, defaults.relics),
     locale: readLocale(parsed.locale, defaults.locale),
     soundEnabled: readBool(parsed.soundEnabled, defaults.soundEnabled),
     hapticsEnabled: readBool(parsed.hapticsEnabled, defaults.hapticsEnabled),

@@ -480,6 +480,40 @@ button:focus-visible {
   animation: dragonEncourageSway 1.4s ease-in-out infinite;
 }
 
+/* 3-Stage Dragon Evolution Auras */
+.dragon-sprite-stage.evo-stage-2 .dragon-aura-ring {
+  opacity: 0.72;
+  inset: 0;
+  background: radial-gradient(
+    circle,
+    rgba(136, 224, 212, 0.56) 0%,
+    rgba(75, 148, 124, 0.22) 55%,
+    transparent 76%
+  );
+  animation: dragonHaloPulse 2.2s ease-in-out infinite;
+}
+
+.dragon-sprite-stage.evo-stage-2 .dragon-sprite-img {
+  filter: drop-shadow(0 0 6px rgba(92, 186, 174, 0.52)) drop-shadow(0 6px 10px rgba(22, 38, 35, 0.24));
+}
+
+.dragon-sprite-stage.evo-stage-3 .dragon-aura-ring {
+  opacity: 0.94;
+  inset: -5px;
+  background: radial-gradient(
+    circle,
+    rgba(255, 238, 152, 0.86) 0%,
+    rgba(224, 168, 56, 0.44) 48%,
+    rgba(212, 148, 42, 0.14) 68%,
+    transparent 78%
+  );
+  animation: dragonHaloPulse 1.5s ease-in-out infinite;
+}
+
+.dragon-sprite-stage.evo-stage-3 .dragon-sprite-img {
+  filter: drop-shadow(0 0 9px rgba(245, 206, 86, 0.8)) drop-shadow(0 6px 10px rgba(22, 38, 35, 0.26));
+}
+
 .hud-dragon-sprite {
   width: 52px;
   height: 52px;
@@ -1432,9 +1466,9 @@ button:focus-visible {
 
 .boss-gauge-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   font-size: 10.5px;
   font-weight: 800;
   line-height: 1.1;
@@ -1446,6 +1480,44 @@ button:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.boss-gauge-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.boss-strike-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #b83a28 0%, #7d1f14 100%);
+  border: 1px solid #f4cc72;
+  box-shadow: 0 1px 0 #471009;
+  color: #fff6dc;
+  font-size: 9px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.015em;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.boss-strike-pill.is-urgent {
+  background: linear-gradient(180deg, #ef5338 0%, #a31f12 100%);
+  border-color: #fff0a6;
+  box-shadow: 0 0 8px rgba(239, 83, 56, 0.72), 0 1px 0 #471009;
+  animation: bossStrikeUrgent 0.72s ease-in-out infinite;
+}
+
+.boss-strike-pill.is-stunned {
+  background: linear-gradient(180deg, #fce38f 0%, #d89b2d 100%);
+  border-color: #fff6cf;
+  box-shadow: 0 0 6px rgba(245, 216, 130, 0.56), 0 1px 0 #70490b;
+  color: #3a2304;
 }
 
 .boss-gauge-count {
@@ -1862,6 +1934,25 @@ button:focus-visible {
   animation: praisePop 0.2s ease-out;
 }
 
+.toast-banner.is-gold {
+  background: linear-gradient(180deg, #fffbe2 0%, #f9df8e 100%);
+  border-color: #d89b2d;
+  box-shadow:
+    0 0 0 3px rgba(245, 216, 130, 0.45),
+    0 3px 0 #8a5a14,
+    0 10px 22px rgba(145, 98, 24, 0.3);
+  color: #422704;
+  font-weight: 800;
+}
+
+.toast-banner.is-danger {
+  background: linear-gradient(180deg, #fff4f1 0%, #f8d7cf 100%);
+  border-color: #c84936;
+  box-shadow: 0 3px 0 #7a2113, 0 10px 22px rgba(154, 42, 24, 0.28);
+  color: #6b190d;
+  font-weight: 800;
+}
+
 .modal-backdrop {
   position: absolute;
   inset: 0;
@@ -2202,12 +2293,12 @@ button:focus-visible {
 }
 
 /* =========================================================
-   3-TAB ARMORY MODAL
+   4-TAB ARMORY MODAL & PASSIVE SPIRIT RELICS
    ========================================================= */
 .armory-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
   background: #e4ede7;
   padding: 4px;
   border-radius: 12px;
@@ -2215,9 +2306,9 @@ button:focus-visible {
 }
 
 .armory-tab-btn {
-  padding: 8px 4px;
+  padding: 6px 4px;
   border-radius: 9px;
-  font-size: clamp(11px, 3vw, 12.5px);
+  font-size: clamp(10px, 2.7vw, 12px);
   font-weight: 800;
   color: var(--ink-muted);
   white-space: nowrap;
@@ -2230,6 +2321,177 @@ button:focus-visible {
   background: var(--surface-porcelain);
   color: var(--ink-pine);
   box-shadow: 0 2px 6px rgba(22, 38, 35, 0.1);
+}
+
+.relic-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #fffef9 0%, #f1f6f3 100%);
+  border: 1.8px solid #cad8d0;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 3px 0 rgba(157, 177, 166, 0.55);
+}
+
+.relic-card.is-forged {
+  background: linear-gradient(180deg, #fffef6 0%, #eef6f1 100%);
+  border-color: var(--gold-rim);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 3px 0 rgba(139, 99, 32, 0.34);
+}
+
+.relic-card.is-maxed {
+  background: linear-gradient(180deg, #fffce8 0%, #f8ecc5 100%);
+  border-color: #dfaa3e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 3px 0 #946318;
+}
+
+.relic-sprite-wrap {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 42%, #fffdf2 0%, #e5efe9 76%);
+  border: 1.5px solid rgba(196, 151, 70, 0.58);
+  box-shadow: inset 0 1px 3px rgba(22, 38, 35, 0.08);
+}
+
+.relic-card.is-maxed .relic-sprite-wrap {
+  background: radial-gradient(circle at 50% 42%, #fffbe0 0%, #f5d882 82%);
+  border-color: #d89b2d;
+}
+
+.relic-sprite {
+  width: 48px;
+  height: 48px;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(22, 38, 35, 0.22));
+}
+
+.relic-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.relic-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.relic-name {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink-pine);
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.relic-level-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(196, 151, 70, 0.16);
+  border: 1px solid rgba(196, 151, 70, 0.5);
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #7c510e;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.relic-desc {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  line-height: 1.32;
+}
+
+.relic-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.relic-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.relic-pip {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #d8e3dd;
+  border: 1.4px solid #b4c4bc;
+  box-shadow: inset 0 1px 2px rgba(22, 38, 35, 0.14);
+}
+
+.relic-pip.is-filled {
+  background: linear-gradient(180deg, #ffe998 0%, #d89b2d 100%);
+  border-color: #9e6b14;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 0 5px rgba(224, 171, 68, 0.55);
+}
+
+.relic-upgrade-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.relic-upgrade-btn.game-btn-gold {
+  box-shadow:
+    inset 0 -2px 3px rgba(139, 86, 12, 0.28),
+    0 3px 0 #8a5a14,
+    0 6px 12px rgba(145, 98, 24, 0.24);
+}
+
+.relic-upgrade-btn.game-btn-gold:active:not(:disabled) {
+  transform: translateY(2px) scale(0.97);
+  box-shadow: 0 1px 0 #8a5a14;
+}
+
+.relic-upgrade-btn.is-maxed {
+  background: linear-gradient(180deg, #4fa488 0%, #2c7860 100%);
+  border: 1.6px solid #c9f0e2;
+  color: #fffef7;
+  box-shadow: 0 2px 0 #174939;
+  cursor: default;
+}
+
+.relic-cost-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .armory-list {
@@ -2706,6 +2968,39 @@ button:focus-visible {
   white-space: nowrap;
 }
 
+.realm-evo-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.realm-evo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  line-height: 1.3;
+  background: rgba(75, 148, 124, 0.14);
+  border: 1px solid rgba(75, 148, 124, 0.42);
+  color: var(--jade-deep);
+}
+
+.realm-evo-badge.evo-stage-2 {
+  background: linear-gradient(180deg, #e7f6f4 0%, #cfeae6 100%);
+  border-color: #4b947c;
+  color: #195645;
+}
+
+.realm-evo-badge.evo-stage-3 {
+  background: linear-gradient(180deg, #fff5c8 0%, #f4cc6c 100%);
+  border-color: #c58d22;
+  color: #4f2f04;
+  box-shadow: 0 0 6px rgba(245, 206, 86, 0.45);
+}
+
 .realm-standing-bar-row {
   display: flex;
   align-items: center;
@@ -2782,21 +3077,28 @@ button:focus-visible {
 
 .realm-ladder-medallion-col {
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
 }
 
-.realm-ladder-medallion-svg {
-  width: 40px;
-  height: 40px;
+.realm-crest-img {
+  width: 42px;
+  height: 42px;
   display: block;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(22, 38, 35, 0.2));
 }
 
-.realm-ladder-item.is-locked .realm-ladder-medallion-svg {
-  filter: grayscale(0.65) opacity(0.75);
+.realm-ladder-item.is-current .realm-crest-img {
+  filter: drop-shadow(0 0 6px rgba(235, 186, 68, 0.65)) drop-shadow(0 3px 5px rgba(22, 38, 35, 0.22));
+}
+
+.realm-ladder-item.is-locked .realm-crest-img {
+  filter: grayscale(0.68) opacity(0.72);
 }
 
 .realm-ladder-index {
@@ -2902,16 +3204,18 @@ button:focus-visible {
 .realm-pips-row {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 3px;
 }
 
 .realm-pip {
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 999px;
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 800;
   line-height: 1.25;
   border: 1px solid transparent;
+  white-space: nowrap;
 }
 
 .realm-pip.is-done {
@@ -3297,6 +3601,18 @@ button:focus-visible {
   }
 }
 
+@keyframes bossStrikeUrgent {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 4px rgba(239, 83, 56, 0.55), 0 1px 0 #471009;
+  }
+  50% {
+    transform: scale(1.07);
+    box-shadow: 0 0 11px rgba(255, 118, 72, 0.92), 0 1px 0 #471009;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .path-disc.is-active,
   .path-chest-btn.is-ready,
@@ -3313,6 +3629,7 @@ button:focus-visible {
   .fever-screen-vignette,
   .fever-bar-wrap.is-active,
   .hearts-gem-pill.is-low,
+  .boss-strike-pill.is-urgent,
   .victory-star-img.is-lit,
   .praise-pill,
   .boss-skip-pill,

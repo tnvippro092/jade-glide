@@ -150,9 +150,42 @@ describe('onboardingLevels & generator', () => {
       const lightningCount = def.board.tiles.filter((t) => Boolean(t.lightning)).length;
       const portalCount = def.board.portals?.length ?? 0;
       const mirrorCount = def.board.mirrors?.length ?? 0;
+      const linkedTiles = def.board.tiles.filter((t) => t.linkedId != null);
+      const countdownTiles = def.board.tiles.filter((t) => t.countdown != null);
+      const armoredTiles = def.board.tiles.filter((t) => (t.armor ?? 0) > 0);
       const sealTiles = def.board.tiles.filter((t) => t.kind === 'seal');
       const keyTiles = def.board.tiles.filter((t) => Boolean(t.keyColor));
       const distinctPairColors = new Set(sealTiles.map((t) => t.sealColor));
+
+      if (id < 18) {
+        expect(linkedTiles.length, `Level ${id} should not have Linked Twins before L18`).toBe(0);
+      } else {
+        expect(linkedTiles.length, `Level ${id} should include 1 Linked Twin pair`).toBe(2);
+        const [twinA, twinB] = linkedTiles;
+        expect(twinA.linkedId).toBe(twinB.id);
+        expect(twinB.linkedId).toBe(twinA.id);
+      }
+
+      if (id < 30) {
+        expect(countdownTiles.length, `Level ${id} should not have Countdown Cores before L30`).toBe(0);
+      } else {
+        expect(countdownTiles.length, `Level ${id} should include 1-2 Countdown Cores`).toBeGreaterThanOrEqual(1);
+        expect(countdownTiles.length).toBeLessThanOrEqual(2);
+        for (const cdTile of countdownTiles) {
+          expect(cdTile.countdown).toBeGreaterThanOrEqual(5);
+          expect(cdTile.countdown).toBeLessThanOrEqual(9);
+        }
+      }
+
+      if (id < 40) {
+        expect(armoredTiles.length, `Level ${id} should not have Armored Cores before L40`).toBe(0);
+      } else {
+        expect(armoredTiles.length, `Level ${id} should include 1-2 Armored Cores`).toBeGreaterThanOrEqual(1);
+        expect(armoredTiles.length).toBeLessThanOrEqual(2);
+        for (const armTile of armoredTiles) {
+          expect(armTile.armor).toBe(2);
+        }
+      }
 
       if (id >= 28 && frozenCount > 0) {
         expect(frost2Count, `Level ${id} should include 2-layer frost`).toBeGreaterThanOrEqual(1);
@@ -227,6 +260,22 @@ describe('onboardingLevels & generator', () => {
 
     const elapsedMs = performance.now() - startMs;
     expect(elapsedMs).toBeLessThan(3000);
+  });
+
+  it('verifies Levels 81-100 include Linked Twins, Countdown Cores, Armored Cores, and zero-explosion solvability', () => {
+    for (let id = 81; id <= 100; id++) {
+      const def = generateLevel(id);
+      assertBoardInvariants(def.board);
+      const solution = solveBoard(def.board, 6000);
+      expect(solution, `Level ${id} should be solvable`).not.toBeNull();
+      expect(def.board.tiles.filter((t) => t.linkedId != null)).toHaveLength(2);
+      expect(def.board.tiles.filter((t) => t.countdown != null).length).toBeGreaterThanOrEqual(1);
+      expect(def.board.tiles.filter((t) => (t.armor ?? 0) === 2).length).toBeGreaterThanOrEqual(1);
+
+      const endBoard = replaySolution(def.board, solution!);
+      expect(isBoardWon(endBoard)).toBe(true);
+      expect(endBoard.tiles).toHaveLength(0);
+    }
   });
 
   it('supports infinite progression up to 8x8 beyond Level 200', () => {

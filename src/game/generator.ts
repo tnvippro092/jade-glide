@@ -10,7 +10,7 @@ import {
   cloneBoard,
   rotateDirectionCW,
 } from './types';
-import { reflectDirection } from './boardRules';
+import { applyTileTap, getValidMoveIds, isTileClearable, reflectDirection } from './boardRules';
 import { solveBoard } from './solver';
 import { ONBOARDING_LEVELS } from './onboardingLevels';
 
@@ -42,6 +42,9 @@ interface LevelSpec {
   lightningCount: number;
   portalCount: number;
   mirrorCount: number;
+  linkedPairCount: number;
+  countdownCount: number;
+  armorCount: number;
 }
 
 interface PlacedArrow {
@@ -130,6 +133,9 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       lightningCount: 0,
       portalCount: 0,
       mirrorCount: 0,
+      linkedPairCount: 0,
+      countdownCount: 0,
+      armorCount: 0,
     };
   }
 
@@ -152,6 +158,9 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       lightningCount: 0,
       portalCount: 0,
       mirrorCount: 0,
+      linkedPairCount: levelId >= 18 ? 1 : 0,
+      countdownCount: 0,
+      armorCount: 0,
     };
   }
 
@@ -175,6 +184,9 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       lightningCount: 0,
       portalCount: 0,
       mirrorCount: 0,
+      linkedPairCount: 1,
+      countdownCount: levelId >= 30 ? 1 : 0,
+      armorCount: 0,
     };
   }
 
@@ -192,6 +204,9 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
       portalCount: 0,
       mirrorCount: levelId === 45 ? 1 : 0,
+      linkedPairCount: 1,
+      countdownCount: randInt(rng, 1, 2),
+      armorCount: levelId >= 40 ? 1 : 0,
     };
   }
 
@@ -210,6 +225,9 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
       portalCount: 0,
       mirrorCount: levelId <= 48 ? 1 : randInt(rng, 1, 2),
+      linkedPairCount: 1,
+      countdownCount: randInt(rng, 1, 2),
+      armorCount: levelId >= 50 ? randInt(rng, 1, 2) : 1,
     };
   }
 
@@ -233,6 +251,9 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
       portalCount: 1,
       mirrorCount: randInt(rng, 1, 2),
+      linkedPairCount: 1,
+      countdownCount: randInt(rng, 1, 2),
+      armorCount: randInt(rng, 1, 2),
     };
   }
 
@@ -254,6 +275,9 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
     lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
     portalCount: 1,
     mirrorCount: randInt(rng, 1, 2),
+    linkedPairCount: 1,
+    countdownCount: randInt(rng, 1, 2),
+    armorCount: randInt(rng, 1, 2),
   };
 }
 
@@ -742,6 +766,290 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
   return resultBoard;
 }
 
+interface ReplayTrace {
+  statesBefore: BoardState[];
+  tileClearStep: Map<number, number>;
+}
+
+function traceSolutionReplay(board: BoardState, solution: readonly number[]): ReplayTrace | null {
+  const statesBefore: BoardState[] = [];
+  const tileClearStep = new Map<number, number>();
+  let current = board;
+
+  for (let stepIdx = 0; stepIdx < solution.length; stepIdx++) {
+    statesBefore.push(current);
+    const id = solution[stepIdx];
+    const outcome = applyTileTap(current, id);
+    if (outcome.status !== 'cleared') {
+      return null;
+    }
+    tileClearStep.set(id, stepIdx);
+    if (outcome.linkedClearedId !== null) {
+      tileClearStep.set(outcome.linkedClearedId, stepIdx);
+    }
+    current = outcome.nextBoard;
+  }
+
+  return { statesBefore, tileClearStep };
+}
+
+function enrichBoardWithTacticalMechanics(
+  board: BoardState,
+  baseSolution: number[],
+  spec: LevelSpec,
+  rng: () => number,
+): BoardState | null {
+  if (spec.linkedPairCount <= 0 && spec.countdownCount <= 0 && spec.armorCount <= 0) {
+    return board;
+  }
+
+  let working = cloneBoard(board);
+  let currentSolution = baseSolution;
+  const arrowCount = working.tiles.filter((t) => t.kind === 'arrow').length;
+
+  // 1. Song Liên Tiễn (Linked Twin Pair, L18+): pick 2 non-frozen, non-spinner arrows mutually clearable at a wave step
+  if (spec.linkedPairCount > 0) {
+    const trace = traceSolutionReplay(working, currentSolution);
+    if (!trace) {
+      return null;
+    }
+
+    const baseTileById = new Map<number, TileState>();
+    for (const tile of working.tiles) {
+      baseTileById.set(tile.id, tile);
+    }
+
+    const pairMap = new Map<
+      string,
+      { idA: number; idB: number; penalty: number; stepIdx: number; tie: number }
+    >();
+
+    for (let stepIdx = 0; stepIdx < trace.statesBefore.length; stepIdx++) {
+      const state = trace.statesBefore[stepIdx];
+      const spinnersLeft = state.tiles.filter((t) => t.spinner).length;
+      const frozenLeft = state.tiles.filter((t) => t.frozen > 0).length;
+      const penalty = spinnersLeft * 10 + frozenLeft;
+      const clearableEligible: TileState[] = [];
+      for (const tile of state.tiles) {
+        const orig = baseTileById.get(tile.id);
+        if (
+          orig &&
+          orig.kind === 'arrow' &&
+          orig.frozen === 0 &&
+          !orig.spinner &&
+          !orig.keyColor &&
+          orig.linkedId == null &&
+          isTileClearable(state, tile.id)
+        ) {
+          clearableEligible.push(orig);
+        }
+      }
+      if (clearableEligible.length < 2) {
+        continue;
+      }
+      for (let i = 0; i < clearableEligible.length; i++) {
+        for (let j = i + 1; j < clearableEligible.length; j++) {
+          const a = clearableEligible[i];
+          const b = clearableEligible[j];
+          const idA = Math.min(a.id, b.id);
+          const idB = Math.max(a.id, b.id);
+          const pairKey = `${idA}:${idB}`;
+          const existing = pairMap.get(pairKey);
+          if (
+            !existing ||
+            penalty < existing.penalty ||
+            (penalty === existing.penalty && stepIdx > existing.stepIdx)
+          ) {
+            pairMap.set(pairKey, {
+              idA,
+              idB,
+              penalty,
+              stepIdx,
+              tie: rng(),
+            });
+          }
+        }
+      }
+    }
+
+    const pairCandidates = Array.from(pairMap.values()).sort((a, b) => {
+      if (a.penalty !== b.penalty) {
+        return a.penalty - b.penalty;
+      }
+      if (a.stepIdx !== b.stepIdx) {
+        return b.stepIdx - a.stepIdx;
+      }
+      return a.tie - b.tie;
+    });
+
+    let linkedPlaced = false;
+    const maxTries = Math.min(pairCandidates.length, 6);
+    for (let i = 0; i < maxTries; i++) {
+      const pick = pairCandidates[i];
+      const cand = cloneBoard(working);
+      const tileA = cand.tiles.find((t) => t.id === pick.idA);
+      const tileB = cand.tiles.find((t) => t.id === pick.idB);
+      if (!tileA || !tileB) {
+        continue;
+      }
+      tileA.linkedId = tileB.id;
+      tileB.linkedId = tileA.id;
+
+      const validStart = getValidMoveIds(cand).length;
+      if (validStart < 1 || validStart >= arrowCount) {
+        continue;
+      }
+
+      // Fast O(N) check: splice the later-cleared twin out of currentSolution and replay
+      const stepA = trace.tileClearStep.get(pick.idA) ?? -1;
+      const stepB = trace.tileClearStep.get(pick.idB) ?? -1;
+      const splicedSol =
+        stepA >= 0 && stepB >= 0
+          ? currentSolution.filter((id) => id !== (stepA <= stepB ? pick.idB : pick.idA))
+          : null;
+      if (splicedSol && traceSolutionReplay(cand, splicedSol) !== null) {
+        working = cand;
+        currentSolution = splicedSol;
+        linkedPlaced = true;
+        break;
+      }
+
+      const sol = solveBoard(cand, 300);
+      if (sol !== null) {
+        working = cand;
+        currentSolution = sol;
+        linkedPlaced = true;
+        break;
+      }
+    }
+
+    if (!linkedPlaced) {
+      return null;
+    }
+  }
+
+  // 2. Huyền Thiết Giáp (Armored Core, L40+): place armor: 2 on arrows with >= 2 earlier orthogonal neighbor clears
+  if (spec.armorCount > 0) {
+    const trace = traceSolutionReplay(working, currentSolution);
+    if (!trace) {
+      return null;
+    }
+
+    const eligibleArmorIds: number[] = [];
+    for (const tile of working.tiles) {
+      if (
+        tile.kind !== 'arrow' ||
+        tile.frozen > 0 ||
+        tile.spinner ||
+        tile.linkedId != null ||
+        (tile.armor ?? 0) > 0
+      ) {
+        continue;
+      }
+      const tileStep = trace.tileClearStep.get(tile.id);
+      if (tileStep === undefined || tileStep < 2) {
+        continue;
+      }
+
+      const earlierNeighborSteps = new Set<number>();
+      for (const other of working.tiles) {
+        if (other.id === tile.id || other.kind !== 'arrow') {
+          continue;
+        }
+        if (Math.abs(other.row - tile.row) + Math.abs(other.col - tile.col) !== 1) {
+          continue;
+        }
+        const otherStep = trace.tileClearStep.get(other.id);
+        if (otherStep !== undefined && otherStep < tileStep) {
+          earlierNeighborSteps.add(otherStep);
+        }
+      }
+      if (earlierNeighborSteps.size >= 2) {
+        eligibleArmorIds.push(tile.id);
+      }
+    }
+
+    shuffleInPlace(eligibleArmorIds, rng);
+    let placedArmor = 0;
+    for (const armorTileId of eligibleArmorIds) {
+      if (placedArmor >= spec.armorCount) {
+        break;
+      }
+      const cand = cloneBoard(working);
+      const target = cand.tiles.find((t) => t.id === armorTileId);
+      if (!target) {
+        continue;
+      }
+      target.armor = 2;
+
+      const validStart = getValidMoveIds(cand).length;
+      if (validStart < 1 || validStart >= arrowCount) {
+        continue;
+      }
+      if (traceSolutionReplay(cand, currentSolution) !== null) {
+        working = cand;
+        placedArmor += 1;
+      }
+    }
+
+    if (placedArmor < 1) {
+      return null;
+    }
+  }
+
+  // 3. Tâm Ma Đếm Ngược (Countdown Core, L30+): countdown = clamp(stepIdx + 3, 5, 9) guaranteeing >= 2-3 moves buffer
+  if (spec.countdownCount > 0) {
+    const trace = traceSolutionReplay(working, currentSolution);
+    if (!trace) {
+      return null;
+    }
+
+    const candidates: Array<{ id: number; stepIdx: number; tier: number; tie: number }> = [];
+    for (const tile of working.tiles) {
+      if (
+        tile.kind !== 'arrow' ||
+        tile.linkedId != null ||
+        (tile.armor ?? 0) > 0 ||
+        tile.countdown != null
+      ) {
+        continue;
+      }
+      const stepIdx = trace.tileClearStep.get(tile.id);
+      if (stepIdx === undefined || stepIdx > 7) {
+        continue;
+      }
+      const tier = stepIdx >= 2 && stepIdx <= 6 ? 0 : stepIdx === 1 || stepIdx === 7 ? 1 : 2;
+      candidates.push({ id: tile.id, stepIdx, tier, tie: rng() });
+    }
+
+    candidates.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : a.tie - b.tie));
+
+    let placedCountdown = 0;
+    for (const pick of candidates) {
+      if (placedCountdown >= spec.countdownCount) {
+        break;
+      }
+      const target = working.tiles.find((t) => t.id === pick.id);
+      if (!target) {
+        continue;
+      }
+      target.countdown = Math.max(5, Math.min(9, pick.stepIdx + 3));
+      placedCountdown += 1;
+    }
+
+    if (placedCountdown < 1) {
+      return null;
+    }
+  }
+
+  // Final solver guarantee check on the enriched board (strictly within <= 1500 <= 6000 nodes)
+  if (solveBoard(working, 1500) === null) {
+    return null;
+  }
+
+  return working;
+}
+
 function buildVerifiedBoard(
   baseSeed: number,
   specFactory: (attemptRng: () => number) => LevelSpec,
@@ -758,8 +1066,13 @@ function buildVerifiedBoard(
     if (!board) {
       continue;
     }
-    if (solveBoard(board, 6000) !== null) {
-      return { seed: attemptSeed, board };
+    const baseSolution = solveBoard(board, 1200);
+    if (baseSolution === null) {
+      continue;
+    }
+    const enriched = enrichBoardWithTacticalMechanics(board, baseSolution, spec, rng);
+    if (enriched !== null) {
+      return { seed: attemptSeed, board: enriched };
     }
   }
 
@@ -773,8 +1086,16 @@ function buildVerifiedBoard(
       spinnerCount: Math.min(baseSpec.spinnerCount, 1),
     };
     const board = buildReversePeelBoard(safeSpec, rng);
-    if (board && solveBoard(board, 6000) !== null) {
-      return { seed: attemptSeed, board };
+    if (!board) {
+      continue;
+    }
+    const baseSolution = solveBoard(board, 2500);
+    if (baseSolution === null) {
+      continue;
+    }
+    const enriched = enrichBoardWithTacticalMechanics(board, baseSolution, safeSpec, rng);
+    if (enriched !== null) {
+      return { seed: attemptSeed, board: enriched };
     }
   }
 
@@ -827,6 +1148,9 @@ export function generateDailyLevel(dateStr: string): LevelDefinition {
       lightningCount: 1,
       portalCount: size === 6 ? 1 : 0,
       mirrorCount: 0,
+      linkedPairCount: 0,
+      countdownCount: 0,
+      armorCount: 0,
     };
   });
 

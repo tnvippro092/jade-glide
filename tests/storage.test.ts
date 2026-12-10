@@ -224,4 +224,41 @@ describe('StorageService (Review Focus #2)', () => {
     expect(loaded.spinsUsedToday).toBe(0);
     expect(loaded.levelStars).toEqual({ 1: 3, 4: 2 });
   });
+
+  it('persists 12 realms (0..11), 4 sub-tiers (0..3), and Passive Spirit Relics (0..5) with legacy migration', () => {
+    const storage = createMemoryStorage();
+    const highRealm = {
+      ...createInitialProgress('vi'),
+      realmId: 11 as const,
+      subTier: 3 as const,
+      relics: { gourd: 5, compass: 3, bell: 4 },
+    };
+    saveProgress(highRealm, storage);
+    expect(loadProgress(storage)).toEqual(highRealm);
+
+    // Out-of-range realmId (12), subTier (4), and dirty relics sanitize cleanly
+    const dirtyStorage = createMemoryStorage({
+      [PROGRESS_STORAGE_KEY]: JSON.stringify({
+        realmId: 12,
+        subTier: 4,
+        relics: { gourd: 9, compass: -1, bell: 'max' },
+      }),
+    });
+    const sanitized = loadProgress(dirtyStorage);
+    expect(sanitized.realmId).toBe(0);
+    expect(sanitized.subTier).toBe(0);
+    expect(sanitized.relics).toEqual({ gourd: 0, compass: 0, bell: 0 });
+
+    // Legacy save missing relics migrates to { gourd: 0, compass: 0, bell: 0 }
+    const legacyNoRelics = createMemoryStorage({
+      [PROGRESS_STORAGE_KEY]: JSON.stringify({
+        realmId: 9,
+        subTier: 3,
+      }),
+    });
+    const migrated = loadProgress(legacyNoRelics);
+    expect(migrated.realmId).toBe(9);
+    expect(migrated.subTier).toBe(3);
+    expect(migrated.relics).toEqual({ gourd: 0, compass: 0, bell: 0 });
+  });
 });
