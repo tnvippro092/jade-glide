@@ -274,6 +274,12 @@ export class AppShell {
   private roamingBossSpriteWrapEl: HTMLElement | null = null;
   private roamingBossHpFillEl: HTMLElement | null = null;
   private roamingBossArchetype: BossArchetype | null = null;
+  private cachedBossStageW = 0;
+  private cachedBossStageH = 0;
+  private comboBarFillEl: HTMLElement | null = null;
+  private feverBarFillEl: HTMLElement | null = null;
+  private lastAppliedComboPct = -1;
+  private lastAppliedFeverPct = -1;
   private bossRoamTimeSec = 0;
   private bossPrevXNorm = 0.5;
   private bossSmoothedVx = 0;
@@ -321,6 +327,22 @@ export class AppShell {
 
   private readonly handleVisibilityChange = (): void => {
     this.session.music.setPaused(document.hidden);
+    if (this.destroyed) {
+      return;
+    }
+    if (document.hidden) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    } else if (this.rafId === null) {
+      this.lastFrameMs = performance.now();
+      this.startTickLoop();
+    }
+  };
+
+  private readonly handleWindowResize = (): void => {
+    this.invalidateBossStageMetrics();
   };
 
   private readonly handleRootSubmit = (event: SubmitEvent): void => {
@@ -370,6 +392,7 @@ export class AppShell {
 
     window.addEventListener('pointerdown', this.handleFirstInteraction, { once: true, passive: true });
     window.addEventListener('keydown', this.handleFirstInteraction, { once: true });
+    window.addEventListener('resize', this.handleWindowResize, { passive: true });
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.session.music.setPaused(document.hidden);
     if (this.activeView === 'home') {
@@ -422,6 +445,7 @@ export class AppShell {
     this.resetRoamingBossReactions();
     window.removeEventListener('pointerdown', this.handleFirstInteraction);
     window.removeEventListener('keydown', this.handleFirstInteraction);
+    window.removeEventListener('resize', this.handleWindowResize);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.root.removeEventListener('submit', this.handleRootSubmit);
     if (this.rafId !== null) {
@@ -452,6 +476,12 @@ export class AppShell {
     this.roamingBossSpriteWrapEl = null;
     this.roamingBossHpFillEl = null;
     this.roamingBossArchetype = null;
+    this.cachedBossStageW = 0;
+    this.cachedBossStageH = 0;
+    this.comboBarFillEl = null;
+    this.feverBarFillEl = null;
+    this.lastAppliedComboPct = -1;
+    this.lastAppliedFeverPct = -1;
     this.unsubSession?.();
     this.unsubSession = null;
     this.unsubRendererTap?.();
@@ -1423,15 +1453,25 @@ export class AppShell {
       this.homeScreenEl.classList.add('is-hidden');
       this.gameScreenEl.classList.remove('is-hidden');
       this.webglStageEl.classList.remove('is-dimmed');
+      this.invalidateBossStageMetrics();
       if (this.roamingBossActorEl && !this.bossDefeated) {
         this.updateRoamingBossFrame(0, performance.now(), this.session.getState().bossStunnedMoves > 0);
       }
     }
   }
 
+  private invalidateBossStageMetrics(): void {
+    this.cachedBossStageW = 0;
+    this.cachedBossStageH = 0;
+  }
+
   private startTickLoop(): void {
+    if (this.destroyed || this.rafId !== null || document.hidden) {
+      return;
+    }
     const step = (nowMs: number): void => {
-      if (this.destroyed) {
+      if (this.destroyed || document.hidden) {
+        this.rafId = null;
         return;
       }
       this.rafId = requestAnimationFrame(step);
@@ -1445,32 +1485,46 @@ export class AppShell {
         const nextCombo = this.session.getComboState();
         const liveState = this.session.getState();
 
-        // Update lightweight combo bar width directly without re-rendering full HUD
+        // Update lightweight combo bar width directly without re-rendering full HUD (skip < 0.2% deltas)
         if (nextCombo.combo > 0 || (prevCombo.combo > 0 && nextCombo.combo === 0)) {
-          const fill = this.gameScreenEl.querySelector<HTMLElement>('.combo-bar-fill');
+          const fill = this.comboBarFillEl;
           if (fill) {
             const comboWindowMs = Math.max(1, liveState.comboWindowMs);
             const pct =
               nextCombo.combo > 0
                 ? Math.max(0, Math.min(100, (nextCombo.comboRemainingMs / comboWindowMs) * 100))
                 : 0;
-            fill.style.width = `${pct}%`;
+            if (
+              this.lastAppliedComboPct < 0 ||
+              Math.abs(pct - this.lastAppliedComboPct) >= 0.2 ||
+              (pct === 0 && this.lastAppliedComboPct !== 0)
+            ) {
+              fill.style.width = `${pct.toFixed(1)}%`;
+              this.lastAppliedComboPct = pct;
+            }
           }
         }
 
-        // Update live Overdrive Fever drain smoothly during active Fever
+        // Update live Overdrive Fever drain smoothly during active Fever (skip < 0.2% deltas)
         if (liveState.feverActive) {
-          const feverFill = this.gameScreenEl.querySelector<HTMLElement>('.fever-bar-fill');
+          const feverFill = this.feverBarFillEl;
           if (feverFill) {
             const pct = Math.max(
               0,
               Math.min(100, (liveState.feverRemainingMs / FEVER_DURATION_MS) * 100),
             );
-            feverFill.style.width = `${pct}%`;
+            if (
+              this.lastAppliedFeverPct < 0 ||
+              Math.abs(pct - this.lastAppliedFeverPct) >= 0.2 ||
+              (pct === 0 && this.lastAppliedFeverPct !== 0)
+            ) {
+              feverFill.style.width = `${pct.toFixed(1)}%`;
+              this.lastAppliedFeverPct = pct;
+            }
           }
         }
 
-        // Smooth 60 FPS continuous roaming boss flight (direct transform updates, zero HUD re-renders)
+        // Smooth 60 FPS continuous roaming boss flight (direct GPU transform updates, zero HUD re-renders)
         if (this.roamingBossActorEl && !this.bossDefeated) {
           this.updateRoamingBossFrame(dtMs, nowMs, liveState.bossStunnedMoves > 0);
         }
@@ -1554,6 +1608,7 @@ export class AppShell {
       this.bossPrevXNorm = 0.5;
       this.bossSmoothedVx = 0.25;
       this.bossFacing = 1;
+      this.invalidateBossStageMetrics();
       this.updateRoamingBossFrame(0, performance.now(), state.bossStunnedMoves > 0);
     }
 
@@ -1621,8 +1676,12 @@ export class AppShell {
       this.bossFacing = this.bossSmoothedVx >= 0 ? 1 : -1;
     }
 
-    const stageW = this.roamingBossStageEl.clientWidth || this.gameScreenEl.clientWidth || 390;
-    const stageH = this.roamingBossStageEl.clientHeight || this.gameScreenEl.clientHeight || 760;
+    if (this.cachedBossStageW <= 0 || this.cachedBossStageH <= 0) {
+      this.cachedBossStageW = this.roamingBossStageEl.clientWidth || this.gameScreenEl.clientWidth || 390;
+      this.cachedBossStageH = this.roamingBossStageEl.clientHeight || this.gameScreenEl.clientHeight || 760;
+    }
+    const stageW = this.cachedBossStageW;
+    const stageH = this.cachedBossStageH;
     const halfActor = 54;
     const minY = Math.max(halfActor + 6, stageH * 0.17);
     const maxY = Math.min(stageH - halfActor - 12, stageH * 0.72);
@@ -1635,7 +1694,7 @@ export class AppShell {
     if (this.roamingBossSpriteWrapEl) {
       const tiltDeg = Math.max(-12, Math.min(12, this.bossSmoothedVx * 14));
       const bobPx = Math.sin(t * 4.4) * 4.5;
-      this.roamingBossSpriteWrapEl.style.transform = `translateY(${bobPx.toFixed(2)}px) rotate(${tiltDeg.toFixed(2)}deg) scaleX(${this.bossFacing})`;
+      this.roamingBossSpriteWrapEl.style.transform = `translate3d(0, ${bobPx.toFixed(2)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scaleX(${this.bossFacing})`;
     }
   }
 
@@ -2436,6 +2495,11 @@ export class AppShell {
       </div>
     `;
 
+    this.comboBarFillEl = this.gameHudLayerEl.querySelector<HTMLElement>('.combo-bar-fill');
+    this.feverBarFillEl = this.gameHudLayerEl.querySelector<HTMLElement>('.fever-bar-fill');
+    this.lastAppliedComboPct = comboPct;
+    this.lastAppliedFeverPct = feverPct;
+
     if (state.isBossStage) {
       if (this.bossHpRafId !== null) {
         cancelAnimationFrame(this.bossHpRafId);
@@ -3225,7 +3289,10 @@ export class AppShell {
             <div class="league-summary-top">
               <div class="league-tier-title">
                 ${renderStudioIcon('crown', 'chip-studio-icon')}
-                <span>${escapeHtml(tierName)} · ${escapeHtml(t(locale, 'league.weekTag', { week: weekNum }))}</span>
+                <span class="league-tier-label">
+                  <span class="league-tier-name">${escapeHtml(tierName)}</span>
+                  <span class="league-week-nowrap">· ${escapeHtml(t(locale, 'league.weekTag', { week: weekNum }))}</span>
+                </span>
               </div>
               <span class="league-countdown-pill">${escapeHtml(countdownText)}</span>
             </div>

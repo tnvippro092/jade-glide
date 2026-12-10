@@ -22,6 +22,34 @@ function resolveAudioContextCtor(): AudioContextCtor | null {
   return win.AudioContext ?? win.webkitAudioContext ?? null;
 }
 
+const SFX_MASTER_VOLUME = 0.85;
+const ZERO_RAMP_SEC = 0.016;
+const STOP_PADDING_SEC = 0.025;
+
+function setAudioParam(param: AudioParam | undefined, value: number, time: number): void {
+  if (!param) {
+    return;
+  }
+  if (typeof param.setValueAtTime === 'function') {
+    param.setValueAtTime(value, time);
+  } else {
+    param.value = value;
+  }
+}
+
+function disconnectNodes(nodes: readonly (AudioNode | null | undefined)[]): void {
+  for (const node of nodes) {
+    if (!node || typeof node.disconnect !== 'function') {
+      continue;
+    }
+    try {
+      node.disconnect();
+    } catch {
+      // Ignore disconnect errors on already-disconnected or closed contexts.
+    }
+  }
+}
+
 /**
  * Procedural Web Audio API pentatonic FM bell and guzheng synthesizer.
  * Safely degrades to a no-op in headless/Node environments without AudioContext.
@@ -29,6 +57,10 @@ function resolveAudioContextCtor(): AudioContextCtor | null {
 export class AudioEngine {
   private enabled: boolean;
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private masterFilter: BiquadFilterNode | null = null;
+  private masterCompressor: DynamicsCompressorNode | null = null;
+  private outputNode: AudioNode | null = null;
 
   constructor(enabled = true) {
     this.enabled = enabled;
@@ -63,20 +95,30 @@ export class AudioEngine {
     if (!ctx) return;
 
     const now = ctx.currentTime;
+    const dest = this.getOutputNode(ctx);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
+    const attack = 0.012;
+    const decayEnd = now + 0.115;
+    const endTime = decayEnd + ZERO_RAMP_SEC;
+    const stopTime = endTime + STOP_PADDING_SEC;
+
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(165, now);
     osc.frequency.exponentialRampToValueAtTime(92, now + 0.11);
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.14, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.13, now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0008, decayEnd);
+    gain.gain.linearRampToValueAtTime(0, endTime);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(dest);
+    osc.onended = () => {
+      disconnectNodes([osc, gain]);
+    };
     osc.start(now);
-    osc.stop(now + 0.14);
+    osc.stop(stopTime);
   }
 
   /** Play a crisp crystalline clink when tapping or chipping a frozen tile. */
@@ -166,6 +208,7 @@ export class AudioEngine {
     if (!ctx) return;
 
     const now = ctx.currentTime;
+    const dest = this.getOutputNode(ctx);
     const pairs: ReadonlyArray<readonly [number, number]> = [
       [523.25, 1046.5],
       [659.25, 1318.51],
@@ -174,18 +217,26 @@ export class AudioEngine {
     for (const [startFreq, endFreq] of pairs) {
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
+      const decayEnd = now + 0.264;
+      const endTime = decayEnd + ZERO_RAMP_SEC;
+      const stopTime = endTime + STOP_PADDING_SEC;
+
       osc.type = 'sine';
       osc.frequency.setValueAtTime(startFreq, now);
       osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.24);
 
       env.gain.setValueAtTime(0.0001, now);
       env.gain.linearRampToValueAtTime(0.055, now + 0.04);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+      env.gain.exponentialRampToValueAtTime(0.0008, decayEnd);
+      env.gain.linearRampToValueAtTime(0, endTime);
 
       osc.connect(env);
-      env.connect(ctx.destination);
+      env.connect(dest);
+      osc.onended = () => {
+        disconnectNodes([osc, env]);
+      };
       osc.start(now);
-      osc.stop(now + 0.3);
+      osc.stop(stopTime);
     }
   }
 
@@ -254,13 +305,20 @@ export class AudioEngine {
     freqEnd: number,
     peakGain: number,
   ): void {
+    const dest = this.getOutputNode(ctx);
+    const dur = Math.max(0.07, durationSec);
+    const attack = Math.max(0.014, dur * 0.25);
+    const decayEnd = Math.max(startTime + attack + 0.015, startTime + dur - ZERO_RAMP_SEC);
+    const endTime = decayEnd + ZERO_RAMP_SEC;
+    const stopTime = endTime + STOP_PADDING_SEC;
+
     if (
       typeof ctx.createBuffer === 'function' &&
       typeof ctx.createBufferSource === 'function' &&
       typeof ctx.createBiquadFilter === 'function'
     ) {
       const sampleRate = ctx.sampleRate || 22050;
-      const sampleCount = Math.max(128, Math.floor(sampleRate * durationSec));
+      const sampleCount = Math.max(128, Math.floor(sampleRate * (dur + STOP_PADDING_SEC)));
       const buffer = ctx.createBuffer(1, sampleCount, sampleRate);
       const data = buffer.getChannelData(0);
       let seed = 0x4a7b2c1d;
@@ -274,20 +332,24 @@ export class AudioEngine {
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.Q.setValueAtTime(2.8, startTime);
+      filter.Q.setValueAtTime(2.4, startTime);
       filter.frequency.setValueAtTime(freqStart, startTime);
-      filter.frequency.exponentialRampToValueAtTime(freqEnd, startTime + durationSec);
+      filter.frequency.exponentialRampToValueAtTime(freqEnd, startTime + dur);
 
       const env = ctx.createGain();
       env.gain.setValueAtTime(0.0001, startTime);
-      env.gain.linearRampToValueAtTime(peakGain, startTime + durationSec * 0.25);
-      env.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
+      env.gain.linearRampToValueAtTime(peakGain, startTime + attack);
+      env.gain.exponentialRampToValueAtTime(0.0008, decayEnd);
+      env.gain.linearRampToValueAtTime(0, endTime);
 
       src.connect(filter);
       filter.connect(env);
-      env.connect(ctx.destination);
+      env.connect(dest);
+      src.onended = () => {
+        disconnectNodes([src, filter, env]);
+      };
       src.start(startTime);
-      src.stop(startTime + durationSec + 0.02);
+      src.stop(stopTime);
       return;
     }
 
@@ -295,14 +357,73 @@ export class AudioEngine {
     const env = ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(freqStart, startTime);
-    osc.frequency.exponentialRampToValueAtTime(freqEnd, startTime + durationSec);
+    osc.frequency.exponentialRampToValueAtTime(freqEnd, startTime + dur);
     env.gain.setValueAtTime(0.0001, startTime);
-    env.gain.linearRampToValueAtTime(peakGain * 0.5, startTime + durationSec * 0.25);
-    env.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
+    env.gain.linearRampToValueAtTime(peakGain * 0.5, startTime + attack);
+    env.gain.exponentialRampToValueAtTime(0.0008, decayEnd);
+    env.gain.linearRampToValueAtTime(0, endTime);
     osc.connect(env);
-    env.connect(ctx.destination);
+    env.connect(dest);
+    osc.onended = () => {
+      disconnectNodes([osc, env]);
+    };
     osc.start(startTime);
-    osc.stop(startTime + durationSec + 0.02);
+    osc.stop(stopTime);
+  }
+
+  private getOutputNode(ctx: AudioContext): AudioNode {
+    return this.outputNode ?? ctx.destination;
+  }
+
+  private setupMasterChain(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    let head: AudioNode | null = null;
+    let tail: AudioNode | null = null;
+
+    if (typeof ctx.createGain === 'function') {
+      const master = ctx.createGain();
+      setAudioParam(master.gain, SFX_MASTER_VOLUME, now);
+      this.masterGain = master;
+      head = master;
+      tail = master;
+    }
+
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const warmthFilter = ctx.createBiquadFilter();
+      warmthFilter.type = 'lowpass';
+      setAudioParam(warmthFilter.frequency, 6500, now);
+      setAudioParam(warmthFilter.Q, 0.7, now);
+      this.masterFilter = warmthFilter;
+      if (tail) {
+        tail.connect(warmthFilter);
+      } else {
+        head = warmthFilter;
+      }
+      tail = warmthFilter;
+    }
+
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const compressor = ctx.createDynamicsCompressor();
+      setAudioParam(compressor.threshold, -16, now);
+      setAudioParam(compressor.knee, 18, now);
+      setAudioParam(compressor.ratio, 8, now);
+      setAudioParam(compressor.attack, 0.004, now);
+      setAudioParam(compressor.release, 0.14, now);
+      this.masterCompressor = compressor;
+      if (tail) {
+        tail.connect(compressor);
+      } else {
+        head = compressor;
+      }
+      tail = compressor;
+    }
+
+    if (tail && head) {
+      tail.connect(ctx.destination);
+      this.outputNode = head;
+    } else {
+      this.outputNode = ctx.destination;
+    }
   }
 
   private getReadyContext(): AudioContext | null {
@@ -316,6 +437,7 @@ export class AudioEngine {
       }
       try {
         this.ctx = new Ctor();
+        this.setupMasterChain(this.ctx);
       } catch {
         return null;
       }
@@ -334,10 +456,17 @@ export class AudioEngine {
     peakGain: number,
     modRatio = 2.0,
   ): void {
+    const dest = this.getOutputNode(ctx);
     const carrier = ctx.createOscillator();
     const modulator = ctx.createOscillator();
     const modGain = ctx.createGain();
     const env = ctx.createGain();
+
+    const dur = Math.max(0.08, durationSec);
+    const attack = 0.012;
+    const decayEnd = Math.max(startTime + attack + 0.015, startTime + dur - ZERO_RAMP_SEC);
+    const endTime = decayEnd + ZERO_RAMP_SEC;
+    const stopTime = endTime + STOP_PADDING_SEC;
 
     carrier.type = 'sine';
     carrier.frequency.setValueAtTime(carrierFreq, startTime);
@@ -345,21 +474,26 @@ export class AudioEngine {
     modulator.type = 'sine';
     modulator.frequency.setValueAtTime(carrierFreq * modRatio, startTime);
 
-    modGain.gain.setValueAtTime(carrierFreq * 0.45, startTime);
-    modGain.gain.exponentialRampToValueAtTime(1, startTime + durationSec * 0.7);
+    modGain.gain.setValueAtTime(carrierFreq * 0.28, startTime);
+    modGain.gain.exponentialRampToValueAtTime(0.5, startTime + dur * 0.65);
 
     env.gain.setValueAtTime(0.0001, startTime);
-    env.gain.linearRampToValueAtTime(peakGain, startTime + 0.008);
-    env.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
+    env.gain.linearRampToValueAtTime(peakGain, startTime + attack);
+    env.gain.exponentialRampToValueAtTime(0.0008, decayEnd);
+    env.gain.linearRampToValueAtTime(0, endTime);
 
     modulator.connect(modGain);
     modGain.connect(carrier.frequency);
     carrier.connect(env);
-    env.connect(ctx.destination);
+    env.connect(dest);
+
+    carrier.onended = () => {
+      disconnectNodes([modulator, modGain, carrier, env]);
+    };
 
     modulator.start(startTime);
     carrier.start(startTime);
-    modulator.stop(startTime + durationSec + 0.02);
-    carrier.stop(startTime + durationSec + 0.02);
+    modulator.stop(stopTime);
+    carrier.stop(stopTime);
   }
 }

@@ -35,15 +35,60 @@ function createMockAudioParam(initial = 0): MockAudioParam {
   return param;
 }
 
-function createMockAudioContextClass() {
+function createMockAudioContextClass(options?: {
+  includeFilter?: boolean;
+  includeCompressor?: boolean;
+}) {
+  const includeFilter = options?.includeFilter ?? true;
+  const includeCompressor = options?.includeCompressor ?? true;
+
+  type MockOscillator = {
+    type: OscillatorType;
+    frequency: MockAudioParam;
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+    onended: (() => void) | null;
+  };
+
+  type MockGain = {
+    gain: MockAudioParam;
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+  };
+
+  type MockFilter = {
+    type: BiquadFilterType;
+    Q: MockAudioParam;
+    frequency: MockAudioParam;
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+  };
+
+  type MockCompressor = {
+    threshold: MockAudioParam;
+    knee: MockAudioParam;
+    ratio: MockAudioParam;
+    attack: MockAudioParam;
+    release: MockAudioParam;
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+  };
+
   const instances: Array<{
     state: AudioContextState;
     currentTime: number;
     sampleRate: number;
+    destination: object;
     oscillatorCount: number;
     filterCount: number;
+    compressorCount: number;
     bufferSourceCount: number;
-    masterGains: Array<{ gain: MockAudioParam; disconnect: ReturnType<typeof vi.fn> }>;
+    oscillators: MockOscillator[];
+    masterGains: MockGain[];
+    filters: MockFilter[];
+    compressors: MockCompressor[];
     resume: ReturnType<typeof vi.fn>;
     close: ReturnType<typeof vi.fn>;
   }> = [];
@@ -52,11 +97,15 @@ function createMockAudioContextClass() {
     state: AudioContextState = 'running';
     currentTime = 0;
     sampleRate = 22050;
-    destination = {};
+    destination = { isDestination: true };
     oscillatorCount = 0;
     filterCount = 0;
+    compressorCount = 0;
     bufferSourceCount = 0;
-    masterGains: Array<{ gain: MockAudioParam; disconnect: ReturnType<typeof vi.fn> }> = [];
+    oscillators: MockOscillator[] = [];
+    masterGains: MockGain[] = [];
+    filters: MockFilter[] = [];
+    compressors: MockCompressor[] = [];
     resume = vi.fn(async () => {
       this.state = 'running';
     });
@@ -65,11 +114,41 @@ function createMockAudioContextClass() {
     });
 
     constructor() {
+      if (includeFilter) {
+        (this as Record<string, unknown>).createBiquadFilter = () => {
+          this.filterCount += 1;
+          const node: MockFilter = {
+            type: 'lowpass',
+            Q: createMockAudioParam(1),
+            frequency: createMockAudioParam(1000),
+            connect: vi.fn(),
+            disconnect: vi.fn(),
+          };
+          this.filters.push(node);
+          return node;
+        };
+      }
+      if (includeCompressor) {
+        (this as Record<string, unknown>).createDynamicsCompressor = () => {
+          this.compressorCount += 1;
+          const node: MockCompressor = {
+            threshold: createMockAudioParam(-24),
+            knee: createMockAudioParam(30),
+            ratio: createMockAudioParam(12),
+            attack: createMockAudioParam(0.003),
+            release: createMockAudioParam(0.25),
+            connect: vi.fn(),
+            disconnect: vi.fn(),
+          };
+          this.compressors.push(node);
+          return node;
+        };
+      }
       instances.push(this);
     }
 
     createGain() {
-      const node = {
+      const node: MockGain = {
         gain: createMockAudioParam(1),
         connect: vi.fn(),
         disconnect: vi.fn(),
@@ -80,25 +159,17 @@ function createMockAudioContextClass() {
 
     createOscillator() {
       this.oscillatorCount += 1;
-      return {
+      const osc: MockOscillator = {
         type: 'sine',
         frequency: createMockAudioParam(440),
         connect: vi.fn(),
         disconnect: vi.fn(),
         start: vi.fn(),
         stop: vi.fn(),
+        onended: null,
       };
-    }
-
-    createBiquadFilter() {
-      this.filterCount += 1;
-      return {
-        type: 'lowpass',
-        Q: createMockAudioParam(1),
-        frequency: createMockAudioParam(1000),
-        connect: vi.fn(),
-        disconnect: vi.fn(),
-      };
+      this.oscillators.push(osc);
+      return osc;
     }
 
     createBuffer(_channels: number, length: number, sampleRate: number) {
@@ -115,8 +186,10 @@ function createMockAudioContextClass() {
       return {
         buffer: null,
         connect: vi.fn(),
+        disconnect: vi.fn(),
         start: vi.fn(),
         stop: vi.fn(),
+        onended: null as (() => void) | null,
       };
     }
   }
@@ -351,6 +424,138 @@ describe('MusicEngine', () => {
     vi.advanceTimersByTime(500);
     expect(ctx.oscillatorCount).toBe(countBeforeDestroy);
   });
+
+  it('resyncs nextNoteTime on backlog stalls instead of firing a stacked burst of notes', () => {
+    vi.useFakeTimers();
+    const { MockAudioContext, instances } = createMockAudioContextClass();
+    vi.stubGlobal('AudioContext', MockAudioContext);
+
+    const engine = new MusicEngine(true);
+    engine.setContext('boss', 5);
+    engine.setTension(7, true); // Fastest Boss Tier 3 (~151 BPM)
+    engine.unlock();
+
+    const ctx = instances[0];
+    const oscBeforeStall = ctx.oscillators.length;
+
+    // Simulate a 6-second Android frame stall / background resume without triggering setPaused
+    ctx.currentTime += 6.0;
+    vi.advanceTimersByTime(90);
+
+    const newOscs = ctx.oscillators.slice(oscBeforeStall);
+    expect(newOscs.length).toBeGreaterThan(0);
+
+    // Every newly scheduled oscillator must be resynced at or ahead of ctx.currentTime (no past burst)
+    const startTimes = newOscs.map((osc) => osc.start.mock.calls[0]?.[0] as number);
+    for (const startTime of startTimes) {
+      expect(startTime).toBeGreaterThanOrEqual(ctx.currentTime);
+    }
+
+    // At most 2 steps can be scheduled in a single tick (each step has <= 14 oscillators even at Boss Tier 3)
+    const distinctStepStarts = new Set(startTimes.map((t) => Number(t.toFixed(2))));
+    expect(distinctStepStarts.size).toBeLessThanOrEqual(4); // max 2 steps (plus 16th offbeats)
+    expect(newOscs.length).toBeLessThanOrEqual(28);
+
+    engine.destroy();
+  });
+
+  it('never creates raw sawtooth or square oscillators and ramps voice envelopes cleanly to zero before stop', () => {
+    vi.useFakeTimers();
+    const { MockAudioContext, instances } = createMockAudioContextClass();
+    vi.stubGlobal('AudioContext', MockAudioContext);
+
+    const engine = new MusicEngine(true);
+    engine.setContext('boss', 5);
+    engine.setTension(7, true); // Exercises Guzheng, Dizi, Pipa, Taiko, Woodblock, JadeChime, DroneBass
+    engine.unlock();
+
+    const ctx = instances[0];
+    // Step through an entire 16-step bar cleanly
+    for (let i = 0; i < 20; i += 1) {
+      ctx.currentTime += 0.18;
+      vi.advanceTimersByTime(90);
+    }
+
+    expect(ctx.oscillators.length).toBeGreaterThan(40);
+    for (const osc of ctx.oscillators) {
+      expect(osc.type).not.toBe('sawtooth');
+      expect(osc.type).not.toBe('square');
+      expect(['sine', 'triangle']).toContain(osc.type);
+
+      // Verify clean node cleanup hook exists and runs safely
+      if (osc.onended) {
+        osc.onended();
+        expect(osc.disconnect).toHaveBeenCalled();
+      }
+    }
+
+    // Verify voice envelope gains ramp cleanly to 0 before osc.stop
+    const voiceGainsWithZeroRamp = ctx.masterGains
+      .slice(1)
+      .filter((g) =>
+        g.gain.linearRampToValueAtTime.mock.calls.some((call) => call[0] === 0),
+      );
+    expect(voiceGainsWithZeroRamp.length).toBeGreaterThan(10);
+
+    engine.destroy();
+  });
+
+  it('wires master lowpass + DynamicsCompressor chain when supported and falls back cleanly on minimal mocks', () => {
+    vi.useFakeTimers();
+
+    // Full AudioContext with filter + compressor
+    const fullMock = createMockAudioContextClass({
+      includeFilter: true,
+      includeCompressor: true,
+    });
+    vi.stubGlobal('AudioContext', fullMock.MockAudioContext);
+
+    const fullEngine = new MusicEngine(true);
+    fullEngine.unlock();
+
+    const fullCtx = fullMock.instances[0];
+    const masterGain = fullCtx.masterGains[0];
+    const masterFilter = fullCtx.filters[0];
+    const masterCompressor = fullCtx.compressors[0];
+
+    expect(masterFilter).toBeDefined();
+    expect(masterCompressor).toBeDefined();
+    expect(masterFilter.type).toBe('lowpass');
+    expect(masterFilter.frequency.setValueAtTime).toHaveBeenCalledWith(5200, expect.any(Number));
+    expect(masterFilter.Q.setValueAtTime).toHaveBeenCalledWith(0.7, expect.any(Number));
+    expect(masterCompressor.threshold.setValueAtTime).toHaveBeenCalledWith(-16, expect.any(Number));
+    expect(masterCompressor.knee.setValueAtTime).toHaveBeenCalledWith(18, expect.any(Number));
+    expect(masterCompressor.ratio.setValueAtTime).toHaveBeenCalledWith(8, expect.any(Number));
+    expect(masterCompressor.attack.setValueAtTime).toHaveBeenCalledWith(0.004, expect.any(Number));
+    expect(masterCompressor.release.setValueAtTime).toHaveBeenCalledWith(0.14, expect.any(Number));
+
+    // Chain: masterGain -> masterFilter -> masterCompressor -> destination
+    expect(masterGain.connect).toHaveBeenCalledWith(masterFilter);
+    expect(masterFilter.connect).toHaveBeenCalledWith(masterCompressor);
+    expect(masterCompressor.connect).toHaveBeenCalledWith(fullCtx.destination);
+
+    fullEngine.destroy();
+    expect(masterGain.disconnect).toHaveBeenCalled();
+    expect(masterFilter.disconnect).toHaveBeenCalled();
+    expect(masterCompressor.disconnect).toHaveBeenCalled();
+
+    // Minimal AudioContext without filter or compressor
+    const minimalMock = createMockAudioContextClass({
+      includeFilter: false,
+      includeCompressor: false,
+    });
+    vi.stubGlobal('AudioContext', minimalMock.MockAudioContext);
+
+    const minimalEngine = new MusicEngine(true);
+    expect(() => minimalEngine.unlock()).not.toThrow();
+    const minCtx = minimalMock.instances[0];
+    expect(minCtx.filters).toHaveLength(0);
+    expect(minCtx.compressors).toHaveLength(0);
+    expect(minCtx.masterGains[0].connect).toHaveBeenCalledWith(minCtx.destination);
+    expect(minCtx.oscillatorCount).toBeGreaterThan(0);
+
+    minimalEngine.destroy();
+  });
 });
 
 describe('AudioEngine.playLineClearSpectacle', () => {
@@ -377,6 +582,14 @@ describe('AudioEngine.playLineClearSpectacle', () => {
     expect(koiOsc).toBe(12); // 6 FM bell notes * 2 oscillators
     expect(koiWhoosh).toBe(1);
 
+    // Master SFX bus wired: masterGain -> 6500 Hz lowpass -> DynamicsCompressor -> destination
+    expect(ctx.filters[0].type).toBe('lowpass');
+    expect(ctx.filters[0].frequency.setValueAtTime).toHaveBeenCalledWith(6500, expect.any(Number));
+    expect(ctx.compressors[0]).toBeDefined();
+    expect(ctx.masterGains[0].connect).toHaveBeenCalledWith(ctx.filters[0]);
+    expect(ctx.filters[0].connect).toHaveBeenCalledWith(ctx.compressors[0]);
+    expect(ctx.compressors[0].connect).toHaveBeenCalledWith(ctx.destination);
+
     audio.playLineClearSpectacle('sword');
     const swordOsc = ctx.oscillatorCount - koiOsc;
     const swordWhoosh = ctx.bufferSourceCount - koiWhoosh;
@@ -391,5 +604,24 @@ describe('AudioEngine.playLineClearSpectacle', () => {
     expect(bothOsc).toBeGreaterThan(koiOsc);
     expect(bothOsc).toBeGreaterThan(swordOsc);
     expect(bothWhoosh).toBe(2);
+  });
+
+  it('gracefully skips master filter/compressor on minimal AudioContext mocks', () => {
+    const { MockAudioContext, instances } = createMockAudioContextClass({
+      includeFilter: false,
+      includeCompressor: false,
+    });
+    vi.stubGlobal('AudioContext', MockAudioContext);
+
+    const audio = new AudioEngine(true);
+    expect(() => audio.playClear(5)).not.toThrow();
+    expect(() => audio.playBlocked()).not.toThrow();
+    expect(() => audio.playPortalWarp()).not.toThrow();
+    expect(() => audio.playLineClearSpectacle('both')).not.toThrow();
+
+    const ctx = instances[0];
+    expect(ctx.filters).toHaveLength(0);
+    expect(ctx.compressors).toHaveLength(0);
+    expect(ctx.masterGains[0].connect).toHaveBeenCalledWith(ctx.destination);
   });
 });

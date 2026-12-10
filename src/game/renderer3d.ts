@@ -28,6 +28,7 @@ const MAX_RIBBONS = 6;
 const RIBBON_SEGMENTS = 12;
 const BASE_ALTAR_RADIUS = 3.7024;
 const LIGHTNING_POINT_COUNT = 9;
+const TILE_COLORS: readonly TileColor[] = ['jade', 'azure', 'gold', 'violet'];
 
 export interface LoadBoardOptions {
   tutorialHintTileId?: number;
@@ -777,7 +778,10 @@ export class ThreeGameRenderer {
   private readonly tmpRollQuat = new THREE.Quaternion();
   private readonly tmpDancePosA = new THREE.Vector3();
   private readonly tmpDancePosB = new THREE.Vector3();
+  private readonly tmpBossTarget = new THREE.Vector3();
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
+  private readonly completedTileIds: number[] = [];
+  private readonly raycastCandidates: THREE.Object3D[] = [];
 
   private readonly onPointerDownBound = (event: PointerEvent): void => {
     this.handlePointerDown(event);
@@ -785,6 +789,10 @@ export class ThreeGameRenderer {
 
   private readonly onWindowResizeBound = (): void => {
     this.handleResize();
+  };
+
+  private readonly onVisibilityChangeBound = (): void => {
+    this.handleVisibilityChange();
   };
 
   /** Initialize WebGL scene, sunlit Celadon sanctuary, lighting IBL, assets, and pooled VFX. */
@@ -808,7 +816,7 @@ export class ThreeGameRenderer {
       alpha: false,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(this.computeTargetPixelRatio(width, height));
     renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -873,6 +881,9 @@ export class ThreeGameRenderer {
 
     canvas.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('resize', this.onWindowResizeBound);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChangeBound);
+    }
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(host);
@@ -1680,16 +1691,12 @@ export class ThreeGameRenderer {
     return maxHalf * 1.18 + 0.20;
   }
 
-  private getBossTargetCoords(): { x: number; y: number; z: number } {
+  private getBossTargetCoords(out: THREE.Vector3 = this.tmpBossTarget): THREE.Vector3 {
     const clampedY =
       this.currentViewportAspect > 1.2
         ? Math.max(2.35, 3.8 - (this.currentViewportAspect - 1.2) * 2.5)
         : 3.8;
-    return {
-      x: 0,
-      y: clampedY,
-      z: -this.getAltarRadius() - 1.4,
-    };
+    return out.set(0, clampedY, -this.getAltarRadius() - 1.4);
   }
 
   private rebuildBiome(): void {
@@ -1952,13 +1959,32 @@ export class ThreeGameRenderer {
     this.rescaleBiomeAndBoss();
   }
 
+  private computeTargetPixelRatio(width: number, height: number): number {
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const isPortraitMobile = height > width && width <= 640;
+    return Math.min(dpr, isPortraitMobile ? 1.75 : 2);
+  }
+
   private handleResize(): void {
     if (!this.renderer || !this.host) return;
     const width = Math.max(1, this.host.clientWidth || window.innerWidth || 390);
     const height = Math.max(1, this.host.clientHeight || window.innerHeight || 844);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.computeTargetPixelRatio(width, height));
     this.renderer.setSize(width, height, false);
     this.updateCameraFraming(true);
+  }
+
+  private handleVisibilityChange(): void {
+    if (this.disposed || !this.renderer) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    } else if (this.rafId === null) {
+      this.lastTimeMs = performance.now();
+      this.startLoop();
+    }
   }
 
   /** Apply one of the 8 Realm visual themes from catalog THEMES. */
@@ -1998,12 +2024,12 @@ export class ThreeGameRenderer {
       this.mountainMaterial.color.copy(this.tmpColor);
     }
     if (this.cloudMaterial) {
-      this.tmpColor.setHex(theme.fogHex).lerp(new THREE.Color(0xffffff), 0.72);
+      this.tmpColor2.setHex(0xffffff);
+      this.tmpColor.setHex(theme.fogHex).lerp(this.tmpColor2, 0.72);
       this.cloudMaterial.color.copy(this.tmpColor);
     }
 
-    const colors: TileColor[] = ['jade', 'azure', 'gold', 'violet'];
-    for (const c of colors) {
+    for (const c of TILE_COLORS) {
       this.tileMaterials?.[c].color.setHex(theme.tileColors[c]);
       if (this.sealBandMaterials?.[c]) {
         this.sealBandMaterials[c].color.setHex(theme.tileColors[c]);
@@ -3535,8 +3561,7 @@ export class ThreeGameRenderer {
     this.hammerModeActive = active;
     if (!active) {
       if (this.tileMaterials) {
-        const colors: TileColor[] = ['jade', 'azure', 'gold', 'violet'];
-        for (const c of colors) {
+        for (const c of TILE_COLORS) {
           this.tileMaterials[c].emissive.setHex(0x000000);
           this.tileMaterials[c].emissiveIntensity = 0;
         }
@@ -4580,7 +4605,8 @@ export class ThreeGameRenderer {
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    const candidates: THREE.Object3D[] = [];
+    const candidates = this.raycastCandidates;
+    candidates.length = 0;
     for (const entry of this.tilesById.values()) {
       if (!entry.exiting) {
         candidates.push(entry.group);
@@ -4589,6 +4615,7 @@ export class ThreeGameRenderer {
     if (candidates.length === 0) return;
 
     const hits = this.raycaster.intersectObjects(candidates, true);
+    candidates.length = 0;
     if (hits.length === 0) return;
 
     let obj: THREE.Object3D | null = hits[0].object;
@@ -4680,8 +4707,14 @@ export class ThreeGameRenderer {
   }
 
   private startLoop(): void {
+    if (this.disposed || this.rafId !== null) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
     const tick = (nowMs: number): void => {
-      if (this.disposed) return;
+      if (this.disposed || (typeof document !== 'undefined' && document.hidden)) {
+        this.rafId = null;
+        return;
+      }
       this.rafId = requestAnimationFrame(tick);
 
       const rawDt = (nowMs - this.lastTimeMs) / 1000;
@@ -4717,7 +4750,8 @@ export class ThreeGameRenderer {
   }
 
   private updateTileAnimations(dt: number): void {
-    const completedIds: number[] = [];
+    const completedIds = this.completedTileIds;
+    completedIds.length = 0;
 
     if (this.lightningMat) {
       this.lightningMat.emissiveIntensity = 0.65 + 0.35 * Math.sin(this.elapsedSec * 6.5);
@@ -4939,7 +4973,9 @@ export class ThreeGameRenderer {
             const smoothT = fp * fp * (3 - 2 * fp);
             const zipT = 1 - Math.pow(1 - fp, 3);
             const easeOut = zipT * 0.6 + smoothT * 0.4;
-            const [vx, vz] = DIRECTION_VECTORS[entry.exitDir];
+            const dirVec = DIRECTION_VECTORS[entry.exitDir];
+            const vx = dirVec[0];
+            const vz = dirVec[1];
             const dist = easeOut * this.currentExitDist * 0.82;
             const liftY = 0.12 + Math.sin(Math.min(1, fp * 1.15) * Math.PI * 0.5) * 1.45 + fp * 0.85;
 
@@ -5053,7 +5089,9 @@ export class ThreeGameRenderer {
           const smoothT = fp * fp * (3 - 2 * fp);
           const zipT = 1 - Math.pow(1 - fp, 3);
           const easeZip = zipT * 0.6 + smoothT * 0.4;
-          const [vx, vz] = DIRECTION_VECTORS[entry.exitDir];
+          const dirVec = DIRECTION_VECTORS[entry.exitDir];
+          const vx = dirVec[0];
+          const vz = dirVec[1];
           const dist = easeZip * this.currentExitDist;
           const liftY = Math.sin(Math.min(1, fp * 1.15) * Math.PI * 0.5) * 1.55 + fp * 0.8;
 
@@ -5127,13 +5165,16 @@ export class ThreeGameRenderer {
     if (!entry.triggerSwordClash || entry.swordSpawned) return;
     entry.swordSpawned = true;
     const tileHex = this.activeTheme.tileColors[entry.color];
-    const target = this.getBossTargetCoords();
-    this.vfx.spawnFlyingSword3D(sx, sy, sz, target.x, target.y, target.z, {
+    const target = this.getBossTargetCoords(this.tmpBossTarget);
+    const tx = target.x;
+    const ty = target.y;
+    const tz = target.z;
+    this.vfx.spawnFlyingSword3D(sx, sy, sz, tx, ty, tz, {
       color: tileHex,
       trailColor: this.trailPrimaryHex,
       duration: 0.38,
       scale: 1.05,
-      onImpact: () => this.handleSwordImpact(target.x, target.y, target.z, tileHex),
+      onImpact: () => this.handleSwordImpact(tx, ty, tz, tileHex),
     });
   }
 
@@ -5244,8 +5285,7 @@ export class ThreeGameRenderer {
     const emissiveIntensity = 0.08 + pulse * 0.2;
 
     if (this.tileMaterials) {
-      const colors: TileColor[] = ['jade', 'azure', 'gold', 'violet'];
-      for (const c of colors) {
+      for (const c of TILE_COLORS) {
         this.tileMaterials[c].emissive.setHex(0xd4a14e);
         this.tileMaterials[c].emissiveIntensity = emissiveIntensity;
       }
@@ -5371,12 +5411,12 @@ export class ThreeGameRenderer {
     }
     this.bossRecoilOffset.multiplyScalar(Math.exp(-12 * dt));
 
-    const { x: bx, y: by, z: bz } = this.getBossTargetCoords();
+    const bossTarget = this.getBossTargetCoords(this.tmpBossTarget);
     const bobY = Math.sin(this.elapsedSec * 2.2) * 0.14;
     this.spiritGuardian.root.position.set(
-      bx + this.bossRecoilOffset.x,
-      by + bobY + this.bossRecoilOffset.y,
-      bz + this.bossRecoilOffset.z,
+      bossTarget.x + this.bossRecoilOffset.x,
+      bossTarget.y + bobY + this.bossRecoilOffset.y,
+      bossTarget.z + this.bossRecoilOffset.z,
     );
 
     const altarScale = 0.88 + Math.max(0, this.getAltarRadius() - BASE_ALTAR_RADIUS) * 0.08;
@@ -5682,6 +5722,11 @@ export class ThreeGameRenderer {
     if (typeof window !== 'undefined') {
       window.removeEventListener('resize', this.onWindowResizeBound);
     }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChangeBound);
+    }
+    this.completedTileIds.length = 0;
+    this.raycastCandidates.length = 0;
 
     if (this.renderer) {
       this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
@@ -5831,8 +5876,7 @@ export class ThreeGameRenderer {
     this.talismanGoldMaterial = null;
     this.talismanHaloMaterial = null;
 
-    const colors: TileColor[] = ['jade', 'azure', 'gold', 'violet'];
-    for (const c of colors) {
+    for (const c of TILE_COLORS) {
       this.tileMaterials?.[c].dispose();
       this.sealBandMaterials?.[c].dispose();
       this.keyAccentMaterials?.[c].dispose();

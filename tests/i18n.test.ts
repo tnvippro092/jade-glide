@@ -118,6 +118,56 @@ describe('i18n 12-locale catalog', () => {
     }
   });
 
+  it('enforces concise mobile text-fit limits on Armory tabs and Home dock labels across all 12 locales', () => {
+    const armoryTabKeys = [
+      'armory.tabRelics',
+      'armory.tabTrails',
+      'armory.tabThemes',
+      'armory.tabAchievements',
+    ] as const;
+
+    const homeDockKeys = [
+      'path.leaderboard',
+      'path.dailyCompact',
+      'path.dailyDoneCompact',
+      'path.alchemySpin',
+      'path.armory',
+    ] as const;
+
+    for (const locale of SUPPORTED_LOCALES) {
+      for (const key of armoryTabKeys) {
+        const value = STRINGS[locale][key];
+        expect(
+          value.length,
+          `Armory tab ${locale}.${key} ("${value}") exceeds 12-char mobile text-fit cap`,
+        ).toBeLessThanOrEqual(12);
+      }
+
+      for (const key of homeDockKeys) {
+        const value = STRINGS[locale][key];
+        expect(
+          value.length,
+          `Home dock ${locale}.${key} ("${value}") exceeds 12-char mobile text-fit cap`,
+        ).toBeLessThanOrEqual(12);
+      }
+    }
+  });
+
+  it('contains zero leading/trailing whitespace or double spaces in any translation string', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      for (const [key, value] of Object.entries(STRINGS[locale])) {
+        expect(
+          value,
+          `Leading or trailing whitespace in ${locale}.${key}: "${value}"`,
+        ).toBe(value.trim());
+        expect(
+          value.includes('  '),
+          `Double space found in ${locale}.${key}: "${value}"`,
+        ).toBe(false);
+      }
+    }
+  });
+
   it('contains zero raw Unicode pictograph emojis in any translation string', () => {
     const emojiPattern = /\p{Extended_Pictographic}/u;
     for (const locale of SUPPORTED_LOCALES) {
