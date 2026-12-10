@@ -1,0 +1,224 @@
+import { Capacitor } from '@capacitor/core';
+import {
+  AdMob,
+  AdmobConsentStatus,
+  BannerAdPosition,
+  BannerAdSize,
+  MaxAdContentRating,
+} from '@capacitor-community/admob';
+
+/** Official Google AdMob test ad unit IDs used safely in development and web builds. */
+export const GOOGLE_TEST_AD_UNITS = {
+  banner: 'ca-app-pub-3940256099942544/6300978111',
+  interstitial: 'ca-app-pub-3940256099942544/1033173712',
+  rewarded: 'ca-app-pub-3940256099942544/5224354917',
+} as const;
+
+/** Supported rewarded video ad placements. */
+export type RewardedPlacement =
+  | 'hint'
+  | 'undo'
+  | 'revive'
+  | 'double_qi'
+  | 'streak_freeze';
+
+/** Context evaluated before deciding whether an interstitial ad may appear. */
+export interface InterstitialContext {
+  levelId: number;
+  levelsSinceLastAd: number;
+  nowMs: number;
+  isBreakthroughContext: boolean;
+  isFirstRestart?: boolean;
+}
+
+/** Optional configuration overrides for AdService. */
+export interface AdServiceOptions {
+  adUnits?: Partial<typeof GOOGLE_TEST_AD_UNITS>;
+  isNative?: () => boolean;
+  webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
+}
+
+const INTERSTITIAL_COOLDOWN_MS = 90_000;
+const MIN_INTERSTITIAL_LEVEL = 5;
+const MIN_LEVELS_BETWEEN_ADS = 3;
+
+/**
+ * Monetization and consent wrapper bridging Capacitor AdMob on native platforms
+ * with deterministic mock behavior on web/desktop browsers.
+ */
+export class AdService {
+  readonly adUnits: { banner: string; interstitial: string; rewarded: string };
+  private readonly isNative: () => boolean;
+  private webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
+  private lastInterstitialMs: number | null = null;
+  private initialized = false;
+  private bannerVisible = false;
+
+  constructor(options: AdServiceOptions = {}) {
+    this.adUnits = {
+      banner: options.adUnits?.banner ?? GOOGLE_TEST_AD_UNITS.banner,
+      interstitial: options.adUnits?.interstitial ?? GOOGLE_TEST_AD_UNITS.interstitial,
+      rewarded: options.adUnits?.rewarded ?? GOOGLE_TEST_AD_UNITS.rewarded,
+    };
+    this.isNative = options.isNative ?? (() => Capacitor.isNativePlatform());
+    this.webRewardedHandler = options.webRewardedHandler;
+  }
+
+  /** Register or replace the UI handler invoked for rewarded placements in web mock mode. */
+  setWebRewardedHandler(
+    handler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>,
+  ): void {
+    this.webRewardedHandler = handler;
+  }
+
+  /** Return the timestamp (ms) of the last shown interstitial, or null if none. */
+  getLastInterstitialMs(): number | null {
+    return this.lastInterstitialMs;
+  }
+
+  /** Return whether the banner ad is currently requested as visible. */
+  isBannerVisible(): boolean {
+    return this.bannerVisible;
+  }
+
+  /** Request UMP user consent if required (EU/UK General Audience 13+, non-child-directed). */
+  async requestConsentIfNeeded(): Promise<void> {
+    if (!this.isNative()) {
+      return;
+    }
+    try {
+      const info = await AdMob.requestConsentInfo({
+        tagForUnderAgeOfConsent: false,
+      });
+      if (info.status === AdmobConsentStatus.REQUIRED && info.isConsentFormAvailable) {
+        await AdMob.showConsentForm();
+      }
+    } catch {
+      // Consent lookup failures must not block gameplay startup.
+    }
+  }
+
+  /** Check whether all pacing, level-gate, and Breakthrough safety rules allow an interstitial. */
+  canShowInterstitial(ctx: InterstitialContext): boolean {
+    if (ctx.levelId < MIN_INTERSTITIAL_LEVEL) {
+      return false;
+    }
+    if (ctx.isBreakthroughContext) {
+      return false;
+    }
+    if (ctx.isFirstRestart) {
+      return false;
+    }
+    if (ctx.levelsSinceLastAd < MIN_LEVELS_BETWEEN_ADS) {
+      return false;
+    }
+    if (
+      this.lastInterstitialMs !== null &&
+      ctx.nowMs - this.lastInterstitialMs < INTERSTITIAL_COOLDOWN_MS
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Show an interstitial if pacing rules allow, recording the timestamp and invoking AdMob on native.
+   * Returns true if the interstitial was triggered, false otherwise.
+   */
+  maybeShowInterstitial(ctx: InterstitialContext): boolean {
+    if (!this.canShowInterstitial(ctx)) {
+      return false;
+    }
+    this.lastInterstitialMs = ctx.nowMs;
+    if (this.isNative()) {
+      void this.triggerNativeInterstitial();
+    }
+    return true;
+  }
+
+  /** Present a rewarded video placement via Capacitor AdMob on native or mock handler on web. */
+  async showRewarded(placement: RewardedPlacement): Promise<{ rewarded: boolean }> {
+    if (!this.isNative()) {
+      if (this.webRewardedHandler) {
+        return this.webRewardedHandler(placement);
+      }
+      return { rewarded: true };
+    }
+
+    try {
+      await this.ensureInitialized();
+      await AdMob.prepareRewardVideoAd({
+        adId: this.adUnits.rewarded,
+        isTesting: this.adUnits.rewarded === GOOGLE_TEST_AD_UNITS.rewarded,
+      });
+      const rewardItem = await AdMob.showRewardVideoAd();
+      return { rewarded: Boolean(rewardItem && rewardItem.amount > 0) };
+    } catch {
+      return { rewarded: false };
+    }
+  }
+
+  /** Show the adaptive bottom banner ad. */
+  async showBanner(): Promise<void> {
+    this.bannerVisible = true;
+    if (!this.isNative()) {
+      return;
+    }
+    try {
+      await this.ensureInitialized();
+      await AdMob.showBanner({
+        adId: this.adUnits.banner,
+        adSize: BannerAdSize.ADAPTIVE_BANNER,
+        position: BannerAdPosition.BOTTOM_CENTER,
+        isTesting: this.adUnits.banner === GOOGLE_TEST_AD_UNITS.banner,
+      });
+    } catch {
+      // Non-fatal on ad load failure.
+    }
+  }
+
+  /** Hide the banner ad without losing visibility state safety. */
+  async hideBanner(): Promise<void> {
+    this.bannerVisible = false;
+    if (!this.isNative()) {
+      return;
+    }
+    try {
+      await AdMob.hideBanner();
+    } catch {
+      // Non-fatal if banner was not active.
+    }
+  }
+
+  private async ensureInitialized(): Promise<void> {
+    if (this.initialized || !this.isNative()) {
+      return;
+    }
+    this.initialized = true;
+    try {
+      await AdMob.initialize({
+        initializeForTesting:
+          this.adUnits.interstitial === GOOGLE_TEST_AD_UNITS.interstitial ||
+          this.adUnits.rewarded === GOOGLE_TEST_AD_UNITS.rewarded,
+        tagForChildDirectedTreatment: false,
+        tagForUnderAgeOfConsent: false,
+        maxAdContentRating: MaxAdContentRating.Teen,
+      });
+    } catch {
+      this.initialized = false;
+    }
+  }
+
+  private async triggerNativeInterstitial(): Promise<void> {
+    try {
+      await this.ensureInitialized();
+      await AdMob.prepareInterstitial({
+        adId: this.adUnits.interstitial,
+        isTesting: this.adUnits.interstitial === GOOGLE_TEST_AD_UNITS.interstitial,
+      });
+      await AdMob.showInterstitial();
+    } catch {
+      // Non-fatal if native ad fails to load or present.
+    }
+  }
+}

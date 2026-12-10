@@ -1,0 +1,226 @@
+import { ACHIEVEMENTS, REALMS, TRAILS } from '../../game/catalog';
+import { createInitialProgress } from '../../game/cultivation';
+import type {
+  AchievementId,
+  Locale,
+  PlayerProgress,
+  PlayerStats,
+  RealmId,
+  SubTier,
+  ThemeId,
+  TrailId,
+} from '../../game/types';
+
+/** LocalStorage key for persisted player cultivation progress. */
+export const PROGRESS_STORAGE_KEY = 'linh_tien_dot_pha_progress_v1';
+
+/** Minimal Storage reader interface for testable persistence. */
+export type StorageReader = Pick<Storage, 'getItem'>;
+
+/** Minimal Storage writer interface for testable persistence. */
+export type StorageWriter = Pick<Storage, 'setItem'>;
+
+const VALID_THEME_IDS = new Set<ThemeId>(REALMS.map((r) => r.themeId));
+const VALID_TRAIL_IDS = new Set<TrailId>(TRAILS.map((t) => t.id));
+const VALID_ACHIEVEMENT_IDS = new Set<AchievementId>(ACHIEVEMENTS.map((a) => a.id));
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readInt(value: unknown, fallback: number, min: number, max = Number.MAX_SAFE_INTEGER): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+    ? value
+    : fallback;
+}
+
+function readNonNegNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+function readBool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function readLocale(value: unknown, fallback: Locale): Locale {
+  return value === 'vi' || value === 'en' ? value : fallback;
+}
+
+function readFilteredArray<T>(
+  value: unknown,
+  predicate: (item: unknown) => item is T,
+  fallback: T[],
+): T[] {
+  if (!Array.isArray(value)) {
+    return [...fallback];
+  }
+  const seen = new Set<T>();
+  for (const item of value) {
+    if (predicate(item)) {
+      seen.add(item);
+    }
+  }
+  return Array.from(seen);
+}
+
+function sanitizeStats(rawStats: unknown, defaults: PlayerStats): PlayerStats {
+  if (!isPlainObject(rawStats)) {
+    return { ...defaults };
+  }
+  const fastest = rawStats.fastestClearSec;
+  const fastestClearSec =
+    fastest === null
+      ? null
+      : typeof fastest === 'number' && Number.isFinite(fastest) && fastest >= 0
+        ? fastest
+        : defaults.fastestClearSec;
+
+  return {
+    levelsCompleted: readInt(rawStats.levelsCompleted, defaults.levelsCompleted, 0),
+    perfectClearsTotal: readInt(rawStats.perfectClearsTotal, defaults.perfectClearsTotal, 0),
+    perfectStreak: readInt(rawStats.perfectStreak, defaults.perfectStreak, 0),
+    bestPerfectStreak: readInt(rawStats.bestPerfectStreak, defaults.bestPerfectStreak, 0),
+    maxComboEver: readInt(rawStats.maxComboEver, defaults.maxComboEver, 0),
+    fastestClearSec,
+    frozenThawedTotal: readInt(rawStats.frozenThawedTotal, defaults.frozenThawedTotal, 0),
+    spinnersClearedTotal: readInt(rawStats.spinnersClearedTotal, defaults.spinnersClearedTotal, 0),
+    sealsShatteredTotal: readInt(rawStats.sealsShatteredTotal, defaults.sealsShatteredTotal, 0),
+    dailyCompletedTotal: readInt(rawStats.dailyCompletedTotal, defaults.dailyCompletedTotal, 0),
+  };
+}
+
+function getSafeBrowserStorage(): Storage | null {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage;
+    }
+  } catch {
+    // Accessing localStorage in restricted contexts may throw SecurityError.
+  }
+  return null;
+}
+
+/**
+ * Load persisted PlayerProgress, gracefully recovering from missing, corrupted,
+ * wrong-typed, or partial JSON payloads by merging validated fields over defaults.
+ */
+export function loadProgress(storage?: StorageReader): PlayerProgress {
+  const defaults = createInitialProgress();
+  const reader = storage ?? getSafeBrowserStorage();
+  if (!reader) {
+    return defaults;
+  }
+
+  let raw: string | null = null;
+  try {
+    raw = reader.getItem(PROGRESS_STORAGE_KEY);
+  } catch {
+    return defaults;
+  }
+
+  if (!raw) {
+    return defaults;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return defaults;
+  }
+
+  if (!isPlainObject(parsed)) {
+    return defaults;
+  }
+
+  const unlockedThemes = readFilteredArray(
+    parsed.unlockedThemes,
+    (x): x is ThemeId => typeof x === 'string' && VALID_THEME_IDS.has(x as ThemeId),
+    defaults.unlockedThemes,
+  );
+  if (!unlockedThemes.includes('jade')) {
+    unlockedThemes.unshift('jade');
+  }
+
+  const equippedTheme =
+    typeof parsed.equippedTheme === 'string' &&
+    VALID_THEME_IDS.has(parsed.equippedTheme as ThemeId) &&
+    unlockedThemes.includes(parsed.equippedTheme as ThemeId)
+      ? (parsed.equippedTheme as ThemeId)
+      : defaults.equippedTheme;
+
+  const unlockedTrails = readFilteredArray(
+    parsed.unlockedTrails,
+    (x): x is TrailId => typeof x === 'string' && VALID_TRAIL_IDS.has(x as TrailId),
+    defaults.unlockedTrails,
+  );
+  if (!unlockedTrails.includes('azure_dragon')) {
+    unlockedTrails.unshift('azure_dragon');
+  }
+
+  const equippedTrail =
+    typeof parsed.equippedTrail === 'string' &&
+    VALID_TRAIL_IDS.has(parsed.equippedTrail as TrailId) &&
+    unlockedTrails.includes(parsed.equippedTrail as TrailId)
+      ? (parsed.equippedTrail as TrailId)
+      : defaults.equippedTrail;
+
+  const lastDailyDate =
+    typeof parsed.lastDailyDate === 'string' || parsed.lastDailyDate === null
+      ? parsed.lastDailyDate
+      : defaults.lastDailyDate;
+
+  return {
+    schemaVersion: readInt(parsed.schemaVersion, defaults.schemaVersion, 1),
+    highestLevel: readInt(parsed.highestLevel, defaults.highestLevel, 1),
+    qi: readNonNegNumber(parsed.qi, defaults.qi),
+    realmId: readInt(parsed.realmId, defaults.realmId, 0, 7) as RealmId,
+    subTier: readInt(parsed.subTier, defaults.subTier, 0, 2) as SubTier,
+    ascensionTier: readInt(parsed.ascensionTier, defaults.ascensionTier, 0),
+    pendingBreakthrough: readBool(parsed.pendingBreakthrough, defaults.pendingBreakthrough),
+    spiritStones: readNonNegNumber(parsed.spiritStones, defaults.spiritStones),
+    hintsRemaining: readInt(parsed.hintsRemaining, defaults.hintsRemaining, 0),
+    streakFreezes: readInt(parsed.streakFreezes, defaults.streakFreezes, 0),
+    claimedChestLevels: readFilteredArray(
+      parsed.claimedChestLevels,
+      (x): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0 && x % 5 === 0,
+      defaults.claimedChestLevels,
+    ),
+    dailyStreak: readInt(parsed.dailyStreak, defaults.dailyStreak, 0),
+    lastDailyDate,
+    completedDailyDates: readFilteredArray(
+      parsed.completedDailyDates,
+      (x): x is string => typeof x === 'string' && x.length > 0,
+      defaults.completedDailyDates,
+    ),
+    unlockedThemes,
+    equippedTheme,
+    unlockedTrails,
+    equippedTrail,
+    unlockedAchievements: readFilteredArray(
+      parsed.unlockedAchievements,
+      (x): x is AchievementId =>
+        typeof x === 'string' && VALID_ACHIEVEMENT_IDS.has(x as AchievementId),
+      defaults.unlockedAchievements,
+    ),
+    locale: readLocale(parsed.locale, defaults.locale),
+    soundEnabled: readBool(parsed.soundEnabled, defaults.soundEnabled),
+    hapticsEnabled: readBool(parsed.hapticsEnabled, defaults.hapticsEnabled),
+    stats: sanitizeStats(parsed.stats, defaults.stats),
+  };
+}
+
+/**
+ * Persist PlayerProgress to localStorage safely, ignoring quota or private-mode errors.
+ */
+export function saveProgress(progress: PlayerProgress, storage?: StorageWriter): void {
+  const writer = storage ?? getSafeBrowserStorage();
+  if (!writer) {
+    return;
+  }
+  try {
+    writer.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+  } catch {
+    // Ignore QuotaExceededError or SecurityError in private browsing.
+  }
+}
