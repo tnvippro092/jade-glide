@@ -1330,8 +1330,11 @@ export class AppShell {
             </div>
             <div class="qi-meta-row">
               <span class="stage-badge ${stageClass}">${escapeHtml(stageLabel)}</span>
-              <span aria-hidden="true">·</span>
-              <span>${escapeHtml(realmName)}</span>
+              ${
+                state.isBossStage || state.isBreakthroughTrial
+                  ? ''
+                  : `<span aria-hidden="true">·</span><span>${escapeHtml(realmName)}</span>`
+              }
             </div>
           </div>
 
