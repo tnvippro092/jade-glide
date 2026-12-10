@@ -101,6 +101,45 @@ function run(cmd, args, cwd = projectRoot) {
   }
 }
 
+function parseEnvFile(filePath) {
+  const out = {};
+  if (!fs.existsSync(filePath)) return out;
+  for (const rawLine of fs.readFileSync(filePath, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const idx = line.indexOf('=');
+    if (idx <= 0) continue;
+    const key = line.slice(0, idx).trim();
+    let val = line.slice(idx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1).trim();
+    }
+    out[key] = val;
+  }
+  return out;
+}
+
+if (mode === 'release') {
+  const prodEnvPath = path.join(projectRoot, '.env.production.local');
+  const prodEnv = parseEnvFile(prodEnvPath);
+  const keystorePropsPath = path.join(androidDir, 'keystore.properties');
+  const hasKeystore = fs.existsSync(keystorePropsPath);
+  const hasRealAdmob =
+    Boolean(prodEnv.ADMOB_APP_ID) &&
+    Boolean(prodEnv.VITE_ADMOB_BANNER_ID) &&
+    Boolean(prodEnv.VITE_ADMOB_INTERSTITIAL_ID) &&
+    Boolean(prodEnv.VITE_ADMOB_REWARDED_ID);
+  const testModeOn = String(prodEnv.VITE_ADMOB_TEST_MODE ?? '').toLowerCase() === 'true';
+
+  console.log('\n=== PRODUCTION RELEASE PRE-FLIGHT ===');
+  console.log(`Keystore signing : ${hasKeystore ? 'CONFIGURED (android/keystore.properties)' : 'UNSIGNED (copy android/keystore.properties.example -> android/keystore.properties)'}`);
+  console.log(`AdMob Production : ${hasRealAdmob ? 'REAL IDs loaded (.env.production.local)' : 'TEST IDs fallback (fill .env.production.local before CH Play upload)'}`);
+  if (testModeOn) {
+    console.warn('[WARN] VITE_ADMOB_TEST_MODE=true is set in .env.production.local — set to false for CH Play!');
+  }
+  console.log('=====================================\n');
+}
+
 // 1. Build web bundle and sync into Capacitor android/
 run('npm', ['run', 'build']);
 run('npx', ['cap', 'sync', 'android']);

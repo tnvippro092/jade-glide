@@ -1,0 +1,3 @@
+# Replace pub-0000000000000000 with your real Google AdMob Publisher ID
+# Host this file at the root of your developer website (e.g. https://yourdomain.com/app-ads.txt)
+google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

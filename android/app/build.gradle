@@ -40,6 +40,23 @@ def resolveAdmobAppId = { boolean isRelease ->
 def debugAdmobAppId = resolveAdmobAppId(false)
 def releaseAdmobAppId = resolveAdmobAppId(true)
 
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+def hasReleaseKeystore = false
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { stream ->
+        keystoreProps.load(stream)
+    }
+    def storeFilePath = keystoreProps.getProperty("storeFile")?.trim()
+    def resolvedStoreFile = storeFilePath ? file(storeFilePath) : null
+    if (resolvedStoreFile != null && resolvedStoreFile.exists()
+            && keystoreProps.getProperty("storePassword")
+            && keystoreProps.getProperty("keyAlias")
+            && keystoreProps.getProperty("keyPassword")) {
+        hasReleaseKeystore = true
+    }
+}
+
 android {
     namespace "com.jadeglide.arrowpuzzle"
     compileSdk rootProject.ext.compileSdkVersion
@@ -48,12 +65,22 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            release {
+                storeFile file(keystoreProps.getProperty("storeFile").trim())
+                storePassword keystoreProps.getProperty("storePassword").trim()
+                keyAlias keystoreProps.getProperty("keyAlias").trim()
+                keyPassword keystoreProps.getProperty("keyPassword").trim()
+            }
         }
     }
     buildTypes {
@@ -62,6 +89,9 @@ android {
         }
         release {
             manifestPlaceholders = [admobAppId: releaseAdmobAppId]
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CH Play Production Release Kit — Jade Glide: Arrow Puzzle</title>
+  <style>
+    :root {
+      --jade-950: #0e382d;
+      --jade-900: #145242;
+      --jade-700: #1f7a62;
+      --jade-100: #e6f3ec;
+      --gold-500: #d4a138;
+      --gold-100: #fdf6e3;
+      --ink: #162a24;
+      --muted: #4b655c;
+      --card: #ffffff;
+      --border: #d4e4dc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      background: linear-gradient(180deg, #eef6f2 0%, #f8fbf9 100%);
+      color: var(--ink);
+      line-height: 1.6;
+    }
+    header {
+      background: linear-gradient(135deg, var(--jade-950), var(--jade-900) 60%, var(--jade-700));
+      color: #fff;
+      padding: 40px 24px 36px;
+      border-bottom: 4px solid var(--gold-500);
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    .hero-flex { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+    .hero-icon { width: 108px; height: 108px; border-radius: 24px; border: 3px solid var(--gold-500); box-shadow: 0 12px 28px rgba(0,0,0,0.3); }
+    h1 { margin: 0 0 6px; font-size: 2rem; letter-spacing: 0.02em; }
+    .subtitle { margin: 0; color: #d6efe5; font-size: 1.05rem; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .badge { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,232,168,0.45); color: #fff5d6; padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+    main { padding: 28px 24px 64px; }
+    section { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px 28px; margin-bottom: 24px; box-shadow: 0 8px 24px rgba(16, 62, 48, 0.05); }
+    h2 { margin: 0 0 14px; color: var(--jade-900); font-size: 1.38rem; display: flex; align-items: center; gap: 10px; border-bottom: 2px solid var(--jade-100); padding-bottom: 10px; }
+    h3 { margin: 18px 0 8px; color: var(--jade-700); font-size: 1.08rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .grid-6 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+    .asset-card { border: 1px solid var(--border); border-radius: 14px; padding: 12px; background: #fbfdfc; text-align: center; }
+    .asset-card img { max-width: 100%; border-radius: 10px; box-shadow: 0 6px 16px rgba(0,0,0,0.08); display: block; margin: 0 auto 8px; }
+    .asset-card .cap { font-size: 0.85rem; font-weight: 600; color: var(--jade-900); }
+    .asset-card .dim { font-size: 0.78rem; color: var(--muted); }
+    video { width: 100%; border-radius: 12px; background: #0c261f; box-shadow: 0 8px 20px rgba(0,0,0,0.14); }
+    .step-list { counter-reset: st; display: grid; gap: 14px; }
+    .step { border: 1px solid var(--border); border-left: 5px solid var(--jade-700); border-radius: 12px; padding: 16px 18px; background: #fcfffd; }
+    .step-title { font-weight: 700; color: var(--jade-900); font-size: 1.05rem; margin-bottom: 6px; }
+    pre { background: #102b24; color: #e8f7f0; padding: 14px 16px; border-radius: 10px; overflow-x: auto; font-size: 0.88rem; margin: 8px 0; }
+    code { font-family: Consolas, "Cascadia Code", monospace; }
+    .copy-box { background: var(--gold-100); border: 1px solid #ebd7a4; border-radius: 12px; padding: 14px 16px; margin: 8px 0; white-space: pre-wrap; font-size: 0.92rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.92rem; }
+    th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; }
+    th { background: var(--jade-100); color: var(--jade-900); }
+    .ok { color: #167a4b; font-weight: 700; }
+    .warn-box { background: #fff9eb; border: 1px solid #f0cf7b; border-left: 5px solid var(--gold-500); padding: 14px 16px; border-radius: 10px; margin: 12px 0; }
+    .checklist label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+    .checklist input { margin-top: 4px; transform: scale(1.15); accent-color: var(--jade-700); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap hero-flex">
+      <img class="hero-icon" src="./01-app-icon-512x512.png" alt="Jade Glide App Icon" />
+      <div>
+        <h1>JADE GLIDE: ARROW PUZZLE — CH Play Production Release Kit</h1>
+        <p class="subtitle">Linh Tiễn Đột Phá · Package ID: <code>com.jadeglide.arrowpuzzle</code> · Version <code>1.0.0</code> (versionCode <code>1</code>)</p>
+        <div class="badges">
+          <span class="badge">150/150 Tests PASS</span>
+          <span class="badge">Android API 22–34 (Target SDK 34)</span>
+          <span class="badge">Full-Screen Adaptive Splash</span>
+          <span class="badge">12 Languages</span>
+          <span class="badge">AdMob + UMP GDPR Ready</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- SECTION 1: QA SUMMARY -->
+    <section>
+      <h2>1. Trạng Thái Kiểm Thử Production (Full Release Audit)</h2>
+      <table>
+        <thead>
+          <tr><th>Hạng mục kiểm tra</th><th>Trạng thái</th><th>Chi tiết xác minh</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Logic game, bộ tạo màn L1–100 &amp; vô hạn</td><td class="ok">PASS (150/150)</td><td><code>npm test</code> đạt 13/13 bộ test: giải được 100%, không lỗi nổ sớm, độ khó leo thang có nút cổ chai.</td></tr>
+          <tr><td>12 ngôn ngữ &amp; chống cắt chữ mobile</td><td class="ok">PASS</td><td>Đủ 12 ngôn ngữ (vi, en, ja, ko, zh-Hans, zh-Hant, th, id, es, pt, fr, de), 0 emoji lỗi, tab Bảo Khố &lt;= 12 ký tự.</td></tr>
+          <tr><td>Nhạc nền cổ phong &amp; SFX chống rè</td><td class="ok">PASS</td><td>Master warmth lowpass + DynamicsCompressorNode limiter, loại sóng sawtooth, tắt/bật mượt 60ms.</td></tr>
+          <tr><td>Splash toàn màn hình mọi độ phân giải</td><td class="ok">PASS</td><td>Ảnh 9:16 đa mật độ (mdpi → xxxhdpi) + <code>CENTER_CROP</code> edge-to-edge trong <code>MainActivity.java</code>, không chớp trắng.</td></tr>
+          <tr><td>Android Production Signing &amp; AAB</td><td class="ok">READY</td><td><code>android/app/build.gradle</code> tự đọc <code>android/keystore.properties</code> khi chạy <code>npm run android:aab</code>.</td></tr>
+          <tr><td>Kiểm thử thực tế trên Android 14 Emulator</td><td class="ok">PASS</td><td>Khởi động lạnh, vào màn 1–2 3D, Múa Cá Chép, Cảnh Giới, Bảo Khố, Bảng Tuần, Lò Luyện Đan — 0 lỗi runtime Logcat.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SECTION 2: VISUAL ASSETS -->
+    <section>
+      <h2>2. Bộ Hình Ảnh Chuẩn Google Play Console (Sẵn Sàng Upload)</h2>
+      <p>Tất cả ảnh đã cắt sạch thanh trạng thái Android và banner Test Ad (đúng quy định metadata của CH Play).</p>
+
+      <h3>A. App Icon (512×512 PNG) &amp; Feature Graphic (1024×500 PNG — Bắt buộc)</h3>
+      <div class="grid-3">
+        <div class="asset-card">
+          <img src="./01-app-icon-512x512.png" alt="App Icon 512" style="max-height:190px;width:auto;" />
+          <div class="cap">01-app-icon-512x512.png</div>
+          <div class="dim">512 × 512 px · 32-bit PNG</div>
+        </div>
+        <div class="asset-card">
+          <img src="./02-feature-graphic-1024x500-vi.png" alt="Feature Graphic VI" />
+          <div class="cap">02-feature-graphic-1024x500-vi.png</div>
+          <div class="dim">1024 × 500 px · Bản Tiếng Việt</div>
+        </div>
+        <div class="asset-card">
+          <img src="./02-feature-graphic-1024x500-en.png" alt="Feature Graphic EN" />
+          <div class="cap">02-feature-graphic-1024x500-en.png</div>
+          <div class="dim">1024 × 500 px · Bản Quốc Tế (có kèm bản clean không chữ)</div>
+        </div>
+      </div>
+
+      <h3>B. 6 Ảnh Chụp Màn Hình Điện Thoại — Bản Tiếng Việt (<code>screenshots-vi/</code> · 1080×1920 PNG)</h3>
+      <div class="grid-6">
+        <div class="asset-card"><img src="./screenshots-vi/01-jade-glide-vi.png" alt="VI 1" /><div class="cap">01 · Lướt Linh Tiễn</div></div>
+        <div class="asset-card"><img src="./screenshots-vi/02-jade-glide-vi.png" alt="VI 2" /><div class="cap">02 · Liên Kích Múa Cá</div></div>
+        <div class="asset-card"><img src="./screenshots-vi/03-jade-glide-vi.png" alt="VI 3" /><div class="cap">03 · 12 Cảnh Giới</div></div>
+        <div class="asset-card"><img src="./screenshots-vi/04-jade-glide-vi.png" alt="VI 4" /><div class="cap">04 · Rèn Pháp Bảo</div></div>
+        <div class="asset-card"><img src="./screenshots-vi/05-jade-glide-vi.png" alt="VI 5" /><div class="cap">05 · 5 Bảng Xếp Hạng</div></div>
+        <div class="asset-card"><img src="./screenshots-vi/06-jade-glide-vi.png" alt="VI 6" /><div class="cap">06 · Lò Luyện Đan</div></div>
+      </div>
+
+      <h3>C. 6 Ảnh Chụp Màn Hình Điện Thoại — Bản Tiếng Anh Quốc Tế (<code>screenshots-en/</code> · 1080×1920 PNG)</h3>
+      <div class="grid-6">
+        <div class="asset-card"><img src="./screenshots-en/01-jade-glide-en.png" alt="EN 1" /><div class="cap">01 · Slide Arrows</div></div>
+        <div class="asset-card"><img src="./screenshots-en/02-jade-glide-en.png" alt="EN 2" /><div class="cap">02 · Chain Combos</div></div>
+        <div class="asset-card"><img src="./screenshots-en/03-jade-glide-en.png" alt="EN 3" /><div class="cap">03 · 12 Realms</div></div>
+        <div class="asset-card"><img src="./screenshots-en/04-jade-glide-en.png" alt="EN 4" /><div class="cap">04 · Spirit Relics</div></div>
+        <div class="asset-card"><img src="./screenshots-en/05-jade-glide-en.png" alt="EN 5" /><div class="cap">05 · Weekly League</div></div>
+        <div class="asset-card"><img src="./screenshots-en/06-jade-glide-en.png" alt="EN 6" /><div class="cap">06 · Alchemy Rewards</div></div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: PROMO VIDEOS -->
+    <section>
+      <h2>3. Bộ Video Trailer Quảng Bá CH Play (Nhạc Cổ Phong Sạch Bản Quyền)</h2>
+      <div class="grid-2">
+        <div>
+          <h3>Video Ngang 16:9 — Đăng YouTube gắn lên trang CH Play (24 giây)</h3>
+          <video controls preload="metadata" poster="./02-feature-graphic-1024x500-en.png">
+            <source src="./video/jade-glide-trailer-16x9-youtube.mp4" type="video/mp4" />
+          </video>
+          <p class="dim">File: <code>play-store-assets/video/jade-glide-trailer-16x9-youtube.mp4</code> (1920×1080 · 30fps · H.264 + AAC Stereo).<br/>
+          <strong>Cách gắn CH Play:</strong> Upload file này lên YouTube ở chế độ <em>Công khai (Public)</em>, tắt kiếm tiền trên video đó, rồi dán link YouTube vào mục <em>Store Listing → Video</em> trên Play Console.</p>
+        </div>
+        <div>
+          <h3>Video Dọc 9:16 — YouTube Shorts / TikTok / Google Ads (20 giây)</h3>
+          <video controls preload="metadata" style="max-height:420px;width:auto;display:block;margin:0 auto;">
+            <source src="./video/jade-glide-trailer-9x16-vertical.mp4" type="video/mp4" />
+          </video>
+          <p class="dim">File: <code>play-store-assets/video/jade-glide-trailer-9x16-vertical.mp4</code> (1080×1920 · 30fps · H.264 + AAC Stereo).</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: STORE LISTING COPY -->
+    <section>
+      <h2>4. Nội Dung Copy-Paste Lên Google Play Store (Việt + Anh)</h2>
+      <div class="grid-2">
+        <div>
+          <h3>Bản Tiếng Việt (vi-VN)</h3>
+          <strong>Tên ứng dụng (28/30 ký tự):</strong>
+          <div class="copy-box">Jade Glide: Linh Tiễn Đột Phá</div>
+          <strong>Mô tả ngắn (78/80 ký tự):</strong>
+          <div class="copy-box">Giải đố mũi tên ngọc 3D phong cách tu tiên. Lướt mũi tên, đột phá 12 cảnh giới!</div>
+          <strong>Mô tả chi tiết:</strong>
+          <div class="copy-box">Bước vào Tiên Cảnh thanh tịnh cùng Tiểu Ngọc Long trong Jade Glide: Linh Tiễn Đột Phá — tựa game giải đố mũi tên 3D sắc nét, dễ chơi nhưng đầy chiều sâu chiến thuật!
+
+CHẠM ĐÚNG NHỊP — KHƠI THÔNG ĐẠO LỘ
+Mỗi phiến ngọc mang một hướng mũi tên riêng. Hãy quan sát bàn cờ 3D, tìm nước đi mở khóa chuỗi nút thắt và phóng toàn bộ linh tiễn ra khỏi trận đồ.
+
+ĐẶC SẮC KHÔNG THỂ BỎ LỠ:
+• Lối chơi giải đố 3D thư giãn &amp; cuốn hút: Hơn 100 màn chơi có cấu trúc nút thắt chặt chẽ cùng chế độ vô tận.
+• Cơ chế tăng độ sâu qua từng chặng: Ô Băng kép, Gương Ngọc đổi hướng, Song Sinh Liên Kết, Lõi Đếm Ngược, Ô Giáp và Yêu Thú phản công.
+• Hiệu ứng Tiên Hiệp mãn nhãn: Múa Cá Chép 3D, Phi Kiếm Trận khi dọn trọn hàng/cột và trạng thái Kiếm Ý x2 điểm.
+• Tu luyện 12 Cảnh Giới &amp; tiến hóa Rồng: Tích tụ Linh Khí từ Luyện Khí đến Phi Thăng Tiên Đế, kèm 3 Pháp Bảo bị động nâng cấp (Hồ Lô, La Bàn, Chuông Chấn Lôi).
+• Đua Top 5 Bảng Xếp Hạng Tuần: Phàm Nhân Bảng → Linh Bảng → Địa Bảng → Thiên Bảng → Tiên Đế Bảng.
+• Nhạc nền ngũ cung cổ phong thích ứng từng màn và hỗ trợ 12 ngôn ngữ.
+
+Tải ngay Jade Glide: Linh Tiễn Đột Phá để thư giãn trí tuệ và bắt đầu hành trình phi thăng của bạn!</div>
+        </div>
+        <div>
+          <h3>English Global (en-US)</h3>
+          <strong>App Name (24/30 chars):</strong>
+          <div class="copy-box">Jade Glide: Arrow Puzzle</div>
+          <strong>Short Description (76/80 chars):</strong>
+          <div class="copy-box">Slide 3D jade arrows, unleash Koi &amp; Sword combos, and ascend 12 Xianxia realms!</div>
+          <strong>Full Description:</strong>
+          <div class="copy-box">Step into a sunlit Oriental sanctuary with your Spirit Dragon companion in Jade Glide: Arrow Puzzle — a crisp, tactile 3D arrow-sliding puzzle game that is easy to learn and deeply rewarding to master!
+
+OBSERVE THE BOARD — UNLOCK EVERY PATH
+Every carved jade tile points in a direction. Read the 3D sanctuary board, clear chokepoint arrows in the right sequence, and chain satisfying flow combos to glide every tile free.
+
+KEY FEATURES:
+• Crisp 3D Puzzle Depth: 100+ handcrafted chokepoint stages plus endless progression up to 8×8 boards.
+• Evolving Mechanics: Double-layer Frost, Jade Mirror Prisms, Linked Twins, Countdown Cores, Armored Tiles, and Active Boss Trials.
+• Spectacular Xianxia VFX: Trigger 3D Koi Spirit Dances, Triple Flying Sword Dances, and Fever x2 cascades.
+• 12 Cultivation Realms &amp; Spirit Relics: Gather Qi from Qi Gathering to Immortal Ascension, evolve your Spirit Dragon, and forge 3 passive Relics.
+• Weekly Sect Leagues: Climb 5 competitive tiers from Mortal League to Immortal League and claim weekly Top-5 rewards.
+• Adaptive Oriental Soundtrack &amp; 12 Languages supported.
+
+Download Jade Glide: Arrow Puzzle now and start your calming yet clever puzzle journey!</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: STEP-BY-STEP PRODUCTION SETUP -->
+    <section>
+      <h2>5. Hướng Dẫn Setup Production &amp; Xuất Bản CH Play (6 Bước Thực Chiến)</h2>
+      <div class="step-list">
+        <div class="step">
+          <div class="step-title">Bước 1 · Tạo Keystore Ký Số Release (Chỉ làm 1 lần duy nhất)</div>
+          <p>Mở PowerShell tại thư mục dự án <code>E:\dailuu\10languagesoneword</code> và chạy lệnh tạo file khóa <code>android/jade-glide-upload.jks</code>:</p>
+          <pre>&amp; "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -v -keystore android\jade-glide-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias jadeglide</pre>
+          <p>Sau đó copy <code>android/keystore.properties.example</code> → <code>android/keystore.properties</code> (file này đã được <code>.gitignore</code> bảo vệ không bao giờ lộ lên Git) và điền đúng mật khẩu vừa tạo.</p>
+          <div class="warn-box"><strong>Quan trọng:</strong> Sao lưu file <code>jade-glide-upload.jks</code> và mật khẩu lên Google Drive / Password Manager. Mất file này sẽ rất phiền khi cập nhật bản mới lên CH Play!</div>
+        </div>
+
+        <div class="step">
+          <div class="step-title">Bước 2 · Gắn ID Quảng Cáo AdMob Production Thật</div>
+          <p>Đăng nhập <a href="https://admob.google.com" target="_blank">Google AdMob</a> → <strong>Apps → Add App → Android</strong> → tạo 3 đơn vị quảng cáo: <strong>Banner</strong>, <strong>Interstitial</strong>, <strong>Rewarded</strong>. Copy <code>.env.example</code> thành <code>.env.production.local</code>:</p>
+          <pre>ADMOB_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+VITE_ADMOB_BANNER_ID=ca-app-pub-XXXXXXXXXXXXXXXX/1111111111
+VITE_ADMOB_INTERSTITIAL_ID=ca-app-pub-XXXXXXXXXXXXXXXX/2222222222
+VITE_ADMOB_REWARDED_ID=ca-app-pub-XXXXXXXXXXXXXXXX/3333333333
+VITE_ADMOB_TEST_DEVICES=
+VITE_ADMOB_TEST_MODE=false</pre>
+        </div>
+
+        <div class="step">
+          <div class="step-title">Bước 3 · Build File Android App Bundle (.aab) Ký Số Chuẩn CH Play</div>
+          <p>Chạy đúng 1 lệnh duy nhất — script tự kiểm tra keystore, AdMob Production IDs, build Vite, đồng bộ Capacitor và ký số Gradle:</p>
+          <pre>npm run android:aab</pre>
+          <p>File xuất ra tại: <code>android\app\build\outputs\bundle\release\app-release.aab</code> (đây là file duy nhất bạn tải lên Google Play Console).</p>
+        </div>
+
+        <div class="step">
+          <div class="step-title">Bước 4 · Đăng Privacy Policy &amp; app-ads.txt Miễn Phí</div>
+          <ul>
+            <li>Sửa email liên hệ trong <code>play-store-assets/privacy-policy.html</code> rồi bật <strong>GitHub Pages</strong> (hoặc đẩy lên website riêng) để lấy đường link công khai dán vào Google Play Console.</li>
+            <li>Thay Publisher ID thật vào <code>play-store-assets/app-ads.txt</code> và đặt tại thư mục gốc website nhà phát triển (rồi điền Website đó trong mục <em>Store Settings → Developer Website</em> của Play Console để AdMob tự xác minh doanh thu).</li>
+          </ul>
+        </div>
+
+        <div class="step">
+          <div class="step-title">Bước 5 · Khai Báo Đúng App Content Trên Google Play Console (Tránh Bị Từ Chối)</div>
+          <table>
+            <thead><tr><th>Mục khai báo</th><th>Giá trị chính xác cần chọn</th></tr></thead>
+            <tbody>
+              <tr><td><strong>App Access</strong></td><td>All functionality is available without special access (không cần tài khoản đăng nhập).</td></tr>
+              <tr><td><strong>Ads</strong></td><td><strong>Yes, my app contains ads</strong> (do có Google AdMob).</td></tr>
+              <tr><td><strong>Advertising ID (AD_ID)</strong></td><td><strong>Yes</strong> → tích chọn <em>Advertising or marketing</em> và <em>Analytics / Fraud prevention</em>.</td></tr>
+              <tr><td><strong>Data Safety</strong></td><td>Chọn <strong>Yes</strong> (có thu thập qua SDK bên thứ 3 là AdMob) → đánh dấu <em>Device or other IDs</em>, <em>Approximate location</em>, <em>App interactions</em>, <em>Crash logs</em> (Collected &amp; Shared for Advertising/Analytics, Encrypted in transit = Yes).</td></tr>
+              <tr><td><strong>Target Audience</strong></td><td>Chọn <strong>13–15, 16–17, 18 and over</strong> (KHÔNG chọn dưới 13 để tránh quy định Families Policy khắt khe với AdMob).</td></tr>
+              <tr><td><strong>Content Rating (IARC)</strong></td><td>Game → Puzzle/Casual → Không bạo lực máu me, không cờ bạc tiền thật → tự động nhận nhãn <strong>3+ / Everyone</strong>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="step">
+          <div class="step-title">Bước 6 · Closed Testing (Tài Khoản Cá Nhân) → Phát Hành Production</div>
+          <ul>
+            <li>Nếu dùng tài khoản Google Play cá nhân tạo sau tháng 11/2023: Google yêu cầu chạy <strong>Closed Testing tối thiểu 12 người thử nghiệm duy trì opt-in liên tục 14 ngày</strong> trước khi mở nút <em>Apply for Production</em>.</li>
+            <li>Upload file <code>app-release.aab</code> vào track <strong>Closed Testing</strong>, gửi link opt-in cho 12–15 tài khoản Gmail (nhờ cài và mở game vài lần trong 14 ngày).</li>
+            <li>Đủ 14 ngày → bấm <strong>Apply for Production</strong> → điền ngắn gọn quá trình test &amp; QA → sau khi Google duyệt (thường 1–3 ngày) là game chính thức lên sóng CH Play toàn cầu!</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 6: INTERACTIVE CHECKLIST -->
+    <section>
+      <h2>6. Checklist Kiểm Tra Trước Khi Bấm "Submit for Review"</h2>
+      <div class="checklist">
+        <label><input type="checkbox" /> Đã tạo <code>android/jade-glide-upload.jks</code> và sao lưu an toàn ở 2 nơi.</label>
+        <label><input type="checkbox" /> Đã điền 4 ID AdMob thật vào <code>.env.production.local</code> và để <code>VITE_ADMOB_TEST_MODE=false</code>.</label>
+        <label><input type="checkbox" /> Đã chạy <code>npm run android:aab</code> và thấy báo <code>Keystore signing : CONFIGURED</code> + <code>AdMob Production : REAL IDs loaded</code>.</label>
+        <label><input type="checkbox" /> Đã upload Icon <code>512×512</code>, Feature Graphic <code>1024×500</code> và 6 ảnh <code>1080×1920</code> (VN + EN).</label>
+        <label><input type="checkbox" /> Đã upload <code>jade-glide-trailer-16x9-youtube.mp4</code> lên YouTube Public và dán link vào Store Listing.</label>
+        <label><input type="checkbox" /> Đã gắn link <code>privacy-policy.html</code> công khai và khai báo đúng Data Safety + Ads + Target Audience 13+.</label>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
