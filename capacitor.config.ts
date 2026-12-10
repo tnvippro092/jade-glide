@@ -1,6 +1,6 @@
 const config = {
-  appId: 'com.linhtiendotpha.game',
-  appName: 'Linh Tiễn Đột Phá',
+  appId: 'com.jadeglide.arrowpuzzle',
+  appName: 'Jade Glide',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

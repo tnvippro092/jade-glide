@@ -137,7 +137,7 @@ export const FeatureGraphic1024: React.FC = () => {
               color: PALETTE.mutedText,
             }}
           >
-            Spirit Arrow Ascension • 8 Cảnh Giới Tu Tiên
+            Jade Glide: Arrow Puzzle • 8 Cảnh Giới Tu Tiên
           </p>
 
           {/* 8 Realm color jewel dots */}

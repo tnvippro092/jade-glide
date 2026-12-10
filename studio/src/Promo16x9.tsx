@@ -446,7 +446,7 @@ const WidescreenEndCard: React.FC = () => {
               Linh Tiễn Đột Phá
             </h2>
             <p style={{ fontFamily: FONTS.sans, fontSize: 30, color: PALETTE.mutedText, margin: '10px 0 0' }}>
-              Spirit Arrow Ascension • Celadon Puzzle
+              Jade Glide: Arrow Puzzle • Celadon Puzzle
             </p>
           </div>
         </div>

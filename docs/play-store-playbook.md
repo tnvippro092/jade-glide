@@ -3,7 +3,8 @@
 Tài liệu vận hành từng bước trên Windows để xuất mô hình 3D Blender, render video/đồ họa Remotion, đóng gói `.aab` qua Capacitor, cấu hình AdMob an toàn, vượt qua giai đoạn Closed Testing **12 testers × 14 ngày liên tục** và tái sử dụng kiến trúc cho Game #2.
 
 > **Thông số định danh dự án (`capacitor.config.ts`):**
-> - **App ID (Package Name):** `com.linhtiendotpha.game`
+> - **App ID (Package Name):** `com.jadeglide.arrowpuzzle`
+> - **Global Store Title (EN):** `Jade Glide: Arrow Puzzle` (VI: `Linh Tiễn Đột Phá`)
 > - **App Name:** `Linh Tiễn Đột Phá`
 > - **Web Output Directory (`webDir`):** `dist`
 
@@ -157,7 +158,7 @@ keytool -genkey -v -keystore C:\Keys\linh-tien-release.jks -keyalg RSA -keysize 
 
 > **CẢNH BÁO QUAN TRỌNG:**
 > - **Tuyệt đối không commit** file `.jks` hoặc mật khẩu keystore lên Git!
-> - Sao lưu file `.jks` và mật khẩu vào ít nhất 2 nơi an toàn (password manager + ổ lưu trữ offline). Nếu mất upload keystore và chưa cấu hình khôi phục với Google Play, bạn sẽ không thể phát hành bản cập nhật mới cho `com.linhtiendotpha.game`.
+> - Sao lưu file `.jks` và mật khẩu vào ít nhất 2 nơi an toàn (password manager + ổ lưu trữ offline). Nếu mất upload keystore và chưa cấu hình khôi phục với Google Play, bạn sẽ không thể phát hành bản cập nhật mới cho `com.jadeglide.arrowpuzzle`.
 > - Luôn bật **Play App Signing** trên Google Play Console khi tạo app lần đầu.
 
 ### 4.3 Cấu hình ký Gradle & Build `app-release.aab`

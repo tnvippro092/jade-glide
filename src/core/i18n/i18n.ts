@@ -140,7 +140,7 @@ const STRINGS: Record<Locale, Dictionary> = {
   },
   en: {
     // Game Identity & Common
-    'app.title': 'Spirit Arrow Ascension',
+    'app.title': 'Jade Glide: Arrow Puzzle',
     'app.subtitle': 'Celadon Sanctuary',
 
     // HUD
