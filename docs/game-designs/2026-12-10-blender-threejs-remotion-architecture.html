@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kiến Trúc 3D Studio: Blender + Three.js + Remotion — Linh Tiễn Đột Phá</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px 14px 36px;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
+    background: var(--background, #0b1120);
+    color: var(--foreground, #e2e8f0);
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  .hero {
+    background: linear-gradient(135deg, #091926 0%, #162447 50%, #2d1444 100%);
+    color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 16px; padding: 22px; margin-bottom: 18px;
+  }
+  .hero h1 { margin: 0 0 6px; font-size: 22px; color: #fff; }
+  .hero p { margin: 0; font-size: 13.5px; color: #bae6fd; }
+  .card {
+    background: var(--card, #111a2e);
+    color: var(--card-foreground, #e2e8f0);
+    border: 1px solid var(--border, #22304d);
+    border-radius: 14px; padding: 18px; margin-bottom: 18px;
+  }
+  h2 { margin: 0 0 12px; font-size: 16.5px; display: flex; align-items: center; gap: 8px; }
+  .muted { color: var(--muted-foreground, #94a3b8); font-size: 13px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .pillar {
+    background: var(--secondary, #162238);
+    border: 1px solid var(--border, #253552);
+    border-radius: 12px; padding: 15px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .pillar.blender { border-top: 4px solid #f97316; }
+  .pillar.three { border-top: 4px solid #10b981; }
+  .pillar.remotion { border-top: 4px solid #38bdf8; }
+  .pillar h3 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .badge {
+    font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  }
+  .b-orange { background: rgba(249,115,22,0.2); color: #fb923c; }
+  .b-green { background: rgba(16,185,129,0.2); color: #34d399; }
+  .b-blue { background: rgba(56,189,248,0.2); color: #38bdf8; }
+  .b-warn { background: rgba(245,158,11,0.2); color: #fbbf24; }
+
+  .pipeline-svg { width: 100%; height: auto; display: block; border-radius: 10px; background: #070d19; border: 1px solid #1e2d4a; }
+
+  /* 3D Preview Stage */
+  .preview-grid { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .preview-grid { grid-template-columns: 1fr; } }
+  .stage-box {
+    border-radius: 14px; overflow: hidden; border: 2px solid #2b3a55; background: #050a14;
+  }
+  #isoCanvas { display: block; width: 100%; height: 290px; cursor: pointer; }
+  .ctrl-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .btn {
+    border: 1px solid var(--border, #334155); border-radius: 9px; padding: 7px 11px;
+    background: var(--secondary, #1e293b); color: var(--secondary-foreground, #e2e8f0);
+    font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .btn.active, .btn:hover { border-color: #10b981; background: rgba(16,185,129,0.18); color: #34d399; }
+  .warn-box {
+    background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4);
+    border-radius: 10px; padding: 12px; font-size: 13px; margin-top: 12px;
+  }
+  .env-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .env-pill {
+    font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: var(--secondary, #162238); border: 1px solid var(--border, #253552);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <section class="hero">
+    <h1>Nâng Cấp Pipeline 3D Chuyên Nghiệp: Blender + Three.js + Remotion</h1>
+    <p>Kết hợp đúng vai trò của từng công cụ để game <strong>Linh Tiễn Đột Phá</strong> có chất lượng đồ họa 3D PBR mượt 60 FPS trên điện thoại, đồng thời tự động xuất Video Trailer & Ảnh CH Play cực xịn.</p>
+    <div class="env-row">
+      <span class="env-pill" style="color:#34d399;border-color:rgba(16,185,129,0.45);">✓ Node.js / npm: Đã có</span>
+      <span class="env-pill" style="color:#34d399;border-color:rgba(16,185,129,0.45);">✓ FFmpeg: Đã có (sẵn cho Remotion)</span>
+      <span class="env-pill" style="color:#fbbf24;border-color:rgba(245,158,11,0.45);">⚠ Blender: Chưa cài (cài 1 lệnh winget + có Three.js fallback)</span>
+    </div>
+  </section>
+
+  <!-- 1. THREE PILLARS -->
+  <section class="card">
+    <h2>1. Phân Vai Rõ Ràng 3 Công Cụ (Đúng Chỗ — Không Làm Nặng APK)</h2>
+    <div class="grid-3">
+      <div class="pillar blender">
+        <h3>1. Blender (Python <code>bpy</code>) <span class="badge b-orange">Dựng Asset 3D</span></h3>
+        <div class="muted"><strong>Vai trò:</strong> Xưởng dựng model 3D thật (<code>.glb</code> nén nhẹ) bằng Python script tự động — 100% không đụng bản quyền, đồng bộ phong cách.</div>
+        <ul style="margin:4px 0 0;padding-left:18px;font-size:12.5px;">
+          <li>Khối Ngọc Mũi Tên vát cạnh (Beveled Jade Tile) + viền kim loại</li>
+          <li>Vỏ Băng tinh thể 3D (Frozen Crystal Shell)</li>
+          <li>Vòng bánh răng Xoay Trận (Bronze Rune Spinner)</li>
+          <li>Chìa Khóa Vàng 3D, Bia Đá Phong Ấn, Đài Sen & Huy Hiệu 3D</li>
+        </ul>
+      </div>
+
+      <div class="pillar three">
+        <h3>2. Three.js (WebGL 3D) <span class="badge b-green">Game Runtime 60 FPS</span></h3>
+        <div class="muted"><strong>Vai trò:</strong> Trái tim chạy game thật trên trình duyệt & Android Capacitor — thay thế hoàn toàn 2D phẳng.</div>
+        <ul style="margin:4px 0 0;padding-left:18px;font-size:12.5px;">
+          <li>Góc nhìn <strong>3D đẳng cự (Isometric)</strong> có ánh sáng Rim Light + bóng đổ + phản chiếu PBR</li>
+          <li>Load trực tiếp model <code>.glb</code> từ Blender (và tự có <strong>mesh PBR dự phòng</strong> nếu chưa export)</li>
+          <li>Vỡ mảnh băng/đá 3D rơi theo trọng lực, vệt hạt sáng <code>AdditiveBlending</code>, sét Đột Phá 3D</li>
+          <li>Tối ưu Android: <code>InstancedMesh</code>, khóa <code>dpr &lt;= 2</code>, Object Pooling chống giật GC</li>
+        </ul>
+      </div>
+
+      <div class="pillar remotion">
+        <h3>3. Remotion (React Video) <span class="badge b-blue">Studio Video & ASO</span></h3>
+        <div class="muted"><strong>Vai trò:</strong> Xưởng sản xuất tự động <strong>Video quảng cáo & Đồ họa CH Play</strong> bằng code React (nằm ở <code>studio/</code>, tách rời khỏi bundle <code>.aab</code>).</div>
+        <ul style="margin:4px 0 0;padding-left:18px;font-size:12.5px;">
+          <li><strong>Trailer dọc 9:16 (1080×1920):</strong> Chạy TikTok / Reels / YouTube Shorts kéo tải</li>
+          <li><strong>Promo Video CH Play 16:9 (1920×1080):</strong> Tự động gắn gameplay + cảnh Độ Kiếp</li>
+          <li><strong>Xuất ảnh tĩnh CH Play (<code>remotion still</code>):</strong> App Icon <code>512×512</code>, Feature Graphic <code>1024×500</code></li>
+          <li><strong>Clip Đột Phá MP4/WebM</strong> chất lượng cao để marketing hoặc giới thiệu cảnh giới</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="warn-box">
+      <strong>Lưu ý kỹ thuật quan trọng về Remotion:</strong> Remotion là công cụ render video/đồ họa động ngoại tuyến (chạy trên Node + Chromium + FFmpeg), <strong>không phải engine chạy game realtime trên Android</strong>. Tách Remotion sang thư mục <code>studio/</code> giúp file <code>.aab</code> game vẫn siêu nhẹ (&lt;15 MB, 60 FPS) trong khi bạn có cả dây chuyền tự động xuất video quảng cáo & ảnh CH Play chỉ bằng 1 lệnh!
+    </div>
+  </section>
+
+  <!-- 2. PIPELINE ARCHITECTURE DIAGRAM -->
+  <section class="card">
+    <h2>2. Sơ Đồ Luồng Sản Xuất "Nhà Máy Game 3D" (Tái Sử Dụng Cho Game #2, #3)</h2>
+    <svg class="pipeline-svg" viewBox="0 0 960 220" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+        </marker>
+      </defs>
+      <!-- Blender Box -->
+      <rect x="20" y="30" width="200" height="155" rx="12" fill="#1e1b2e" stroke="#f97316" stroke-width="2.5"/>
+      <text x="120" y="58" text-anchor="middle" fill="#fb923c" font-size="14" font-weight="800">BLENDER (bpy script)</text>
+      <text x="120" y="82" text-anchor="middle" fill="#cbd5e1" font-size="11.5">tools/blender/build_assets.py</text>
+      <text x="120" y="106" text-anchor="middle" fill="#94a3b8" font-size="11">• Khối Ngọc vát cạnh PBR</text>
+      <text x="120" y="124" text-anchor="middle" fill="#94a3b8" font-size="11">• Băng 3D, Xoay Trận, Chìa Khóa</text>
+      <text x="120" y="142" text-anchor="middle" fill="#94a3b8" font-size="11">• 8 Huy Hiệu Cảnh Giới 3D</text>
+      <rect x="48" y="154" width="144" height="20" rx="6" fill="rgba(249,115,22,0.2)"/>
+      <text x="120" y="168" text-anchor="middle" fill="#fdba74" font-size="10.5" font-weight="700">Xuất public/models/*.glb</text>
+
+      <!-- Arrow 1 -->
+      <line x1="224" y1="108" x2="278" y2="108" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+      <text x="251" y="96" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700">.glb</text>
+
+      <!-- Three.js Game Box -->
+      <rect x="284" y="20" width="265" height="175" rx="12" fill="#0f2928" stroke="#10b981" stroke-width="2.5"/>
+      <text x="416" y="48" text-anchor="middle" fill="#34d399" font-size="14.5" font-weight="800">THREE.JS + TYPESCRIPT GAME</text>
+      <text x="416" y="70" text-anchor="middle" fill="#cbd5e1" font-size="11.5">src/game/ (Logic + ThreeRenderer3D)</text>
+      <text x="416" y="94" text-anchor="middle" fill="#a7f3d0" font-size="11">• Tự load .glb (hoặc PBR fallback tức thì)</text>
+      <text x="416" y="112" text-anchor="middle" fill="#a7f3d0" font-size="11">• Isometric 3D + Rim Light + Particles 3D</text>
+      <text x="416" y="130" text-anchor="middle" fill="#a7f3d0" font-size="11">• Sét Đột Phá 3D + Ngũ Cung Web Audio</text>
+      <text x="416" y="148" text-anchor="middle" fill="#a7f3d0" font-size="11">• Glassmorphic HUD + AdMob Safe Zone</text>
+      <rect x="316" y="162" width="200" height="22" rx="6" fill="rgba(16,185,129,0.25)"/>
+      <text x="416" y="177" text-anchor="middle" fill="#6ee7b7" font-size="11" font-weight="800">Capacitor → app-release.aab</text>
+
+      <!-- Arrow 2 (Game -> Play Store) -->
+      <line x1="553" y1="74" x2="682" y2="74" stroke="#10b981" stroke-width="2.5" marker-end="url(#arr)"/>
+      <text x="617" y="64" text-anchor="middle" fill="#6ee7b7" font-size="10.5" font-weight="700">Game .aab (60 FPS)</text>
+
+      <!-- Arrow 3 (Down/Right to Remotion) -->
+      <line x1="553" y1="150" x2="682" y2="150" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#arr)"/>
+      <text x="617" y="140" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700">Chia sẻ Theme/Badge</text>
+
+      <!-- Play Store Box -->
+      <rect x="688" y="20" width="252" height="82" rx="12" fill="#172554" stroke="#60a5fa" stroke-width="2"/>
+      <text x="814" y="47" text-anchor="middle" fill="#93c5fd" font-size="13.5" font-weight="800">GOOGLE PLAY (CH PLAY)</text>
+      <text x="814" y="68" text-anchor="middle" fill="#cbd5e1" font-size="11">Closed Testing 12×14 → Production</text>
+      <text x="814" y="86" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="700">AdMob Rewarded + Interstitial + Banner</text>
+
+      <!-- Remotion Studio Box -->
+      <rect x="688" y="114" width="252" height="86" rx="12" fill="#1e1b4b" stroke="#38bdf8" stroke-width="2.5"/>
+      <text x="814" y="139" text-anchor="middle" fill="#38bdf8" font-size="13.5" font-weight="800">REMOTION STUDIO (studio/)</text>
+      <text x="814" y="159" text-anchor="middle" fill="#cbd5e1" font-size="11">• Video Trailer 9:16 &amp; 16:9 (FFmpeg)</text>
+      <text x="814" y="177" text-anchor="middle" fill="#cbd5e1" font-size="11">• Icon 512×512 &amp; Feature 1024×500</text>
+    </svg>
+  </section>
+
+  <!-- 3. INTERACTIVE 3D ISOMETRIC PREVIEW -->
+  <section class="card">
+    <h2>3. Mô Phỏng Phong Cách 3D Isometric (Three.js + Model Khối Ngọc Blender)</h2>
+    <div class="preview-grid">
+      <div class="stage-box">
+        <canvas id="isoCanvas" width="420" height="290"></canvas>
+      </div>
+      <div>
+        <div class="ctrl-row">
+          <button class="btn active" id="mNormal">Góc Nhìn 3D Isometric</button>
+          <button class="btn" id="mBurst">Phóng Khối 3D + Mảnh Vỡ</button>
+          <button class="btn" id="mBreak">Đột Phá Cột Sét 3D ⚡</button>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+          Khác hoàn toàn với 2D phẳng: mỗi khối Linh Tiễn là một <strong>khối ngọc nổi 3D có độ dày, mặt vát cạnh phản quang ánh sáng, bóng đổ mềm trên mặt đá trận pháp</strong>. Khi phóng thoát, khối nghiêng theo gia tốc 3D, xả hạt ánh sáng cộng dồn và bay linh cầu lên thanh Tụ Linh!
+        </p>
+        <div style="padding:12px;border-radius:10px;background:var(--secondary,#162238);border:1px solid var(--border,#253552);font-size:12.5px;">
+          <strong>Cấu trúc kế hoạch mới (9 Task Subagent-driven):</strong>
+          <ul style="margin:6px 0 0;padding-left:18px;">
+            <li><strong>Task 1–5:</strong> Giữ nguyên lõi game thuần logic cực sạch (<code>types</code>, <code>boardRules</code>, <code>solver</code>, <code>generator</code>, <code>cultivation</code>, <code>AdService</code>, <code>AudioEngine</code>).</li>
+            <li><strong>Task 6 (Nâng cấp):</strong> <strong>Three.js 3D Isometric Renderer + 3D Pooled VFX Engine</strong> (hỗ trợ load <code>.glb</code> từ Blender + PBR procedural 3D fallback chạy ngay lập tức).</li>
+            <li><strong>Task 7 (Mới):</strong> <strong>Blender Python Asset Generator</strong> (<code>tools/blender/generate_assets.py</code> tự động tạo &amp; export toàn bộ <code>.glb</code> khi bạn chạy Blender headless).</li>
+            <li><strong>Task 8:</strong> <strong>GameSession + Mobile Glassmorphic UI</strong> nối hoàn chỉnh với Three.js 3D.</li>
+            <li><strong>Task 9 (Mới):</strong> <strong>Remotion Marketing &amp; Store Assets Studio</strong> (<code>studio/</code> xuất Trailer 9:16, Promo 16:9, App Icon 512×512, Feature Graphic 1024×500) + CH Play Playbook 12×14.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(function() {
+  const c = document.getElementById('isoCanvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  let t = 0;
+  let burstTimer = 0;
+  let breakTimer = 0;
+  const shards = [];
+
+  const GRID = [
+    { gx: 0, gy: 0, col: '#10b981', top: '#34d399', side: '#047857', dir: '↑' },
+    { gx: 1, gy: 0, col: '#f59e0b', top: '#fcd34d', side: '#b45309', dir: '→', key: true },
+    { gx: 2, gy: 0, col: '#38bdf8', top: '#7dd3fc', side: '#0369a1', dir: '→' },
+    { gx: 0, gy: 1, col: '#38bdf8', top: '#7dd3fc', side: '#0369a1', dir: '←' },
+    { gx: 1, gy: 1, col: '#60a5fa', top: '#bfdbfe', side: '#1d4ed8', dir: '❄', frozen: true },
+    { gx: 2, gy: 1, col: '#a855f7', top: '#d8b4fe', side: '#6d28d9', dir: '⟳' },
+    { gx: 0, gy: 2, col: '#10b981', top: '#34d399', side: '#047857', dir: '↓' },
+    { gx: 1, gy: 2, col: '#475569', top: '#94a3b8', side: '#1e293b', dir: '🔒' },
+    { gx: 2, gy: 2, col: '#f59e0b', top: '#fcd34d', side: '#b45309', dir: '↓' }
+  ];
+
+  function iso(gx, gy, gz) {
+    const sx = 210 + (gx - gy) * 48;
+    const sy = 115 + (gx + gy) * 26 - gz;
+    return { x: sx, y: sy };
+  }
+
+  function drawIsoBlock(gx, gy, gz, h, topCol, leftCol, rightCol, label) {
+    const p = iso(gx, gy, gz);
+    const rx = 40, ry = 21;
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y + h + ry + 5);
+    ctx.lineTo(p.x + rx, p.y + h + 5);
+    ctx.lineTo(p.x, p.y + h - ry + 5);
+    ctx.lineTo(p.x - rx, p.y + h + 5);
+    ctx.closePath(); ctx.fill();
+
+    // Left face
+    ctx.fillStyle = leftCol;
+    ctx.beginPath();
+    ctx.moveTo(p.x - rx, p.y);
+    ctx.lineTo(p.x, p.y + ry);
+    ctx.lineTo(p.x, p.y + ry + h);
+    ctx.lineTo(p.x - rx, p.y + h);
+    ctx.closePath(); ctx.fill();
+
+    // Right face
+    ctx.fillStyle = rightCol;
+    ctx.beginPath();
+    ctx.moveTo(p.x + rx, p.y);
+    ctx.lineTo(p.x, p.y + ry);
+    ctx.lineTo(p.x, p.y + ry + h);
+    ctx.lineTo(p.x + rx, p.y + h);
+    ctx.closePath(); ctx.fill();
+
+    // Top beveled face
+    ctx.fillStyle = topCol;
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - ry);
+    ctx.lineTo(p.x + rx, p.y);
+    ctx.lineTo(p.x, p.y + ry);
+    ctx.lineTo(p.x - rx, p.y);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+
+    // Glyph
+    ctx.fillStyle = '#090d16'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, p.x, p.y + 1);
+  }
+
+  function spawn3DShards(x, y, color, n) {
+    for (let i = 0; i < n; i++) {
+      shards.push({
+        x, y, vx: (Math.random() - 0.5) * 6, vy: -2 - Math.random() * 5,
+        g: 0.22, life: 1, color, size: 3 + Math.random() * 4
+      });
+    }
+  }
+
+  document.getElementById('mNormal').onclick = () => { burstTimer = 0; breakTimer = 0; };
+  document.getElementById('mBurst').onclick = () => {
+    burstTimer = 45;
+    const p = iso(2, 0, 12);
+    spawn3DShards(p.x, p.y, '#7dd3fc', 24);
+    spawn3DShards(p.x, p.y, '#fcd34d', 14);
+  };
+  document.getElementById('mBreak').onclick = () => {
+    breakTimer = 65;
+    spawn3DShards(210, 155, '#fde047', 45);
+    spawn3DShards(210, 155, '#34d399', 25);
+  };
+  c.onclick = () => document.getElementById('mBurst').click();
+
+  function frame() {
+    requestAnimationFrame(frame);
+    t += 0.04;
+    if (burstTimer > 0) burstTimer--;
+    if (breakTimer > 0) breakTimer--;
+
+    ctx.fillStyle = '#050a14';
+    ctx.fillRect(0, 0, W, H);
+
+    // Ambient mystic board pedestal
+    const glow = ctx.createRadialGradient(210, 165, 10, 210, 165, 190);
+    glow.addColorStop(0, breakTimer > 0 ? 'rgba(251,191,36,0.34)' : 'rgba(16,185,129,0.2)');
+    glow.addColorStop(1, 'rgba(5,10,20,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+
+    // Pedestal base
+    const base = iso(1, 1, -18);
+    ctx.fillStyle = '#0f1c2e'; ctx.strokeStyle = 'rgba(56,189,248,0.35)'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y - 82);
+    ctx.lineTo(base.x + 155, base.y);
+    ctx.lineTo(base.x, base.y + 82);
+    ctx.lineTo(base.x - 155, base.y);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+
+    // Draw isometric 3D tiles back-to-front
+    GRID.forEach((tile, idx) => {
+      let gx = tile.gx, gy = tile.gy;
+      let lift = Math.sin(t + idx * 0.6) * 2.5;
+      if (idx === 2 && burstTimer > 0) {
+        const prog = (45 - burstTimer) / 45;
+        gx += prog * 3.5;
+        lift += Math.sin(prog * Math.PI) * 26;
+      }
+      if (breakTimer > 0) lift += Math.sin(t * 4 + idx) * 6;
+      drawIsoBlock(gx, gy, lift + 4, 18, tile.top, tile.col, tile.side, tile.dir);
+    });
+
+    // Breakthrough 3D Light Pillar
+    if (breakTimer > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const alpha = Math.min(1, breakTimer / 30);
+      const pg = ctx.createLinearGradient(170, 0, 250, 0);
+      pg.addColorStop(0, 'rgba(251,191,36,0)');
+      pg.addColorStop(0.5, `rgba(254,240,138,${0.55 * alpha})`);
+      pg.addColorStop(1, 'rgba(251,191,36,0)');
+      ctx.fillStyle = pg;
+      ctx.fillRect(150, 0, 120, H);
+      ctx.restore();
+    }
+
+    // 3D gravity shards
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = shards.length - 1; i >= 0; i--) {
+      const s = shards[i];
+      s.x += s.vx; s.y += s.vy; s.vy += s.g; s.life -= 0.025;
+      if (s.life <= 0) { shards.splice(i, 1); continue; }
+      ctx.globalAlpha = s.life; ctx.fillStyle = s.color;
+      ctx.fillRect(s.x - s.size/2, s.y - s.size/2, s.size, s.size);
+    }
+    ctx.restore();
+  }
+  frame();
+})();
+</script>
+</body>
+</html>
