@@ -10,4 +10,5 @@ dist/
 android/local.properties
 android/keystore.properties
 play-store-assets/raw-screenshots/
+release-credentials/
 
