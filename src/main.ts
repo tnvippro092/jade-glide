@@ -25,6 +25,29 @@ function resolveInitialProgress() {
   return loadProgress();
 }
 
+async function waitForInitialPaint(root: HTMLElement): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll('img')).slice(0, 12);
+  const decodeAll = Promise.all(
+    imgs.map((img) => {
+      if (img.complete && img.naturalWidth > 0) {
+        return Promise.resolve();
+      }
+      if (typeof img.decode === 'function') {
+        return img.decode().catch(() => undefined);
+      }
+      return new Promise<void>((resolve) => {
+        img.addEventListener('load', () => resolve(), { once: true });
+        img.addEventListener('error', () => resolve(), { once: true });
+      });
+    }),
+  );
+  const cap = new Promise<void>((resolve) => setTimeout(resolve, 1200));
+  await Promise.race([decodeAll, cap]);
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 async function bootstrap(): Promise<void> {
   const root = document.getElementById('app');
   if (!root) {
@@ -50,6 +73,9 @@ async function bootstrap(): Promise<void> {
   const shell = new AppShell(root, session);
 
   await shell.mount();
+  await waitForInitialPaint(root);
+  const splashBridge = (window as Window & { AndroidSplash?: { onAppReady?: () => void } }).AndroidSplash;
+  splashBridge?.onAppReady?.();
   await session.ads.requestConsentIfNeeded();
   await session.ads.showBanner();
 }
