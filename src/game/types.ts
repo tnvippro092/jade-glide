@@ -1,0 +1,150 @@
+/** Cardinal movement / exit directions for board tiles. */
+export type Direction = 'up' | 'down' | 'left' | 'right';
+
+/** Clockwise ordered directions starting from 'up'. */
+export const DIRECTIONS: readonly Direction[] = ['up', 'right', 'down', 'left'] as const;
+
+/** Rotate a direction 90 degrees clockwise. */
+export function rotateDirectionCW(dir: Direction): Direction {
+  const index = DIRECTIONS.indexOf(dir);
+  return DIRECTIONS[(index + 1) % DIRECTIONS.length];
+}
+
+/** Visual material color family for tiles, keys, and seals. */
+export type TileColor = 'jade' | 'azure' | 'gold' | 'violet';
+
+/** Tile archetype: directional arrow tile or immovable stone seal blocker. */
+export type TileKind = 'arrow' | 'seal';
+
+/** Immutable snapshot representation of a single tile on the puzzle board. */
+export interface TileState {
+  id: number;
+  row: number;
+  col: number;
+  dir: Direction | null;
+  color: TileColor;
+  kind: TileKind;
+  /** Remaining frost layers (0 = thawed, 1-2 = frozen). */
+  frozen: number;
+  /** Whether this tile rotates 90 degrees CW after each valid tile clear. */
+  spinner: boolean;
+  /** If set, exiting this tile shatters all seals matching this color. */
+  keyColor?: TileColor | null;
+  /** If kind === 'seal', the seal color matched by a key tile. */
+  sealColor?: TileColor | null;
+}
+
+/** Complete grid state for an active or generated board. */
+export interface BoardState {
+  rows: number;
+  cols: number;
+  tiles: TileState[];
+}
+
+/** Deep-clone a BoardState so rule evaluations remain pure and immutable. */
+export function cloneBoard(board: BoardState): BoardState {
+  return {
+    rows: board.rows,
+    cols: board.cols,
+    tiles: board.tiles.map((tile) => ({ ...tile })),
+  };
+}
+
+/** Generated or handcrafted puzzle level definition. */
+export interface LevelDefinition {
+  id: number;
+  seed: number;
+  board: BoardState;
+  tutorialHintTileId?: number;
+  isDaily?: boolean;
+  dailyDate?: string;
+  isBreakthroughTrial?: boolean;
+}
+
+/** Eight major Xianxia cultivation realms (0 = Luyện Khí .. 7 = Phi Thăng). */
+export type RealmId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/** Three cultivation sub-tiers per realm (0 = Sơ Kỳ, 1 = Trung Kỳ, 2 = Hậu Kỳ). */
+export type SubTier = 0 | 1 | 2;
+
+/** Eight unlockable realm visual themes. */
+export type ThemeId =
+  | 'jade'
+  | 'azure'
+  | 'gold'
+  | 'violet'
+  | 'crimson'
+  | 'indigo'
+  | 'celestial'
+  | 'prismatic';
+
+/** Six unlockable Spirit Arrow flight trail cosmetics. */
+export type TrailId =
+  | 'azure_dragon'
+  | 'golden_thunder'
+  | 'crimson_lotus'
+  | 'starlight'
+  | 'frost_crystal'
+  | 'prismatic_aura';
+
+/** Twelve unlockable player achievements. */
+export type AchievementId =
+  | 'perfect_5_streak'
+  | 'combo_10'
+  | 'speed_12s'
+  | 'daily_3'
+  | 'daily_7'
+  | 'daily_14'
+  | 'frost_master'
+  | 'spinner_master'
+  | 'seal_breaker'
+  | 'realm_foundation'
+  | 'realm_golden_core'
+  | 'realm_ascension';
+
+/** Supported UI locales. */
+export type Locale = 'vi' | 'en';
+
+/** Emotional states for the Tiểu Ngọc Long companion mascot. */
+export type MascotMood = 'idle' | 'happy' | 'ecstatic' | 'worried';
+
+/** Lifetime gameplay statistics tracked across runs. */
+export interface PlayerStats {
+  levelsCompleted: number;
+  perfectClearsTotal: number;
+  perfectStreak: number;
+  bestPerfectStreak: number;
+  maxComboEver: number;
+  fastestClearSec: number | null;
+  frozenThawedTotal: number;
+  spinnersClearedTotal: number;
+  sealsShatteredTotal: number;
+  dailyCompletedTotal: number;
+}
+
+/** Persistent player save payload stored locally. */
+export interface PlayerProgress {
+  schemaVersion: number;
+  highestLevel: number;
+  qi: number;
+  realmId: RealmId;
+  subTier: SubTier;
+  ascensionTier: number;
+  pendingBreakthrough: boolean;
+  spiritStones: number;
+  hintsRemaining: number;
+  streakFreezes: number;
+  claimedChestLevels: number[];
+  dailyStreak: number;
+  lastDailyDate: string | null;
+  completedDailyDates: string[];
+  unlockedThemes: ThemeId[];
+  equippedTheme: ThemeId;
+  unlockedTrails: TrailId[];
+  equippedTrail: TrailId;
+  unlockedAchievements: AchievementId[];
+  locale: Locale;
+  soundEnabled: boolean;
+  hapticsEnabled: boolean;
+  stats: PlayerStats;
+}
