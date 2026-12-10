@@ -1,6 +1,7 @@
 import { AdService } from '../core/ads/AdService';
 import { AudioEngine } from '../core/audio/AudioEngine';
 import { HapticsService } from '../core/haptics/HapticsService';
+import { type LeaderboardAdapter, PlayGamesAdapter } from '../core/leaderboard/PlayGamesAdapter';
 import {
   type StorageReader,
   type StorageWriter,
@@ -14,10 +15,18 @@ import {
   applyDoubleQiBonus,
   applyLevelCompletion,
   claimMilestoneChest,
-  createInitialProgress,
   purchaseStreakFreeze,
   purchaseTrail,
 } from './cultivation';
+import {
+  type ClaimWeeklyRewardResult,
+  type WeeklyBracketSnapshot,
+  buildWeeklyBracket,
+  calculateStageLeaderboardScore,
+  claimWeeklyLeagueReward,
+  recordWeeklyLeagueWin,
+  syncWeeklyLeagueRollover,
+} from './leaderboard';
 import {
   type MoveOutcome,
   type MoveStatus,
@@ -54,6 +63,13 @@ export interface PraiseFeedback {
   newlyFreedCount: number;
 }
 
+export interface LeaderboardWinDelta {
+  scoreGain: number;
+  previousRank: number;
+  newRank: number;
+  rankDelta: number;
+}
+
 export interface SessionState {
   board: BoardState;
   levelDef: LevelDefinition;
@@ -68,14 +84,18 @@ export interface SessionState {
   activeHintTileId: number | null;
   hintPulseActive: boolean;
   isBreakthroughTrial: boolean;
+  isBossStage: boolean;
   mascotMood: MascotMood;
   lastPraise: PraiseFeedback | null;
   lastReward: LevelCompletionResult | null;
+  lastLeaderboardDelta: LeaderboardWinDelta | null;
   canClaimDoubleQi: boolean;
   idleMs: number;
   restartCount: number;
   tilesCleared: number;
 }
+
+export type GameSessionState = SessionState;
 
 export interface TapResult {
   accepted: boolean;
@@ -93,6 +113,8 @@ export type SessionEvent =
       outcome: MoveOutcome;
       combo: number;
       praise: PraiseFeedback | null;
+      lightningStrikeIds: number[];
+      usedPortalId: number | null;
     }
   | { type: 'tile_blocked'; tileId: number; dir: Direction; hearts: number }
   | { type: 'tile_frozen_tap'; tileId: number }
@@ -116,6 +138,7 @@ export interface GameSessionDependencies {
   ads?: AdService;
   audio?: AudioEngine;
   haptics?: HapticsService;
+  leaderboard?: LeaderboardAdapter;
   storageReader?: StorageReader;
   storageWriter?: StorageWriter;
   initialProgress?: PlayerProgress;
@@ -147,6 +170,14 @@ function cloneProgressPayload(progress: PlayerProgress): PlayerProgress {
     unlockedTrails: [...progress.unlockedTrails],
     unlockedAchievements: [...progress.unlockedAchievements],
     stats: { ...progress.stats },
+    weeklyLeague: progress.weeklyLeague
+      ? {
+          ...progress.weeklyLeague,
+          pendingPromotionReward: progress.weeklyLeague.pendingPromotionReward
+            ? { ...progress.weeklyLeague.pendingPromotionReward }
+            : null,
+        }
+      : undefined,
   };
 }
 
@@ -177,6 +208,7 @@ export class GameSession {
   readonly ads: AdService;
   readonly audio: AudioEngine;
   readonly haptics: HapticsService;
+  readonly leaderboard: LeaderboardAdapter;
 
   private readonly storageWriter?: StorageWriter;
   private readonly now: () => number;
@@ -203,6 +235,7 @@ export class GameSession {
   private mascotMood: MascotMood = 'idle';
   private lastPraise: PraiseFeedback | null = null;
   private lastReward: LevelCompletionResult | null = null;
+  private lastLeaderboardDelta: LeaderboardWinDelta | null = null;
   private canClaimDoubleQi = false;
   private idleMs = 0;
 
@@ -227,6 +260,7 @@ export class GameSession {
     this.ads = deps.ads ?? new AdService();
     this.audio = deps.audio ?? new AudioEngine(this.progress.soundEnabled);
     this.haptics = deps.haptics ?? new HapticsService({ enabled: this.progress.hapticsEnabled });
+    this.leaderboard = deps.leaderboard ?? new PlayGamesAdapter();
 
     this.audio.setEnabled(this.progress.soundEnabled);
     this.haptics.setEnabled(this.progress.hapticsEnabled);
@@ -260,9 +294,11 @@ export class GameSession {
       activeHintTileId: this.activeHintTileId,
       hintPulseActive: this.hintPulseActive,
       isBreakthroughTrial: this.isBreakthroughTrial,
+      isBossStage: Boolean(this.levelDef.isBossStage || this.isBreakthroughTrial),
       mascotMood: this.mascotMood,
       lastPraise: this.lastPraise ? { ...this.lastPraise } : null,
       lastReward: this.lastReward,
+      lastLeaderboardDelta: this.lastLeaderboardDelta ? { ...this.lastLeaderboardDelta } : null,
       canClaimDoubleQi: this.canClaimDoubleQi,
       idleMs: this.idleMs,
       restartCount: this.restartCount,
@@ -462,13 +498,46 @@ export class GameSession {
         isBreakthrough: this.isBreakthroughTrial,
       });
 
-      this.progress = completion.nextProgress;
-      this.lastReward = completion;
+      const scoreGain = calculateStageLeaderboardScore({
+        levelId: this.levelDef.id,
+        maxCombo: this.maxCombo,
+        heartsLeft: this.hearts,
+        durationSec,
+        isBossStage: Boolean(this.levelDef.isBossStage),
+        isBreakthrough: this.isBreakthroughTrial,
+        isDaily: Boolean(this.levelDef.isDaily),
+      });
+      const lbWin = recordWeeklyLeagueWin(
+        completion.nextProgress,
+        scoreGain,
+        new Date(endMs),
+      );
+
+      this.progress = lbWin.nextProgress;
+      this.lastLeaderboardDelta = {
+        scoreGain: lbWin.scoreGain,
+        previousRank: lbWin.previousRank,
+        newRank: lbWin.newRank,
+        rankDelta: lbWin.rankDelta,
+      };
+      this.lastReward = {
+        ...completion,
+        nextProgress: this.progress,
+      };
       this.canClaimDoubleQi = true;
       if (!this.isBreakthroughTrial && !completion.breakthroughCompleted && !completion.breakthroughArmed) {
         this.levelsSinceLastAd += 1;
       }
       this.persistProgress();
+
+      if (this.progress.weeklyLeague) {
+        void this.leaderboard
+          .submitWeeklyScore(
+            this.progress.weeklyLeague.weeklyScore,
+            this.progress.weeklyLeague.tierId,
+          )
+          .catch(() => false);
+      }
 
       if (completion.breakthroughCompleted) {
         this.audio.playBreakthrough();
@@ -494,6 +563,8 @@ export class GameSession {
       outcome,
       combo: this.combo,
       praise: this.lastPraise ? { ...this.lastPraise } : null,
+      lightningStrikeIds: [...outcome.lightningStrikeIds],
+      usedPortalId: outcome.usedPortalId,
     });
 
     if (won && this.lastReward) {
@@ -771,6 +842,38 @@ export class GameSession {
     return res;
   }
 
+  getWeeklyBracket(now?: Date): WeeklyBracketSnapshot {
+    const evalDate = now ?? new Date(this.now());
+    return buildWeeklyBracket(this.progress, evalDate);
+  }
+
+  syncWeeklyRollover(now?: Date): PlayerProgress {
+    const evalDate = now ?? new Date(this.now());
+    const synced = syncWeeklyLeagueRollover(this.progress, evalDate);
+    if (synced !== this.progress) {
+      this.progress = cloneProgressPayload(synced);
+      this.persistProgress();
+      this.emit({ type: 'progress_changed', progress: this.getProgress() });
+    }
+    return this.getProgress();
+  }
+
+  claimWeeklyReward(): ClaimWeeklyRewardResult {
+    const res = claimWeeklyLeagueReward(this.progress);
+    if (!res.ok) {
+      return res;
+    }
+    this.progress = cloneProgressPayload(res.nextProgress);
+    this.persistProgress();
+    this.audio.playChestOpen();
+    this.haptics.medium();
+    this.emit({ type: 'progress_changed', progress: this.getProgress() });
+    return {
+      ...res,
+      nextProgress: this.getProgress(),
+    };
+  }
+
   toggleLocale(): Locale {
     const nextLocale: Locale = this.progress.locale === 'vi' ? 'en' : 'vi';
     this.progress = {
@@ -835,6 +938,7 @@ export class GameSession {
     this.mascotMood = this.status === 'deadlocked' ? 'worried' : 'idle';
     this.lastPraise = null;
     this.lastReward = null;
+    this.lastLeaderboardDelta = null;
     this.canClaimDoubleQi = false;
     this.idleMs = 0;
     this.levelStartMs = this.now();

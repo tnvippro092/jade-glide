@@ -123,4 +123,59 @@ describe('StorageService (Review Focus #2)', () => {
     expect(loadProgress(throwingStorage)).toEqual(createInitialProgress());
     expect(() => saveProgress(createInitialProgress(), throwingStorage)).not.toThrow();
   });
+
+  it('migrates legacy v1 saves missing weeklyLeague cleanly with zero data loss', () => {
+    const legacyV1Save = {
+      schemaVersion: 1,
+      highestLevel: 27,
+      qi: 65,
+      realmId: 3,
+      subTier: 2,
+      ascensionTier: 0,
+      pendingBreakthrough: true,
+      spiritStones: 890,
+      hintsRemaining: 5,
+      streakFreezes: 2,
+      claimedChestLevels: [5, 10, 15, 20, 25],
+      dailyStreak: 6,
+      lastDailyDate: '2026-12-09',
+      completedDailyDates: ['2026-12-08', '2026-12-09'],
+      unlockedThemes: ['jade', 'azure', 'gold', 'violet'],
+      equippedTheme: 'violet',
+      unlockedTrails: ['azure_dragon', 'crimson_lotus'],
+      equippedTrail: 'crimson_lotus',
+      unlockedAchievements: ['combo_10'],
+      locale: 'en',
+      soundEnabled: false,
+      hapticsEnabled: true,
+      stats: {
+        levelsCompleted: 26,
+        perfectClearsTotal: 19,
+        perfectStreak: 3,
+        bestPerfectStreak: 7,
+        maxComboEver: 11,
+        fastestClearSec: 8.4,
+        frozenThawedTotal: 30,
+        spinnersClearedTotal: 18,
+        sealsShatteredTotal: 12,
+        dailyCompletedTotal: 6,
+      },
+    };
+
+    const storage = createMemoryStorage({
+      [PROGRESS_STORAGE_KEY]: JSON.stringify(legacyV1Save),
+    });
+
+    const migrated = loadProgress(storage);
+    expect(migrated.highestLevel).toBe(27);
+    expect(migrated.realmId).toBe(3);
+    expect(migrated.spiritStones).toBe(890);
+    expect(migrated.equippedTheme).toBe('violet');
+    expect(migrated.equippedTrail).toBe('crimson_lotus');
+    expect(migrated.stats.levelsCompleted).toBe(26);
+    expect(migrated.weeklyLeague).toBeDefined();
+    expect(migrated.weeklyLeague?.tierId).toBe(0);
+    expect(migrated.weeklyLeague?.weeklyScore).toBe(0);
+    expect(migrated.weeklyLeague?.pendingPromotionReward).toBeNull();
+  });
 });

@@ -5,6 +5,7 @@ import {
   getRealmById,
   getTrailById,
 } from './catalog';
+import { createInitialWeeklyLeague } from './leaderboard';
 import type {
   AchievementId,
   Locale,
@@ -81,7 +82,7 @@ export interface MilestoneChestResult {
 }
 
 /** Create a fresh initial PlayerProgress snapshot for a new player. */
-export function createInitialProgress(locale: Locale = 'vi'): PlayerProgress {
+export function createInitialProgress(locale: Locale = 'vi', now?: Date): PlayerProgress {
   return {
     schemaVersion: 1,
     highestLevel: 1,
@@ -117,6 +118,7 @@ export function createInitialProgress(locale: Locale = 'vi'): PlayerProgress {
       sealsShatteredTotal: 0,
       dailyCompletedTotal: 0,
     },
+    weeklyLeague: createInitialWeeklyLeague(now),
   };
 }
 
@@ -154,6 +156,14 @@ function cloneProgress(progress: PlayerProgress): PlayerProgress {
     unlockedTrails: [...progress.unlockedTrails],
     unlockedAchievements: [...progress.unlockedAchievements],
     stats: { ...progress.stats },
+    weeklyLeague: progress.weeklyLeague
+      ? {
+          ...progress.weeklyLeague,
+          pendingPromotionReward: progress.weeklyLeague.pendingPromotionReward
+            ? { ...progress.weeklyLeague.pendingPromotionReward }
+            : null,
+        }
+      : undefined,
   };
 }
 

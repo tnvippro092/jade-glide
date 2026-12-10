@@ -1,7 +1,9 @@
 import { ACHIEVEMENTS, REALMS, TRAILS } from '../../game/catalog';
 import { createInitialProgress } from '../../game/cultivation';
+import { BRACKET_SIZE } from '../../game/leaderboard';
 import type {
   AchievementId,
+  LeagueTierId,
   Locale,
   PlayerProgress,
   PlayerStats,
@@ -9,6 +11,7 @@ import type {
   SubTier,
   ThemeId,
   TrailId,
+  WeeklyLeagueProgress,
 } from '../../game/types';
 
 /** LocalStorage key for persisted player cultivation progress. */
@@ -86,6 +89,60 @@ function sanitizeStats(rawStats: unknown, defaults: PlayerStats): PlayerStats {
     spinnersClearedTotal: readInt(rawStats.spinnersClearedTotal, defaults.spinnersClearedTotal, 0),
     sealsShatteredTotal: readInt(rawStats.sealsShatteredTotal, defaults.sealsShatteredTotal, 0),
     dailyCompletedTotal: readInt(rawStats.dailyCompletedTotal, defaults.dailyCompletedTotal, 0),
+  };
+}
+
+function sanitizeWeeklyLeague(
+  rawWeekly: unknown,
+  defaults: WeeklyLeagueProgress,
+): WeeklyLeagueProgress {
+  if (!isPlainObject(rawWeekly)) {
+    return {
+      ...defaults,
+      pendingPromotionReward: defaults.pendingPromotionReward
+        ? { ...defaults.pendingPromotionReward }
+        : null,
+    };
+  }
+
+  const weekId =
+    typeof rawWeekly.weekId === 'string' && /^\d{4}-W\d{2}$/.test(rawWeekly.weekId)
+      ? rawWeekly.weekId
+      : defaults.weekId;
+  const tierId = readInt(rawWeekly.tierId, defaults.tierId, 0, 4) as LeagueTierId;
+  const weeklyScore = readInt(rawWeekly.weeklyScore, defaults.weeklyScore, 0);
+  const bestRankThisWeek = readInt(
+    rawWeekly.bestRankThisWeek,
+    defaults.bestRankThisWeek,
+    1,
+    BRACKET_SIZE,
+  );
+
+  let pendingPromotionReward: WeeklyLeagueProgress['pendingPromotionReward'] = null;
+  if (isPlainObject(rawWeekly.pendingPromotionReward)) {
+    const rawReward = rawWeekly.pendingPromotionReward;
+    const fromTier = readInt(rawReward.fromTier, -1, 0, 4);
+    const toTier = readInt(rawReward.toTier, -1, 0, 4);
+    const rank = readInt(rawReward.rank, -1, 1, BRACKET_SIZE);
+    const spiritStones = readInt(rawReward.spiritStones, -1, 0);
+    const hints = readInt(rawReward.hints, -1, 0);
+    if (fromTier >= 0 && toTier >= 0 && rank >= 1 && spiritStones >= 0 && hints >= 0) {
+      pendingPromotionReward = {
+        fromTier: fromTier as LeagueTierId,
+        toTier: toTier as LeagueTierId,
+        rank,
+        spiritStones,
+        hints,
+      };
+    }
+  }
+
+  return {
+    weekId,
+    tierId,
+    weeklyScore,
+    bestRankThisWeek,
+    pendingPromotionReward,
   };
 }
 
@@ -207,6 +264,7 @@ export function loadProgress(storage?: StorageReader): PlayerProgress {
     soundEnabled: readBool(parsed.soundEnabled, defaults.soundEnabled),
     hapticsEnabled: readBool(parsed.hapticsEnabled, defaults.hapticsEnabled),
     stats: sanitizeStats(parsed.stats, defaults.stats),
+    weeklyLeague: sanitizeWeeklyLeague(parsed.weeklyLeague, defaults.weeklyLeague!),
   };
 }
 
