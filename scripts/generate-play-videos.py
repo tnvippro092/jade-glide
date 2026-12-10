@@ -379,9 +379,9 @@ def build_landscape_assets() -> dict[str, Path]:
         "SILKY 60 FPS 3D GAMEPLAY",
         "CHAIN FLOW", "COMBOS x2!",
         [
-            ("3D Koi Fish Spirit Dance", "Dọn trọn hàng ngang kích hoạt Múa Cá Chép 3D"),
-            ("Triple Flying Sword Dance", "Dọn trọn cột dọc phóng Kiếm Trận rực rỡ"),
-            ("Fever x2 Score Cascade", "Tích đầy Kiếm Ý nhân đôi điểm cực đã tay"),
+            ("3D Koi Fish Spirit Dance", "Clear a full row to unleash leaping Spirit Koi"),
+            ("Triple Flying Sword Dance", "Clear a full column for celestial sword arcs"),
+            ("Fever x2 Score Cascade", "Charge Fever to double points & blast every block"),
         ],
         (124, 240, 206),
     )
@@ -392,9 +392,9 @@ def build_landscape_assets() -> dict[str, Path]:
         "EPIC BREAKTHROUGH TRIALS",
         "OUTSMART", "ROAMING BOSSES",
         [
-            ("Azure Tiger, Phoenix & Dragon", "Yêu Thú tuần tra sinh động khắp bàn cờ 3D"),
-            ("Stun Boss with Fever Slash", "Tung Kiếm Ý phản đòn phá phong ấn lôi điện"),
-            ("Frost, Mirrors, Twins & Armor", "Độ khó leo thang kịch tính qua hơn 100 màn"),
+            ("Azure Tiger, Phoenix & Dragon", "Dynamic Spirit Guardians patrol the 3D arena"),
+            ("Stun Boss with Fever Slash", "Counter thunder seals and shatter locked tiles"),
+            ("Frost, Mirrors, Twins & Armor", "100+ handcrafted chokepoint stages & endless play"),
         ],
         (250, 198, 92),
     )
@@ -425,9 +425,9 @@ def build_landscape_assets() -> dict[str, Path]:
         bg.convert("RGB").save(out_p)
         return out_p
 
-    p_f1 = make_feature_card("l_feat1.png", RAW / "clean_realms.png", "XIANXIA PROGRESSION", "12 REALMS", "Luyện Khí → Phi Thăng Tiên Đế · Tiến hóa Rồng", (18, 72, 62), (44, 126, 104))
-    p_f2 = make_feature_card("l_feat2.png", RAW / "clean_armory.png", "SANCTUARY ARMORY", "3 SPIRIT RELICS", "Rèn Hồ Lô Linh Khí · La Bàn · Chuông Chấn Lôi", (22, 66, 58), (58, 118, 92))
-    p_f3 = make_feature_card("l_feat3.png", RAW / "clean_league.png", "WEEKLY COMPETITION", "5 SECT LEAGUES", "Tranh Top 5 từ Phàm Nhân Bảng lên Tiên Đế Bảng", (16, 68, 66), (40, 118, 112))
+    p_f1 = make_feature_card("l_feat1.png", RAW / "clean_realms.png", "XIANXIA PROGRESSION", "12 REALMS", "Qi Gathering to Immortal Ascension · Evolve Your Dragon", (18, 72, 62), (44, 126, 104))
+    p_f2 = make_feature_card("l_feat2.png", RAW / "clean_armory.png", "SANCTUARY ARMORY", "3 SPIRIT RELICS", "Forge Jade Gourd · Celestial Compass · Thunder Bell", (22, 66, 58), (58, 118, 92))
+    p_f3 = make_feature_card("l_feat3.png", RAW / "clean_league.png", "WEEKLY COMPETITION", "5 SECT LEAGUES", "Climb Top 5 from Mortal League to Immortal League", (16, 68, 66), (40, 118, 112))
 
     # 4. Grand Outro CTA Card
     outro = make_gradient((W, H), (14, 62, 50), (36, 112, 88))
@@ -441,7 +441,7 @@ def build_landscape_assets() -> dict[str, Path]:
     d = ImageDraw.Draw(outro)
     d.rounded_rectangle([(ix, 130), (ix + 340, 470)], radius=70, outline=(244, 206, 112, 255), width=7)
     draw_centered(d, W // 2, 514, "JADE GLIDE: ARROW PUZZLE", load_font(F_SERIF, 80), (255, 248, 214, 255), stroke=3)
-    draw_centered(d, W // 2, 620, "Linh Tiễn Đột Phá  ·  12 Languages  ·  Free to Play", load_font(F_SANS_B, 34), (222, 248, 236, 255))
+    draw_centered(d, W // 2, 620, "3D Zen Strategy  ·  12 Languages  ·  Free to Play", load_font(F_SANS_B, 34), (222, 248, 236, 255))
     d.rounded_rectangle([(600, 738), (1320, 864)], radius=63, fill=(232, 178, 64, 255), outline=(255, 244, 198, 255), width=5)
     draw_centered(d, W // 2, 772, "PLAY FREE ON GOOGLE PLAY", load_font(F_SANS_B, 44), (18, 42, 32, 255))
     p_outro = TMP_DIR / "l_outro.png"
@@ -472,7 +472,7 @@ def build_vertical_assets() -> dict[str, Path]:
     vi = Image.alpha_composite(sp_c, scrim)
     d = ImageDraw.Draw(vi)
     draw_centered(d, W // 2, 1468, "JADE GLIDE", load_font(F_SERIF, 102), (255, 244, 198, 255), stroke=3)
-    draw_centered(d, W // 2, 1598, "LINH TIỄN ĐỘT PHÁ · ARROW PUZZLE", load_font(F_SANS_B, 34), (228, 250, 238, 255))
+    draw_centered(d, W // 2, 1598, "3D ARROW PUZZLE · ASCEND 12 REALMS", load_font(F_SANS_B, 34), (228, 250, 238, 255))
     p_vi = TMP_DIR / "v_intro.png"
     vi.convert("RGB").save(p_vi)
 
@@ -501,7 +501,7 @@ def build_vertical_assets() -> dict[str, Path]:
     d = ImageDraw.Draw(vo)
     d.rounded_rectangle([(355, 410), (725, 780)], radius=76, outline=(244, 206, 112, 255), width=7)
     draw_centered(d, W // 2, 854, "JADE GLIDE", load_font(F_SERIF, 92), (255, 248, 214, 255), stroke=3)
-    draw_centered(d, W // 2, 976, "LINH TIỄN ĐỘT PHÁ · 12 REALMS", load_font(F_SANS_B, 36), (224, 248, 236, 255))
+    draw_centered(d, W // 2, 976, "3D ARROW PUZZLE · 12 REALMS", load_font(F_SANS_B, 36), (224, 248, 236, 255))
     d.rounded_rectangle([(150, 1148), (930, 1280)], radius=66, fill=(232, 178, 64, 255), outline=(255, 244, 198, 255), width=5)
     draw_centered(d, W // 2, 1188, "PLAY FREE ON GOOGLE PLAY", load_font(F_SANS_B, 44), (18, 42, 32, 255))
     p_vo = TMP_DIR / "v_outro.png"
@@ -667,8 +667,8 @@ def main() -> None:
         "-map", "[out]", "-t", "6.52", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20", str(v3),
     ])
 
-    render_zoom_card(ASSETS / "screenshots-vi" / "03-jade-glide-vi.png", v4, 1080, 1920, 1.97, z_step=0.0016)
-    render_zoom_card(ASSETS / "screenshots-vi" / "05-jade-glide-vi.png", v5, 1080, 1920, 1.97, z_step=0.0016)
+    render_zoom_card(ASSETS / "screenshots-en" / "03-jade-glide-en.png", v4, 1080, 1920, 1.97, z_step=0.0016)
+    render_zoom_card(ASSETS / "screenshots-en" / "05-jade-glide-en.png", v5, 1080, 1920, 1.97, z_step=0.0016)
     render_zoom_card(va["outro"], v6, 1080, 1920, 4.00, z_step=0.0009)
 
     vert_vid_only = TMP_DIR / "vert_video_only.mp4"
