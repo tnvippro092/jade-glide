@@ -220,6 +220,73 @@ describe('cultivation progression and breakthroughs', () => {
     expect(res.nextProgress.pendingBreakthrough).toBe(false);
   });
 
+  it('does not consume pendingBreakthrough on Daily/non-breakthrough runs and ignores isBreakthrough when not pending', () => {
+    const pending = {
+      ...createInitialProgress(),
+      realmId: 0 as const,
+      subTier: 2 as const,
+      qi: REALMS[0].qiPerSubTier,
+      pendingBreakthrough: true,
+    };
+
+    // 1. Daily Challenge while pendingBreakthrough === true must NOT complete Breakthrough or grant Breakthrough bonus
+    const dailyDuringPending = applyLevelCompletion(pending, {
+      levelId: 1,
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 2,
+      durationSec: 20,
+      isDaily: true,
+      dailyDate: '2026-12-10',
+      isBreakthrough: false,
+    });
+    const expectedDailyReward = calculateLevelReward({
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 2,
+      isDaily: true,
+      isBreakthrough: false,
+    });
+    expect(dailyDuringPending.breakthroughCompleted).toBe(false);
+    expect(dailyDuringPending.nextProgress.pendingBreakthrough).toBe(true);
+    expect(dailyDuringPending.nextProgress.realmId).toBe(0);
+    expect(dailyDuringPending.nextProgress.hintsRemaining).toBe(pending.hintsRemaining);
+    expect(dailyDuringPending.reward).toEqual(expectedDailyReward);
+
+    // 2. Non-breakthrough replay (isBreakthrough: false) while pendingBreakthrough === true must NOT complete Breakthrough
+    const replayDuringPending = applyLevelCompletion(pending, {
+      levelId: 1,
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 2,
+      durationSec: 20,
+      isBreakthrough: false,
+    });
+    expect(replayDuringPending.breakthroughCompleted).toBe(false);
+    expect(replayDuringPending.nextProgress.pendingBreakthrough).toBe(true);
+    expect(replayDuringPending.nextProgress.realmId).toBe(0);
+
+    // 3. input.isBreakthrough === true when pendingBreakthrough === false must NOT grant Breakthrough bonus
+    const notPending = createInitialProgress();
+    const spuriousFlag = applyLevelCompletion(notPending, {
+      levelId: 1,
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 2,
+      durationSec: 20,
+      isBreakthrough: true,
+    });
+    const expectedNormalReward = calculateLevelReward({
+      tilesCleared: 10,
+      maxCombo: 4,
+      heartsLeft: 2,
+      isDaily: false,
+      isBreakthrough: false,
+    });
+    expect(spuriousFlag.breakthroughCompleted).toBe(false);
+    expect(spuriousFlag.reward).toEqual(expectedNormalReward);
+  });
+
   it('evaluates achievements once and awards Spirit Stones, and handles daily streak freezes', () => {
     let p = createInitialProgress();
     // 5 consecutive perfect clears + combo >= 10 + speed <= 12s + special tile stats

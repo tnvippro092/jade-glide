@@ -308,7 +308,8 @@ export function applyLevelCompletion(
   input: LevelCompletionInput,
 ): LevelCompletionResult {
   const next = cloneProgress(progress);
-  const isBreakthrough = progress.pendingBreakthrough || Boolean(input.isBreakthrough);
+  const isBreakthrough =
+    progress.pendingBreakthrough && !input.isDaily && input.isBreakthrough !== false;
   const reward = calculateLevelReward({
     tilesCleared: input.tilesCleared,
     maxCombo: input.maxCombo,
@@ -327,7 +328,7 @@ export function applyLevelCompletion(
   let breakthroughArmed = false;
   let breakthroughCompleted = false;
 
-  if (progress.pendingBreakthrough) {
+  if (isBreakthrough) {
     breakthroughCompleted = true;
     next.pendingBreakthrough = false;
     next.subTier = 0;
