@@ -210,6 +210,7 @@ export class GameSession {
   private levelsSinceLastAd = 0;
   private levelStartMs = 0;
   private runId = 0;
+  private undoInFlight = false;
 
   private tilesCleared = 0;
   private frozenThawedCount = 0;
@@ -296,10 +297,12 @@ export class GameSession {
 
   /** Advance from a completed stage to the next frontier stage, honoring interstitial pacing. */
   advanceToNextLevel(nowMs?: number): void {
+    const completedLevelId = this.levelDef.id;
+    const isDaily = Boolean(this.levelDef.isDaily);
     const targetId = this.progress.highestLevel;
-    if (!this.isBreakthroughContext()) {
+    if (!isDaily && !this.isBreakthroughContext()) {
       const shown = this.ads.maybeShowInterstitial({
-        levelId: targetId,
+        levelId: completedLevelId,
         levelsSinceLastAd: this.levelsSinceLastAd,
         nowMs: nowMs ?? this.now(),
         isBreakthroughContext: this.isBreakthroughContext(),
@@ -526,6 +529,9 @@ export class GameSession {
   }
 
   async useUndo(): Promise<boolean> {
+    if (this.undoInFlight) {
+      return false;
+    }
     if (this.undoStack.length === 0) {
       return false;
     }
@@ -536,39 +542,50 @@ export class GameSession {
     const wasDeadlocked = this.status === 'deadlocked';
     const runId = this.runId;
 
-    if (!wasDeadlocked) {
-      if (this.freeUndosLeft > 0) {
-        this.freeUndosLeft -= 1;
-      } else {
-        const res = await this.ads.showRewarded('undo');
-        if (!res.rewarded || runId !== this.runId || this.undoStack.length === 0) {
-          return false;
+    this.undoInFlight = true;
+    try {
+      if (!wasDeadlocked) {
+        if (this.freeUndosLeft > 0) {
+          this.freeUndosLeft -= 1;
+        } else {
+          const res = await this.ads.showRewarded('undo');
+          const postStatus: SessionStatus = this.status;
+          if (
+            !res.rewarded ||
+            runId !== this.runId ||
+            this.undoStack.length === 0 ||
+            (postStatus !== 'playing' && postStatus !== 'deadlocked')
+          ) {
+            return false;
+          }
         }
       }
+
+      const snapshot = this.undoStack.pop()!;
+      this.board = cloneBoard(snapshot.board);
+      this.tilesCleared = snapshot.tilesCleared;
+      this.frozenThawedCount = snapshot.frozenThawedCount;
+      this.spinnersClearedCount = snapshot.spinnersClearedCount;
+      this.sealsShatteredCount = snapshot.sealsShatteredCount;
+
+      this.animatingTileIds.clear();
+      this.activeHintTileId = null;
+      this.idleMs = 0;
+      this.hintPulseActive = false;
+      this.combo = 0;
+      this.comboRemainingMs = 0;
+      this.lastPraise = null;
+
+      this.status = isDeadlocked(this.board) ? 'deadlocked' : 'playing';
+      this.mascotMood =
+        this.status === 'deadlocked' ? 'worried' : this.hearts <= 1 ? 'worried' : 'idle';
+
+      this.haptics.light();
+      this.emit({ type: 'undo', board: cloneBoard(this.board) });
+      return true;
+    } finally {
+      this.undoInFlight = false;
     }
-
-    const snapshot = this.undoStack.pop()!;
-    this.board = cloneBoard(snapshot.board);
-    this.tilesCleared = snapshot.tilesCleared;
-    this.frozenThawedCount = snapshot.frozenThawedCount;
-    this.spinnersClearedCount = snapshot.spinnersClearedCount;
-    this.sealsShatteredCount = snapshot.sealsShatteredCount;
-
-    this.animatingTileIds.clear();
-    this.activeHintTileId = null;
-    this.idleMs = 0;
-    this.hintPulseActive = false;
-    this.combo = 0;
-    this.comboRemainingMs = 0;
-    this.lastPraise = null;
-
-    this.status = isDeadlocked(this.board) ? 'deadlocked' : 'playing';
-    this.mascotMood =
-      this.status === 'deadlocked' ? 'worried' : this.hearts <= 1 ? 'worried' : 'idle';
-
-    this.haptics.light();
-    this.emit({ type: 'undo', board: cloneBoard(this.board) });
-    return true;
   }
 
   async useHint(): Promise<number | null> {

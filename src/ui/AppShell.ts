@@ -678,12 +678,22 @@ export class AppShell {
     requestAnimationFrame(() => {
       const scrollWrap = this.homeScreenEl.querySelector<HTMLElement>('.path-scroll');
       const activeDisc = this.homeScreenEl.querySelector<HTMLElement>('.path-disc.is-active');
-      if (scrollWrap && activeDisc) {
-        const targetTop = Math.max(
-          0,
-          activeDisc.offsetTop - scrollWrap.clientHeight * 0.56,
-        );
-        scrollWrap.scrollTop = targetTop;
+      const activeWrap = activeDisc?.closest<HTMLElement>('.path-node-wrap');
+      if (scrollWrap && activeWrap) {
+        const scrollRect = scrollWrap.getBoundingClientRect();
+        const nodeRect = activeWrap.getBoundingClientRect();
+        if (scrollRect.height > 0 && nodeRect.height > 0) {
+          const offsetFromContentTop = nodeRect.top - scrollRect.top + scrollWrap.scrollTop;
+          scrollWrap.scrollTop = Math.max(
+            0,
+            offsetFromContentTop - scrollWrap.clientHeight * 0.56 + nodeRect.height * 0.5,
+          );
+        } else {
+          scrollWrap.scrollTop = Math.max(
+            0,
+            activeWrap.offsetTop - scrollWrap.clientHeight * 0.56,
+          );
+        }
       }
     });
   }

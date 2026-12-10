@@ -663,4 +663,123 @@ describe('GameSession', () => {
     expect(dailyState.levelDef.dailyDate).toBe('2026-12-10');
     expect(dailyState.isBreakthroughTrial).toBe(false);
   });
+
+  it('preserves Levels 1-4 interstitial grace period in advanceToNextLevel and skips Daily Challenges', () => {
+    const { session, ads } = makeHarness({
+      progress: { ...createInitialProgress('vi'), highestLevel: 1 },
+    });
+    const interstitialSpy = vi.spyOn(ads, 'maybeShowInterstitial');
+
+    // Clear Levels 1..4 cleanly so levelsSinceLastAd >= 3 when reaching Level 4 completion
+    for (const lvl of [1, 2, 3, 4]) {
+      session.startCustomBoard({
+        id: lvl,
+        seed: lvl,
+        board: { rows: 3, cols: 3, tiles: [makeTile({ id: 1, row: 0, col: 0, dir: 'up' })] },
+      });
+      session.tapTile(1);
+    }
+
+    expect(session.getProgress().highestLevel).toBe(5);
+    session.advanceToNextLevel(500_000);
+    // Must evaluate completed levelId 4 (< 5), NOT highestLevel 5, so 0 interstitials fire after Level 4
+    expect(interstitialSpy).toHaveBeenCalledTimes(1);
+    expect(interstitialSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ levelId: 4 }),
+    );
+    expect(interstitialSpy).toHaveLastReturnedWith(false);
+    expect(session.getState().levelDef.id).toBe(5);
+
+    // Completing Daily Challenge must not fire interstitial on advanceToNextLevel
+    interstitialSpy.mockClear();
+    session.startCustomBoard({
+      id: 0,
+      seed: 99,
+      isDaily: true,
+      dailyDate: '2026-12-10',
+      board: { rows: 3, cols: 3, tiles: [makeTile({ id: 1, row: 0, col: 0, dir: 'up' })] },
+    });
+    session.tapTile(1);
+    session.advanceToNextLevel(800_000);
+    expect(interstitialSpy).not.toHaveBeenCalled();
+  });
+
+  it('aborts rewarded useUndo without mutating state if status transitions to won/lost mid-ad and blocks concurrent calls', async () => {
+    let resolveAd!: (res: { rewarded: boolean }) => void;
+    const ads = new AdService({
+      isNative: () => false,
+      webRewardedHandler: () =>
+        new Promise<{ rewarded: boolean }>((resolve) => {
+          resolveAd = resolve;
+        }),
+    });
+    const session = new GameSession({
+      ads,
+      audio: new AudioEngine(false),
+      haptics: new HapticsService({ enabled: false, isNative: () => false }),
+      initialProgress: createInitialProgress('vi'),
+    });
+
+    // Case 1: status transitions to 'won' while awaiting rewarded undo
+    session.startCustomBoard({
+      id: 1,
+      seed: 1,
+      board: {
+        rows: 3,
+        cols: 3,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+        ],
+      },
+    });
+    // Exhaust free undo first
+    session.tapTile(1);
+    expect(await session.useUndo()).toBe(true);
+    expect(session.getState().freeUndosLeft).toBe(0);
+
+    // Clear tile 1 again -> 1 tile left, start rewarded undo
+    session.tapTile(1);
+    const pendingUndoWon = session.useUndo();
+    // Concurrent call while ad in flight must return false immediately
+    expect(await session.useUndo()).toBe(false);
+
+    // Player finishes board while ad was pending -> status === 'won'
+    session.tapTile(2);
+    expect(session.getState().status).toBe('won');
+
+    resolveAd({ rewarded: true });
+    expect(await pendingUndoWon).toBe(false);
+    expect(session.getState().status).toBe('won');
+    expect(session.getState().board.tiles).toHaveLength(0);
+
+    // Case 2: status transitions to 'lost' while awaiting rewarded undo
+    session.startCustomBoard({
+      id: 2,
+      seed: 2,
+      board: {
+        rows: 3,
+        cols: 3,
+        tiles: [
+          makeTile({ id: 1, row: 0, col: 0, dir: 'up' }),
+          makeTile({ id: 2, row: 0, col: 1, dir: 'up' }),
+          makeTile({ id: 3, row: 1, col: 1, dir: 'up' }), // blocked by 2
+        ],
+      },
+    });
+    session.tapTile(1);
+    expect(await session.useUndo()).toBe(true);
+    session.tapTile(1);
+
+    const pendingUndoLost = session.useUndo();
+    session.tapTile(3);
+    session.tapTile(3);
+    session.tapTile(3);
+    expect(session.getState().status).toBe('lost');
+
+    resolveAd({ rewarded: true });
+    expect(await pendingUndoLost).toBe(false);
+    expect(session.getState().status).toBe('lost');
+    expect(session.getState().board.tiles).toHaveLength(2);
+  });
 });
