@@ -241,8 +241,8 @@ function disposeObjectSubtree(root: THREE.Object3D): void {
       obj.dispose();
     }
     if (obj instanceof THREE.Sprite) {
-      obj.geometry?.dispose();
       obj.material?.dispose();
+      return;
     }
     if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
       obj.geometry?.dispose();
@@ -508,6 +508,7 @@ export class ThreeGameRenderer {
   private currentBoardRows = 4;
   private currentBoardCols = 4;
   private currentExitDist = 6.4;
+  private currentViewportAspect = 390 / 844;
   private cameraBasePos = new THREE.Vector3(9.5, 11.2, 13.5);
   private cameraTarget = new THREE.Vector3(0, -0.15, 0);
 
@@ -1223,9 +1224,13 @@ export class ThreeGameRenderer {
   }
 
   private getBossTargetCoords(): { x: number; y: number; z: number } {
+    const clampedY =
+      this.currentViewportAspect > 1.2
+        ? Math.max(2.35, 3.8 - (this.currentViewportAspect - 1.2) * 2.5)
+        : 3.8;
     return {
       x: 0,
-      y: 3.8,
+      y: clampedY,
       z: -this.getAltarRadius() - 1.4,
     };
   }
@@ -1382,6 +1387,7 @@ export class ThreeGameRenderer {
     );
 
     this.currentExitDist = metrics.exitDist;
+    this.currentViewportAspect = width / height;
 
     this.camera.aspect = width / height;
     this.camera.far = metrics.cameraFar;
@@ -1416,6 +1422,7 @@ export class ThreeGameRenderer {
 
     this.camera.position.copy(this.cameraBasePos);
     this.camera.lookAt(this.cameraTarget);
+    this.rescaleBiomeAndBoss();
   }
 
   private handleResize(): void {
@@ -2072,6 +2079,9 @@ export class ThreeGameRenderer {
    * from the altar rim to converge on the Spirit Guardian, shattering it in a golden lotus burst.
    */
   playBossDefeatFinale(onComplete?: () => void): void {
+    if (this.bossFinaleActive) {
+      this.finishBossFinale();
+    }
     if (!this.renderer || !this.scene) {
       onComplete?.();
       return;
@@ -2117,6 +2127,7 @@ export class ThreeGameRenderer {
     if (!this.bossFinaleShattered) {
       this.bossFinaleShattered = true;
       this.bossShattered = true;
+      this.bossOpacity = 0;
       if (this.spiritGuardian) {
         this.spiritGuardian.root.visible = false;
       }
@@ -2134,6 +2145,7 @@ export class ThreeGameRenderer {
   private triggerBossShatterBurst(): void {
     this.bossFinaleShattered = true;
     this.bossShattered = true;
+    this.bossOpacity = 0;
     if (this.spiritGuardian) {
       this.spiritGuardian.root.visible = false;
     }

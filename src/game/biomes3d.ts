@@ -229,11 +229,11 @@ function buildJadeBiome(
     side: THREE.DoubleSide,
   });
 
-  // Flanking floating bamboo ledges (radius >= 5.7 on 4x4 reference)
+  // Flanking floating bamboo ledges tucked cleanly inside 390x844 camera frustum
   const ledges = [
-    { x: -5.3, y: -0.35, z: -2.6, r: 1.55, h: 2.8, stalks: 5 },
-    { x: -3.2, y: -0.1, z: -5.2, r: 1.35, h: 2.4, stalks: 4 },
-    { x: 4.9, y: -0.5, z: -3.3, r: 1.45, h: 2.6, stalks: 4 },
+    { x: -4.85, y: -0.35, z: -1.65, r: 1.18, h: 2.6, stalks: 5 },
+    { x: -3.0, y: -0.1, z: -4.45, r: 1.22, h: 2.3, stalks: 4 },
+    { x: 1.65, y: -0.45, z: -4.75, r: 1.12, h: 2.5, stalks: 4 },
   ];
 
   const leafShape = createLeafShape();
@@ -303,10 +303,10 @@ function buildJadeBiome(
   for (let i = 0; i < 18; i += 1) {
     const m = new THREE.Mesh(leafGeo, flakeMat);
     m.scale.setScalar(0.85 + (i % 3) * 0.25);
-    const arcAngle = -Math.PI * 1.08 + (i / 17) * Math.PI * 1.05;
-    const rad = 5.5 + (i % 4) * 0.65;
+    const arcAngle = -2.85 + (i / 17) * 1.55;
+    const rad = 4.95 + (i % 4) * 0.35;
     const fx = Math.cos(arcAngle) * rad;
-    const fy = 0.6 + (i % 5) * 0.85;
+    const fy = 0.6 + (i % 5) * 0.72;
     const fz = Math.sin(arcAngle) * rad;
     m.position.set(fx, fy, fz);
     group.add(m);
@@ -378,12 +378,12 @@ function buildAzureBiome(
     opacity: 0.56,
   });
 
-  // Tiered slate-blue cliff ledges
+  // Tiered slate-blue cliff ledges balanced in 390x844 camera view
   const cliffs = [
-    { x: -5.4, y: 0.1, z: -2.4, r: 1.8, h: 3.4 },
-    { x: -3.1, y: 0.65, z: -5.5, r: 2.0, h: 4.1 },
-    { x: 4.6, y: 0.25, z: -3.6, r: 1.85, h: 3.6 },
-    { x: -6.1, y: -0.7, z: 0.8, r: 1.4, h: 2.3 },
+    { x: -4.85, y: 0.1, z: -1.65, r: 1.2, h: 3.2 },
+    { x: -2.9, y: 0.55, z: -4.6, r: 1.45, h: 3.9 },
+    { x: 1.6, y: 0.2, z: -4.85, r: 1.25, h: 3.4 },
+    { x: -4.95, y: -0.7, z: 0.1, r: 1.1, h: 2.2 },
   ];
   for (const c of cliffs) {
     const crag = createRockyCrag(c.r, c.h, cliffMat);
@@ -393,10 +393,10 @@ function buildAzureBiome(
 
   // 4 sculpted stone lantern pillars
   const lanternCoords = [
-    { x: -5.4, y: 0.15, z: -2.1 },
-    { x: -3.5, y: 0.68, z: -4.8 },
-    { x: 4.6, y: 0.28, z: -3.5 },
-    { x: -5.6, y: -0.65, z: 1.1 },
+    { x: -4.7, y: 0.14, z: -1.4 },
+    { x: -3.1, y: 0.58, z: -4.25 },
+    { x: 1.6, y: 0.24, z: -4.65 },
+    { x: -4.75, y: -0.65, z: 0.2 },
   ];
   for (const lc of lanternCoords) {
     const tower = createLanternTower(lanternStoneMat, glowMat, lanternRoofMat, goldMat, 1.75);
@@ -407,8 +407,8 @@ function buildAzureBiome(
   // Translucent shimmering waterfall ribbon strips cascading downward
   const waterfalls: Array<{ mesh: THREE.Mesh; foam: THREE.Mesh; phase: number }> = [];
   const wfConfigs = [
-    { x: -3.1, y: 0.55, z: -4.9, ry: 0.48, w: 0.85, h: 3.6 },
-    { x: 4.6, y: 0.18, z: -3.3, ry: -0.65, w: 0.72, h: 3.2 },
+    { x: -2.6, y: 0.45, z: -4.15, ry: 0.48, w: 0.82, h: 3.4 },
+    { x: 1.25, y: 0.14, z: -4.3, ry: -0.55, w: 0.7, h: 3.1 },
   ];
   for (let i = 0; i < wfConfigs.length; i += 1) {
     const wf = wfConfigs[i];
@@ -477,36 +477,36 @@ function buildGoldBiome(
   }, true);
 
   // Two miniature tiered curved-roof gilded pagodas on flanking floating crags
-  const leftCrag = createRockyCrag(1.9, 3.3, cragMat);
-  leftCrag.position.set(-4.8, 0.25, -3.4);
+  const leftCrag = createRockyCrag(1.3, 3.1, cragMat);
+  leftCrag.position.set(-4.65, 0.25, -2.1);
   group.add(leftCrag);
 
-  const leftPagoda = createPagoda(wallMat, wallMat, roofGoldMat, trimGoldMat, 1.08);
-  leftPagoda.position.set(-4.8, 0.28, -3.4);
-  leftPagoda.rotation.y = 0.45;
+  const leftPagoda = createPagoda(wallMat, wallMat, roofGoldMat, trimGoldMat, 1.05);
+  leftPagoda.position.set(-4.65, 0.28, -2.1);
+  leftPagoda.rotation.y = 0.55;
   group.add(leftPagoda);
 
-  const rightCrag = createRockyCrag(1.65, 2.9, cragMat);
-  rightCrag.position.set(4.9, -0.1, -3.2);
+  const rightCrag = createRockyCrag(1.25, 2.7, cragMat);
+  rightCrag.position.set(1.65, -0.1, -4.75);
   group.add(rightCrag);
 
-  const rightPagoda = createPagoda(wallMat, wallMat, roofGoldMat, trimGoldMat, 0.92);
-  rightPagoda.position.set(4.9, -0.08, -3.2);
-  rightPagoda.rotation.y = -0.5;
+  const rightPagoda = createPagoda(wallMat, wallMat, roofGoldMat, trimGoldMat, 0.9);
+  rightPagoda.position.set(1.65, -0.08, -4.75);
+  rightPagoda.rotation.y = -0.25;
   group.add(rightPagoda);
 
   // Large tilted rotating brushed-gold Golden Halo Ring orbiting gracefully around the altar
   const haloPivot = new THREE.Group();
   // Tilt along screen-right axis so front-bottom dips under altar & back rises behind altar
-  haloPivot.rotation.set(0.32, 0.45, -0.24);
-  haloPivot.position.y = 0.22;
+  haloPivot.rotation.set(0.28, 0.45, -0.22);
+  haloPivot.position.y = 0.2;
 
   const haloSpinner = new THREE.Group();
-  const mainHalo = new THREE.Mesh(new THREE.TorusGeometry(5.75, 0.095, 14, 72), trimGoldMat);
+  const mainHalo = new THREE.Mesh(new THREE.TorusGeometry(5.1, 0.09, 14, 72), trimGoldMat);
   mainHalo.rotation.x = Math.PI / 2;
   haloSpinner.add(mainHalo);
 
-  const innerFiligree = new THREE.Mesh(new THREE.TorusGeometry(5.52, 0.028, 8, 72), roofGoldMat);
+  const innerFiligree = new THREE.Mesh(new THREE.TorusGeometry(4.88, 0.028, 8, 72), roofGoldMat);
   innerFiligree.rotation.x = Math.PI / 2;
   haloSpinner.add(innerFiligree);
 
@@ -514,7 +514,7 @@ function buildGoldBiome(
   for (let i = 0; i < 8; i += 1) {
     const a = (i / 8) * Math.PI * 2;
     const bead = new THREE.Mesh(beadGeo, jadeBeadMat);
-    bead.position.set(Math.cos(a) * 5.75, 0, Math.sin(a) * 5.75);
+    bead.position.set(Math.cos(a) * 5.1, 0, Math.sin(a) * 5.1);
     haloSpinner.add(bead);
   }
 
@@ -565,19 +565,19 @@ function buildVioletBiome(
     roughness: 0.28,
   });
 
-  // 6 floating faceted translucent amethyst crystal spires orbiting slowly at varied heights
+  // 6 floating faceted translucent amethyst crystal spires orbiting slowly inside 390x844 frustum
   const crystalOrbitPivot = new THREE.Group();
   const crystals: Array<{ holder: THREE.Group; baseY: number; phase: number; spin: number }> = [];
-  const angles = [-2.6, -2.15, -1.75, -1.25, -0.75, 2.75];
+  const angles = [-2.95, -2.55, -2.2, -1.85, -1.48, -1.15];
   for (let i = 0; i < 6; i += 1) {
     const a = angles[i];
-    const r = 5.75 + (i % 3) * 0.55;
-    const baseY = -0.25 + (i % 4) * 0.65;
+    const r = 4.95 + (i % 3) * 0.25;
+    const baseY = -0.2 + (i % 4) * 0.55;
     const holder = new THREE.Group();
     holder.position.set(Math.cos(a) * r, baseY, Math.sin(a) * r);
 
-    const h = 1.35 + (i % 3) * 0.48;
-    const rad = 0.34 + (i % 2) * 0.12;
+    const h = 1.25 + (i % 3) * 0.42;
+    const rad = 0.32 + (i % 2) * 0.1;
     const body = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.75, rad, h, 6), crystalMat);
     body.castShadow = true;
     holder.add(body);
@@ -596,24 +596,24 @@ function buildVioletBiome(
   }
   group.add(crystalOrbitPivot);
 
-  // Twin pale crescent / pearl moons in the distant twilight sky
-  const pearlMoon = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 24), pearlMoonMat);
-  pearlMoon.position.set(-6.2, 5.4, -14.5);
+  // Twin pale crescent / pearl moons framed inside fogNear & upper-center sky
+  const pearlMoon = new THREE.Mesh(new THREE.SphereGeometry(0.78, 24, 24), pearlMoonMat);
+  pearlMoon.position.set(-5.6, 3.25, -6.7);
   group.add(pearlMoon);
 
   const crescentShape = new THREE.Shape();
-  crescentShape.absarc(0, 0, 1.35, -Math.PI * 0.45, Math.PI * 0.45, false);
-  crescentShape.absarc(0.55, 0, 1.05, Math.PI * 0.42, -Math.PI * 0.42, true);
+  crescentShape.absarc(0, 0, 0.95, -Math.PI * 0.45, Math.PI * 0.45, false);
+  crescentShape.absarc(0.38, 0, 0.74, Math.PI * 0.42, -Math.PI * 0.42, true);
   const crescentGeo = new THREE.ExtrudeGeometry(crescentShape, {
-    depth: 0.18,
+    depth: 0.14,
     bevelEnabled: true,
-    bevelThickness: 0.04,
-    bevelSize: 0.04,
+    bevelThickness: 0.03,
+    bevelSize: 0.03,
     bevelSegments: 2,
     curveSegments: 24,
   });
   const crescentMoon = new THREE.Mesh(crescentGeo, crescentMoonMat);
-  crescentMoon.position.set(-3.1, 6.2, -16.2);
+  crescentMoon.position.set(-3.8, 3.75, -7.7);
   crescentMoon.rotation.set(0.1, 0.52, -0.35);
   group.add(crescentMoon);
 
@@ -671,10 +671,10 @@ function buildCrimsonBiome(
 
   // Dramatic volcanic basalt spires with warm magma-amber fissure rings
   const spires = [
-    { x: -5.4, y: -0.1, z: -2.8, r: 1.15, h: 3.7 },
-    { x: -3.2, y: 0.2, z: -5.5, r: 1.35, h: 4.4 },
-    { x: 4.5, y: 0.0, z: -3.9, r: 1.2, h: 3.9 },
-    { x: 2.1, y: -0.3, z: -5.9, r: 1.05, h: 3.1 },
+    { x: -4.85, y: -0.1, z: -2.0, r: 1.05, h: 3.4 },
+    { x: -2.85, y: 0.2, z: -4.75, r: 1.2, h: 4.0 },
+    { x: 1.4, y: 0.0, z: -4.85, r: 1.1, h: 3.5 },
+    { x: -0.7, y: -0.25, z: -5.0, r: 0.98, h: 2.9 },
   ];
   for (let i = 0; i < spires.length; i += 1) {
     const sp = spires[i];
@@ -695,17 +695,17 @@ function buildCrimsonBiome(
 
   // 4 tall lacquer-and-gold flame lantern towers
   const towers = [
-    { x: -5.6, y: -0.35, z: 0.6 },
-    { x: -4.2, y: -0.15, z: -4.2 },
-    { x: 3.7, y: -0.25, z: -4.5 },
-    { x: 5.5, y: -0.4, z: -1.9 },
+    { x: -4.85, y: -0.35, z: -0.2 },
+    { x: -3.8, y: -0.15, z: -3.65 },
+    { x: 0.45, y: -0.25, z: -4.9 },
+    { x: 1.95, y: -0.4, z: -4.4 },
   ];
   for (const t of towers) {
-    const crag = createRockyCrag(0.95, 2.2, basaltMat);
+    const crag = createRockyCrag(0.88, 2.0, basaltMat);
     crag.position.set(t.x, t.y, t.z);
     group.add(crag);
 
-    const tower = createLanternTower(lacquerMat, flameGlowMat, lacquerMat, goldMat, 2.15);
+    const tower = createLanternTower(lacquerMat, flameGlowMat, lacquerMat, goldMat, 2.0);
     tower.position.set(t.x, t.y + 0.05, t.z);
     group.add(tower);
   }
@@ -718,8 +718,8 @@ function buildCrimsonBiome(
   group.add(emberInst);
 
   const embers = Array.from({ length: emberCount }, (_, idx) => {
-    const a = -Math.PI * 0.15 - (idx / emberCount) * Math.PI * 1.1;
-    const r = 5.65 + (idx % 4) * 0.45;
+    const a = -2.95 + (idx / emberCount) * 1.75;
+    const r = 4.9 + (idx % 4) * 0.28;
     return {
       r,
       angle: a,
@@ -781,60 +781,60 @@ function buildIndigoBiome(
 
   // Dual counter-rotating antique-bronze Armillary / Astrolabe Rings tilted around floating island
   const outerRingPivot = new THREE.Group();
-  outerRingPivot.rotation.set(0.36, 0.3, -0.26);
-  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(6.0, 0.08, 12, 72), bronzeMat);
+  outerRingPivot.rotation.set(0.32, 0.3, -0.24);
+  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(5.25, 0.075, 12, 72), bronzeMat);
   outerRing.rotation.x = Math.PI / 2;
   outerRingPivot.add(outerRing);
 
-  const tickGeo = new THREE.BoxGeometry(0.08, 0.16, 0.18);
+  const tickGeo = new THREE.BoxGeometry(0.08, 0.15, 0.16);
   for (let i = 0; i < 12; i += 1) {
     const a = (i / 12) * Math.PI * 2;
     const tick = new THREE.Mesh(tickGeo, bronzeMat);
-    tick.position.set(Math.cos(a) * 6.0, 0, Math.sin(a) * 6.0);
+    tick.position.set(Math.cos(a) * 5.25, 0, Math.sin(a) * 5.25);
     tick.rotation.y = -a;
     outerRingPivot.add(tick);
   }
   group.add(outerRingPivot);
 
   const innerRingPivot = new THREE.Group();
-  innerRingPivot.rotation.set(0.28, -0.55, 0.3);
-  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(5.65, 0.06, 10, 64), bronzeMat);
+  innerRingPivot.rotation.set(0.26, -0.55, 0.28);
+  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(4.95, 0.055, 10, 64), bronzeMat);
   innerRing.rotation.x = Math.PI / 2;
   innerRingPivot.add(innerRing);
   group.add(innerRingPivot);
 
   // Subtle flanking indigo astral stone monoliths
   const monolithCoords = [
-    { x: -5.3, y: 0.1, z: -3.2 },
-    { x: -2.8, y: 0.35, z: -5.6 },
-    { x: 4.8, y: 0.0, z: -3.6 },
+    { x: -4.75, y: 0.1, z: -2.1 },
+    { x: -2.65, y: 0.35, z: -4.85 },
+    { x: 1.6, y: 0.0, z: -4.7 },
   ];
   for (let i = 0; i < monolithCoords.length; i += 1) {
     const mc = monolithCoords[i];
-    const crag = createRockyCrag(1.15, 2.3, indigoStoneMat);
+    const crag = createRockyCrag(1.05, 2.1, indigoStoneMat);
     crag.position.set(mc.x, mc.y, mc.z);
     group.add(crag);
 
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.9, 0.24), indigoStoneMat);
-    pillar.position.set(mc.x, mc.y + 0.95, mc.z);
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.8, 0.22), indigoStoneMat);
+    pillar.position.set(mc.x, mc.y + 0.9, mc.z);
     pillar.rotation.y = i * 0.6;
     pillar.castShadow = true;
     group.add(pillar);
   }
 
-  // Shimmering distant starlight specks
+  // Shimmering distant starlight specks framed cleanly inside fogNear and mobile sky
   const starCount = 36;
-  const starGeo = new THREE.OctahedronGeometry(0.075, 0);
+  const starGeo = new THREE.OctahedronGeometry(0.065, 0);
   const starInst = new THREE.InstancedMesh(starGeo, starMat, starCount);
   starInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   group.add(starInst);
 
   const stars = Array.from({ length: starCount }, (_, i) => ({
-    x: -9.5 + (i % 9) * 2.35,
-    y: 1.4 + (i % 5) * 1.15,
-    z: -9.5 - Math.floor(i / 9) * 2.1,
+    x: -6.4 + (i % 9) * 0.68,
+    y: 1.9 + (i % 5) * 0.52,
+    z: -5.8 - Math.floor(i / 9) * 0.72,
     phase: i * 0.83,
-    scale: 0.7 + (i % 3) * 0.35,
+    scale: 0.65 + (i % 3) * 0.3,
   }));
 
   const dummyPos = new THREE.Vector3();
@@ -889,13 +889,13 @@ function buildCelestialBiome(
     side: THREE.DoubleSide,
   });
 
-  // Twin symmetrical white-marble celestial archways flanking the upper rim
+  // Twin symmetrical white-marble celestial archways framing the upper rim in camera view
   const archConfigs = [
-    { x: -4.9, y: 0.0, z: -3.2, ry: 0.62 },
-    { x: 4.5, y: 0.0, z: -3.8, ry: -0.45 },
+    { x: -4.65, y: 0.0, z: -2.0, ry: 0.72 },
+    { x: 1.55, y: 0.0, z: -4.8, ry: -0.18 },
   ];
   for (const ac of archConfigs) {
-    const crag = createRockyCrag(1.75, 3.0, marbleMat, jadeInlayMat);
+    const crag = createRockyCrag(1.28, 3.0, marbleMat, jadeInlayMat);
     crag.position.set(ac.x, ac.y, ac.z);
     group.add(crag);
 
@@ -944,10 +944,10 @@ function buildCelestialBiome(
   for (let i = 0; i < 20; i += 1) {
     const m = new THREE.Mesh(petalGeo, petalMat);
     m.scale.setScalar(0.32 + (i % 3) * 0.1);
-    const arcAngle = -Math.PI * 1.1 + (i / 19) * Math.PI * 1.1;
-    const rad = 5.45 + (i % 4) * 0.6;
+    const arcAngle = -2.95 + (i / 19) * 1.7;
+    const rad = 4.9 + (i % 4) * 0.3;
     const px = Math.cos(arcAngle) * rad;
-    const py = 0.4 + (i % 4) * 1.1;
+    const py = 0.4 + (i % 4) * 0.95;
     const pz = Math.sin(arcAngle) * rad;
     m.position.set(px, py, pz);
     group.add(m);
@@ -1004,22 +1004,22 @@ function buildPrismaticBiome(
     roughness: 0.28,
   });
 
-  // Sculpted blooming golden-ivory lotus pedestal rim around base of altar (radius >= 5.65)
+  // Sculpted blooming golden-ivory lotus pedestal rim around base of altar
   const petalGeo = createLotusPetalGeometry();
   const petalCount = 12;
   for (let i = 0; i < petalCount; i += 1) {
     const a = (i / petalCount) * Math.PI * 2;
     const petalPivot = new THREE.Group();
-    petalPivot.position.set(Math.cos(a) * 5.65, -0.45, Math.sin(a) * 5.65);
+    petalPivot.position.set(Math.cos(a) * 4.95, -0.45, Math.sin(a) * 4.95);
     petalPivot.rotation.y = -a + Math.PI / 2;
 
     const outerPetal = new THREE.Mesh(petalGeo, lotusMat);
-    outerPetal.scale.set(2.2, 1.9, 1.5);
+    outerPetal.scale.set(2.0, 1.75, 1.4);
     outerPetal.rotation.x = 1.05;
     petalPivot.add(outerPetal);
 
     const goldRimPetal = new THREE.Mesh(petalGeo, goldCrownMat);
-    goldRimPetal.scale.set(1.5, 1.4, 1.1);
+    goldRimPetal.scale.set(1.4, 1.3, 1.05);
     goldRimPetal.rotation.x = 0.78;
     goldRimPetal.position.y = 0.08;
     petalPivot.add(goldRimPetal);
@@ -1029,25 +1029,25 @@ function buildPrismaticBiome(
 
   // Grand triple-ring glowing Celestial Astrolabe Crown hovering behind the altar
   const crownRoot = new THREE.Group();
-  crownRoot.position.set(-2.6, 3.15, -5.85);
+  crownRoot.position.set(-3.6, 3.05, -5.6);
 
-  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.06, 12, 48), goldCrownMat);
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.05, 12, 42), goldCrownMat);
-  const ring3 = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.045, 10, 36), ivoryMat);
-  const coreOrb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 20), pearlOrbMat);
+  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.055, 12, 48), goldCrownMat);
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.048, 12, 42), goldCrownMat);
+  const ring3 = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.042, 10, 36), ivoryMat);
+  const coreOrb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 20), pearlOrbMat);
   crownRoot.add(ring1, ring2, ring3, coreOrb);
   group.add(crownRoot);
 
-  // Subtle pearlescent aurora ribbons high in the sky
+  // Subtle pearlescent aurora ribbons inside fogNear & upper-center sky
   const auroraColors = [0x9fe3c8, 0xf2d99b, 0xcab2eb];
   const auroraRibbons: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; baseY: number }> = [];
   for (let i = 0; i < 3; i += 1) {
-    const geo = new THREE.PlaneGeometry(9.5, 1.75, 18, 2);
+    const geo = new THREE.PlaneGeometry(6.2, 1.05, 18, 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let v = 0; v < pos.count; v += 1) {
       const px = pos.getX(v);
-      pos.setZ(v, Math.sin(px * 0.55 + i) * 0.7);
-      pos.setY(v, pos.getY(v) + Math.cos(px * 0.4 + i) * 0.25);
+      pos.setZ(v, Math.sin(px * 0.55 + i) * 0.45);
+      pos.setY(v, pos.getY(v) + Math.cos(px * 0.4 + i) * 0.18);
     }
     geo.computeVertexNormals();
     const mat = new THREE.MeshBasicMaterial({
@@ -1059,15 +1059,15 @@ function buildPrismaticBiome(
       side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    const baseY = 5.4 + i * 0.95;
-    mesh.position.set(-1.5 + i * 1.9, baseY, -13.5 - i * 1.2);
-    mesh.rotation.y = 0.45 - i * 0.14;
+    const baseY = 3.25 + i * 0.42;
+    mesh.position.set(-5.6 + i * 1.1, baseY, -6.8 - i * 0.6);
+    mesh.rotation.y = 0.52 - i * 0.1;
     group.add(mesh);
     auroraRibbons.push({ mesh, mat, phase: i * 1.4, baseY });
   }
 
   animators.push((dt, elapsed) => {
-    crownRoot.position.y = 3.15 + Math.sin(elapsed * 1.2) * 0.15;
+    crownRoot.position.y = 3.05 + Math.sin(elapsed * 1.2) * 0.15;
     ring1.rotation.x += dt * 0.42;
     ring1.rotation.y += dt * 0.25;
     ring2.rotation.y -= dt * 0.55;

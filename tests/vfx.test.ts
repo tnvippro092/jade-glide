@@ -348,7 +348,7 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     });
     class MockAudioContext {
       currentTime = 0;
-      sampleRate = 22050;
+      sampleRate = 0;
       state = 'running';
       destination = {};
       resume = vi.fn(async () => {});
@@ -438,6 +438,15 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
       expect(biomeGroup.children.length).toBeGreaterThan(0);
       expect(animators.length).toBeGreaterThan(0);
       animators.forEach((fn) => fn(0.016, 1.2));
+
+      // Verify all top-level biome landmarks stay inside 390x844 fogNear (44.33 from camera at ~(16.1, 22.5, 23.9))
+      biomeGroup.updateMatrixWorld(true);
+      const camPos = new THREE.Vector3(16.1, 22.49, 23.87);
+      const tmp = new THREE.Vector3();
+      for (const child of biomeGroup.children) {
+        child.getWorldPosition(tmp);
+        expect(tmp.distanceTo(camPos)).toBeLessThan(44.3);
+      }
     }
 
     const rig = createSpiritGuardianRig({ porcelainVeinTex: null, brushedGoldTex: null });
@@ -457,6 +466,58 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     bladeMat.dispose();
     goldMat.dispose();
     auraMat.dispose();
+  });
+
+  it('keeps Spirit Guardian hidden after skipBossFinale() or shatter on subsequent frame ticks and clamps wide-aspect Y', () => {
+    const renderer = new ThreeGameRenderer();
+    const internal = renderer as unknown as {
+      renderer: unknown;
+      scene: THREE.Scene;
+      spiritGuardian: ReturnType<typeof createSpiritGuardianRig>;
+      currentViewportAspect: number;
+      getBossTargetCoords: () => { x: number; y: number; z: number };
+      updateBossAndFinale: (dt: number) => void;
+    };
+
+    const scene = new THREE.Scene();
+    const rig = createSpiritGuardianRig({ porcelainVeinTex: null, brushedGoldTex: null });
+    scene.add(rig.root);
+    const spriteMat = new THREE.SpriteMaterial();
+    const sprite = new THREE.Sprite(spriteMat);
+    const spriteGeomDisposeSpy = vi.spyOn(sprite.geometry, 'dispose');
+    scene.add(sprite);
+
+    internal.renderer = {
+      domElement: { removeEventListener: vi.fn(), remove: vi.fn() },
+      dispose: vi.fn(),
+    };
+    internal.scene = scene;
+    internal.spiritGuardian = rig;
+
+    // Landscape aspect (> 1.2) clamps guardian Y below 3.8 so horns stay below top HUD
+    internal.currentViewportAspect = 1280 / 720;
+    expect(internal.getBossTargetCoords().y).toBeLessThan(3.0);
+    internal.currentViewportAspect = 390 / 844;
+    expect(internal.getBossTargetCoords().y).toBe(3.8);
+
+    const onDone = vi.fn();
+    renderer.playBossDefeatFinale(onDone);
+    internal.updateBossAndFinale(0.016);
+    expect(rig.root.visible).toBe(true);
+
+    renderer.skipBossFinale();
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(rig.root.visible).toBe(false);
+
+    // Subsequent frame ticks must NOT pop the Spirit Guardian back into view
+    for (let i = 0; i < 10; i += 1) {
+      internal.updateBossAndFinale(0.016);
+      expect(rig.root.visible).toBe(false);
+    }
+
+    renderer.destroy();
+    expect(spriteGeomDisposeSpy).not.toHaveBeenCalled();
+    spriteGeomDisposeSpy.mockRestore();
   });
 
   it('scales fog, camera far, shadow frustum, and exit distance across portrait/desktop and 4x4/8x8 boards', () => {

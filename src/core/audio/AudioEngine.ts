@@ -216,8 +216,9 @@ export class AudioEngine {
       typeof ctx.createBufferSource === 'function' &&
       typeof ctx.createBiquadFilter === 'function'
     ) {
-      const sampleCount = Math.max(128, Math.floor(ctx.sampleRate * durationSec));
-      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const sampleRate = ctx.sampleRate || 22050;
+      const sampleCount = Math.max(128, Math.floor(sampleRate * durationSec));
+      const buffer = ctx.createBuffer(1, sampleCount, sampleRate);
       const data = buffer.getChannelData(0);
       let seed = 0x4a7b2c1d;
       for (let i = 0; i < sampleCount; i += 1) {
