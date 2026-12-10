@@ -108,6 +108,65 @@ interface PillarVisual {
   boltPositions: Float32Array;
 }
 
+export interface FramingMetrics {
+  maxSpan: number;
+  boardRadius: number;
+  altarRadius: number;
+  cameraDist: number;
+  cameraFar: number;
+  fogNear: number;
+  fogFar: number;
+  shadowHalfExtent: number;
+  shadowFar: number;
+  exitDist: number;
+}
+
+/**
+ * Pure camera, fog, directional shadow frustum, and exit-flight framing calculator
+ * scaled dynamically for any board dimensions (3x3 to 8x8) and viewport aspect ratio.
+ */
+export function computeFramingMetrics(
+  rows: number,
+  cols: number,
+  width: number,
+  height: number,
+  fovDeg = 34,
+): FramingMetrics {
+  const safeW = Math.max(1, width);
+  const safeH = Math.max(1, height);
+  const aspect = safeW / safeH;
+
+  const maxSpan = Math.max(rows, cols) * CELL_SPACING;
+  const boardRadius = maxSpan * 0.78 + 0.65;
+  const altarRadius = maxSpan * 0.5 * 1.53 + 0.52;
+
+  const halfFovY = THREE.MathUtils.degToRad(fovDeg * 0.5);
+  const tanY = Math.tan(halfFovY);
+  const tanX = tanY * aspect;
+  const effectiveTan = Math.min(tanX * 0.86, tanY * 0.72);
+  const cameraDist = (boardRadius * 1.14) / Math.max(0.08, effectiveTan);
+
+  const cameraFar = Math.max(120, cameraDist + 60);
+  const fogNear = cameraDist + boardRadius * 2.0;
+  const fogFar = fogNear + 36;
+  const shadowHalfExtent = Math.max(7.5, altarRadius + 1.8);
+  const shadowFar = Math.max(28, altarRadius * 3.5 + 10);
+  const exitDist = Math.max(6.4, maxSpan * 1.15);
+
+  return {
+    maxSpan,
+    boardRadius,
+    altarRadius,
+    cameraDist,
+    cameraFar,
+    fogNear,
+    fogFar,
+    shadowHalfExtent,
+    shadowFar,
+    exitDist,
+  };
+}
+
 function boardToWorld(
   row: number,
   col: number,
@@ -333,6 +392,7 @@ export class ThreeGameRenderer {
   private backdropGroup: THREE.Group | null = null;
   private clouds: CloudCluster[] = [];
 
+  private sunLight: THREE.DirectionalLight | null = null;
   private comboRimLight: THREE.PointLight | null = null;
   private comboLevel = 0;
   private isBreakthroughTrial = false;
@@ -359,6 +419,7 @@ export class ThreeGameRenderer {
 
   private currentBoardRows = 4;
   private currentBoardCols = 4;
+  private currentExitDist = 6.4;
   private cameraBasePos = new THREE.Vector3(9.5, 11.2, 13.5);
   private cameraTarget = new THREE.Vector3(0, -0.15, 0);
 
@@ -429,7 +490,7 @@ export class ThreeGameRenderer {
     this.skyCtx = sky.ctx;
     this.skyTexture = sky.texture;
     scene.background = sky.texture;
-    scene.fog = new THREE.Fog(this.activeTheme.fogHex, 19, 46);
+    scene.fog = new THREE.Fog(this.activeTheme.fogHex, 40, 76);
 
     // RoomEnvironment IBL for realistic brushed gold & glazed porcelain reflections
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -440,7 +501,7 @@ export class ThreeGameRenderer {
     envScene.dispose();
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 120);
     this.camera = camera;
 
     this.setupLighting(scene);
@@ -489,6 +550,7 @@ export class ThreeGameRenderer {
     sun.shadow.normalBias = 0.025;
     sun.shadow.radius = 2.4;
     scene.add(sun);
+    this.sunLight = sun;
 
     const rim = new THREE.DirectionalLight(0xffe9bf, 0.58);
     rim.position.set(-6.5, 5.2, -7.2);
@@ -1073,28 +1135,43 @@ export class ThreeGameRenderer {
     const canvas = this.renderer.domElement;
     const width = Math.max(1, canvas.clientWidth || 390);
     const height = Math.max(1, canvas.clientHeight || 844);
-    const aspect = width / height;
+    const metrics = computeFramingMetrics(
+      this.currentBoardRows,
+      this.currentBoardCols,
+      width,
+      height,
+      this.camera.fov,
+    );
 
-    this.camera.aspect = aspect;
+    this.currentExitDist = metrics.exitDist;
+
+    this.camera.aspect = width / height;
+    this.camera.far = metrics.cameraFar;
     this.camera.updateProjectionMatrix();
 
-    const maxSpan = Math.max(this.currentBoardRows, this.currentBoardCols) * CELL_SPACING;
-    const boardRadius = maxSpan * 0.78 + 0.65;
+    if (this.scene?.fog instanceof THREE.Fog) {
+      this.scene.fog.near = metrics.fogNear;
+      this.scene.fog.far = metrics.fogFar;
+    }
 
-    const halfFovY = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
-    const tanY = Math.tan(halfFovY);
-    const tanX = tanY * aspect;
-    const effectiveTan = Math.min(tanX * 0.86, tanY * 0.72);
-    const dist = (boardRadius * 1.14) / Math.max(0.08, effectiveTan);
+    if (this.sunLight) {
+      const sCam = this.sunLight.shadow.camera;
+      sCam.left = -metrics.shadowHalfExtent;
+      sCam.right = metrics.shadowHalfExtent;
+      sCam.top = metrics.shadowHalfExtent;
+      sCam.bottom = -metrics.shadowHalfExtent;
+      sCam.far = metrics.shadowFar;
+      sCam.updateProjectionMatrix();
+    }
 
     // Stylized 38° elevated isometric view matching studio concept plates
     const pitch = THREE.MathUtils.degToRad(38);
     const yaw = THREE.MathUtils.degToRad(34);
-    const horiz = dist * Math.cos(pitch);
+    const horiz = metrics.cameraDist * Math.cos(pitch);
 
     this.cameraBasePos.set(
       Math.sin(yaw) * horiz,
-      dist * Math.sin(pitch),
+      metrics.cameraDist * Math.sin(pitch),
       Math.cos(yaw) * horiz,
     );
     this.cameraTarget.set(0, -0.14, 0);
@@ -1756,7 +1833,7 @@ export class ThreeGameRenderer {
           const fp = Math.min(1, (entry.exitElapsed - anticipationSec) / flightSec);
           const easeInOut = fp * fp * (1.8 - 0.8 * fp);
           const [vx, vz] = DIRECTION_VECTORS[entry.exitDir];
-          const dist = easeInOut * 6.4;
+          const dist = easeInOut * this.currentExitDist;
           const liftY = Math.sin(Math.min(1, fp * 1.15) * Math.PI * 0.5) * 1.55 + fp * 0.8;
 
           entry.group.position.set(entry.baseX + vx * dist, liftY, entry.baseZ + vz * dist);
@@ -2124,6 +2201,7 @@ export class ThreeGameRenderer {
     this.skyCtx = null;
     this.breakthroughEmblemMesh = null;
     this.hintGroup = null;
+    this.sunLight = null;
     this.comboRimLight = null;
     this.sanctuaryGroup = null;
     this.altarGroup = null;

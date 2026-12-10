@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
+import * as THREE from 'three';
 import { VfxPool3D } from '../src/game/vfx';
-import { loadGameModels } from '../src/game/assetLoader';
-import { ThreeGameRenderer } from '../src/game/renderer3d';
+import { findNamedMeshGeometry, loadGameModels } from '../src/game/assetLoader';
+import { computeFramingMetrics, ThreeGameRenderer } from '../src/game/renderer3d';
 
 describe('VfxPool3D', () => {
   it('enforces the fixed 300-particle pool cap and recycles expired slots', () => {
@@ -173,5 +174,80 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     renderer.setComboAura(5);
     renderer.showHintHighlight(null);
     renderer.destroy();
+  });
+
+  it('scales fog, camera far, shadow frustum, and exit distance across portrait/desktop and 4x4/8x8 boards', () => {
+    const viewports = [
+      { w: 390, h: 844 },
+      { w: 360, h: 640 },
+      { w: 1280, h: 720 },
+    ];
+    const boards = [
+      { rows: 4, cols: 4 },
+      { rows: 8, cols: 8 },
+    ];
+
+    for (const vp of viewports) {
+      for (const b of boards) {
+        const m = computeFramingMetrics(b.rows, b.cols, vp.w, vp.h, 34);
+        expect(m.fogNear).toBeGreaterThan(m.cameraDist + m.boardRadius);
+        expect(m.fogFar).toBeGreaterThan(m.fogNear);
+        expect(m.cameraFar).toBeGreaterThan(m.cameraDist + 30);
+        expect(m.shadowHalfExtent).toBeGreaterThanOrEqual(m.altarRadius);
+        expect(m.exitDist).toBeGreaterThanOrEqual(m.maxSpan);
+      }
+    }
+  });
+
+  it('bakes relative child transforms and merges multi-mesh Group nodes in findNamedMeshGeometry', () => {
+    const scene = new THREE.Scene();
+    const wrapper = new THREE.Group();
+    wrapper.position.set(10, 0, 0);
+    scene.add(wrapper);
+
+    const sealRoot = new THREE.Group();
+    sealRoot.name = 'SealBlock';
+    sealRoot.position.set(2, 0, 0);
+    wrapper.add(sealRoot);
+
+    const lowerGeo = new THREE.BoxGeometry(1, 1, 1);
+    const vertCountLower = lowerGeo.attributes.position.count;
+    lowerGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(vertCountLower * 3), 3));
+    const lowerMesh = new THREE.Mesh(lowerGeo);
+    lowerMesh.name = 'SealBlock_0';
+    lowerMesh.position.set(0, 0.5, 0);
+    lowerMesh.rotation.y = Math.PI / 4;
+    sealRoot.add(lowerMesh);
+
+    const upperSubGroup = new THREE.Group();
+    upperSubGroup.position.set(0, 2.0, 0);
+    sealRoot.add(upperSubGroup);
+
+    const upperGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+    upperGeo.deleteAttribute('uv');
+    const upperMesh = new THREE.Mesh(upperGeo);
+    upperMesh.name = 'SealBlock_1';
+    upperMesh.scale.set(2, 1, 1);
+    upperSubGroup.add(upperMesh);
+
+    const merged = findNamedMeshGeometry(scene, 'SealBlock');
+    expect(merged).not.toBeNull();
+
+    // Two non-indexed BoxGeometries (36 + 36 = 72 vertices) merged cleanly
+    expect(merged!.attributes.position.count).toBe(72);
+    expect(merged!.attributes.normal.count).toBe(72);
+    expect(merged!.attributes.uv.count).toBe(72);
+
+    merged!.computeBoundingBox();
+    const box = merged!.boundingBox!;
+    // Relative to SealBlock root (x=0, y=0..2.25), ignoring wrapper(10) + sealRoot(2) offset
+    expect(box.min.y).toBeCloseTo(0, 3);
+    expect(box.max.y).toBeCloseTo(2.25, 3);
+    expect(box.min.x).toBeGreaterThan(-0.85);
+    expect(box.max.x).toBeLessThan(0.85);
+
+    lowerGeo.dispose();
+    upperGeo.dispose();
+    merged!.dispose();
   });
 });

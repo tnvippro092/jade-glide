@@ -45,6 +45,11 @@ function createChamferedSquareShape(halfSpan: number, chamfer: number): THREE.Sh
 
 function normalizePart(geom: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = geom.index ? geom.toNonIndexed() : geom.clone();
+  for (const attrName of Object.keys(g.attributes)) {
+    if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+      g.deleteAttribute(attrName);
+    }
+  }
   if (!g.attributes.normal) {
     g.computeVertexNormals();
   }
@@ -369,21 +374,46 @@ export function buildProceduralAssets(): LoadedAssets3D {
   };
 }
 
-function findNamedMeshGeometry(root: THREE.Object3D, name: CanonicalModelName): THREE.BufferGeometry | null {
-  let found: THREE.BufferGeometry | null = null;
-  root.traverse((obj) => {
-    if (found) return;
-    if (obj instanceof THREE.Mesh && (obj.name === name || obj.parent?.name === name)) {
+/**
+ * Extract and merge all mesh geometries under a named root node in a loaded scene/GLB,
+ * baking descendant transforms relative to that named root.
+ */
+export function findNamedMeshGeometry(
+  root: THREE.Object3D,
+  name: CanonicalModelName | string,
+): THREE.BufferGeometry | null {
+  root.updateMatrixWorld(true);
+  const targetNode = root.getObjectByName(name);
+  if (!targetNode) {
+    return null;
+  }
+
+  const invRootMatrix = new THREE.Matrix4().copy(targetNode.matrixWorld).invert();
+  const relMatrix = new THREE.Matrix4();
+  const bakedParts: THREE.BufferGeometry[] = [];
+
+  targetNode.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.geometry) {
       const cloned = obj.geometry.clone();
-      if (!cloned.attributes.normal) {
-        cloned.computeVertexNormals();
-      }
-      cloned.computeBoundingBox();
-      cloned.computeBoundingSphere();
-      found = cloned;
+      relMatrix.multiplyMatrices(invRootMatrix, obj.matrixWorld);
+      cloned.applyMatrix4(relMatrix);
+      bakedParts.push(cloned);
     }
   });
-  return found;
+
+  if (bakedParts.length === 0) {
+    return null;
+  }
+
+  if (bakedParts.length === 1) {
+    const single = normalizePart(bakedParts[0]);
+    bakedParts[0].dispose();
+    single.computeBoundingBox();
+    single.computeBoundingSphere();
+    return single;
+  }
+
+  return mergeProceduralParts(bakedParts);
 }
 
 function disposeTempObjectTree(root: THREE.Object3D): void {
