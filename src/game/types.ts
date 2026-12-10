@@ -32,6 +32,16 @@ export interface TileState {
   keyColor?: TileColor | null;
   /** If kind === 'seal', the seal color matched by a key tile. */
   sealColor?: TileColor | null;
+  /** Whether clearing this tile discharges Chain Lightning to double-thaw orthogonal neighbors. */
+  lightning?: boolean;
+}
+
+/** Linked twin portal pair occupying two distinct empty board cells. */
+export interface PortalPair {
+  id: number;
+  a: { row: number; col: number };
+  b: { row: number; col: number };
+  color: TileColor;
 }
 
 /** Complete grid state for an active or generated board. */
@@ -39,15 +49,25 @@ export interface BoardState {
   rows: number;
   cols: number;
   tiles: TileState[];
+  /** Optional twin portals placed on empty cells that warp exit rays. */
+  portals?: PortalPair[];
 }
 
 /** Deep-clone a BoardState so rule evaluations remain pure and immutable. */
 export function cloneBoard(board: BoardState): BoardState {
-  return {
+  const cloned: BoardState = {
     rows: board.rows,
     cols: board.cols,
     tiles: board.tiles.map((tile) => ({ ...tile })),
   };
+  if (board.portals) {
+    cloned.portals = board.portals.map((portal) => ({
+      ...portal,
+      a: { ...portal.a },
+      b: { ...portal.b },
+    }));
+  }
+  return cloned;
 }
 
 /** Generated or handcrafted puzzle level definition. */
@@ -59,6 +79,7 @@ export interface LevelDefinition {
   isDaily?: boolean;
   dailyDate?: string;
   isBreakthroughTrial?: boolean;
+  isBossStage?: boolean;
 }
 
 /** Eight major Xianxia cultivation realms (0 = Luyện Khí .. 7 = Phi Thăng). */
@@ -122,6 +143,24 @@ export interface PlayerStats {
   dailyCompletedTotal: number;
 }
 
+/** Weekly sect league tier (0 = Outer Sect .. 4 = Immortal Palace). */
+export type LeagueTierId = 0 | 1 | 2 | 3 | 4;
+
+/** Persistent weekly league ranking and pending promotion reward state. */
+export interface WeeklyLeagueProgress {
+  weekId: string;
+  tierId: LeagueTierId;
+  weeklyScore: number;
+  bestRankThisWeek: number;
+  pendingPromotionReward: {
+    fromTier: LeagueTierId;
+    toTier: LeagueTierId;
+    rank: number;
+    spiritStones: number;
+    hints: number;
+  } | null;
+}
+
 /** Persistent player save payload stored locally. */
 export interface PlayerProgress {
   schemaVersion: number;
@@ -147,4 +186,5 @@ export interface PlayerProgress {
   soundEnabled: boolean;
   hapticsEnabled: boolean;
   stats: PlayerStats;
+  weeklyLeague?: WeeklyLeagueProgress;
 }

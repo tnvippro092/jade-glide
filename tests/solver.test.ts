@@ -147,4 +147,40 @@ describe('solver', () => {
     const endBoard = replaySolution(board, solution!);
     expect(isBoardWon(endBoard)).toBe(true);
   });
+
+  it('solves a board combining Twin Portals and Chain Lightning', () => {
+    // Tile 1 (1,0) 'right' lightning:true -> ray hits portal a=(1,1) -> warps to b=(0,2) -> exits right!
+    // Clearing Tile 1 thaws Tile 2 at (2,0) (frozen:2 -> global -1 -> lightning -1 -> 0!)
+    // Tile 3 at (1,2) is blocked on 'up' by b=(0,2)? No, b is empty, Tile 3 'up' exits via b=(0,2)->a=(1,1)??
+    // Let's make Tile 3 at (2,1) 'up': ray hits a=(1,1) -> warps to b=(0,2) -> off top edge!
+    // Seal 4 at (1,2) blocks Tile 1's straight path if portal weren't there; Tile 2 is gold key that shatters Seal 4.
+    const board: BoardState = {
+      rows: 3,
+      cols: 3,
+      tiles: [
+        makeTile({ id: 1, row: 1, col: 0, dir: 'right', lightning: true }),
+        makeTile({ id: 2, row: 2, col: 0, dir: 'down', color: 'gold', frozen: 2, keyColor: 'gold' }),
+        makeTile({ id: 3, row: 2, col: 1, dir: 'up' }),
+        makeTile({ id: 4, row: 1, col: 2, dir: null, color: 'gold', kind: 'seal', sealColor: 'gold' }),
+      ],
+      portals: [
+        {
+          id: 1,
+          a: { row: 1, col: 1 },
+          b: { row: 0, col: 2 },
+          color: 'azure',
+        },
+      ],
+    };
+
+    const firstMove = findWinningMove(board);
+    expect(firstMove).toBe(1);
+
+    const solution = solveBoard(board);
+    expect(solution).not.toBeNull();
+    expect(solution![0]).toBe(1);
+
+    const endBoard = replaySolution(board, solution!);
+    expect(isBoardWon(endBoard)).toBe(true);
+  });
 });

@@ -178,4 +178,91 @@ describe('boardRules', () => {
     expect(isBoardWon(outcome.nextBoard)).toBe(false);
     expect(isDeadlocked(outcome.nextBoard)).toBe(true);
   });
+
+  it('warps exit ray through a twin portal past a blocker, guards against portal cycles, and preserves portals', () => {
+    // 4x4 board:
+    // - Tile 1 at (2,0) pointing 'right' would be blocked by Seal 2 at (2,2),
+    //   EXCEPT Portal 1 has endpoint a at (2,1) and endpoint b at (0,2)!
+    // - Stepping right from (2,0) hits a=(2,1), warps to b=(0,2), continues 'right' to (0,3) -> off board!
+    // - Tile 3 at (1,0) pointing 'down' hits (2,0) (occupied by Tile 1) before reaching a portal -> blocked.
+    const board: BoardState = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        makeTile({ id: 1, row: 2, col: 0, dir: 'right', color: 'azure' }),
+        makeTile({ id: 2, row: 2, col: 2, dir: null, color: 'gold', kind: 'seal', sealColor: 'gold' }),
+        makeTile({ id: 3, row: 1, col: 0, dir: 'down', color: 'jade' }),
+      ],
+      portals: [
+        {
+          id: 1,
+          a: { row: 2, col: 1 },
+          b: { row: 0, col: 2 },
+          color: 'violet',
+        },
+      ],
+    };
+
+    expect(isTileClearable(board, 1)).toBe(true);
+    expect(isTileClearable(board, 3)).toBe(false);
+
+    const outcome = applyTileTap(board, 1);
+    expect(outcome.status).toBe('cleared');
+    expect(outcome.usedPortalId).toBe(1);
+    expect(outcome.lightningStrikeIds).toEqual([]);
+    expect(outcome.nextBoard.portals).toEqual(board.portals);
+    expect(outcome.nextBoard.portals).not.toBe(board.portals);
+    expect(isTileClearable(outcome.nextBoard, 3)).toBe(true);
+
+    // Cycle guard: two portals chaining back onto each other must terminate without infinite loop
+    const cyclicBoard: BoardState = {
+      rows: 1,
+      cols: 5,
+      tiles: [makeTile({ id: 10, row: 0, col: 0, dir: 'right' })],
+      portals: [
+        { id: 1, a: { row: 0, col: 1 }, b: { row: 0, col: 2 }, color: 'azure' },
+        { id: 2, a: { row: 0, col: 3 }, b: { row: 0, col: 1 }, color: 'violet' },
+      ],
+    };
+    // Ray from (0,0) right -> (0,1) warps via P1 to (0,2) -> steps to (0,3) warps via P2 to (0,1)
+    // -> P1 already visited (cycle guard!), steps to (0,2) -> (0,3) (P2 already visited) -> (0,4) -> exits!
+    expect(isTileClearable(cyclicBoard, 10)).toBe(true);
+    const cyclicOutcome = applyTileTap(cyclicBoard, 10);
+    expect(cyclicOutcome.status).toBe('cleared');
+    expect(cyclicOutcome.usedPortalId).not.toBeNull();
+  });
+
+  it('triggers Chain Lightning on clear to double-thaw orthogonally adjacent frozen tiles without duplicate thawedIds', () => {
+    // Tile 1 at (1,1) has lightning: true and points 'up' (clear).
+    // Adjacent (|dr|+|dc|===1) frozen tiles:
+    // - Tile 2 at (1,2) with frozen: 2 -> global -1 -> 1, lightning -1 -> 0! (zapped & thawed)
+    // - Tile 3 at (2,1) with frozen: 1 -> global -1 -> 0 (thawed normally, NOT zapped since already 0)
+    // Diagonal (not adjacent):
+    // - Tile 4 at (2,2) with frozen: 2 -> global -1 -> 1 (remains frozen: 1)
+    const board: BoardState = {
+      rows: 4,
+      cols: 4,
+      tiles: [
+        makeTile({ id: 1, row: 1, col: 1, dir: 'up', lightning: true }),
+        makeTile({ id: 2, row: 1, col: 2, dir: 'right', frozen: 2 }),
+        makeTile({ id: 3, row: 2, col: 1, dir: 'down', frozen: 1 }),
+        makeTile({ id: 4, row: 2, col: 2, dir: 'right', frozen: 2 }),
+      ],
+    };
+
+    const outcome = applyTileTap(board, 1);
+    expect(outcome.status).toBe('cleared');
+    expect(outcome.usedPortalId).toBeNull();
+    expect(outcome.lightningStrikeIds).toEqual([2]);
+    expect(outcome.thawedIds).toHaveLength(2);
+    expect(new Set(outcome.thawedIds)).toEqual(new Set([2, 3]));
+    expect(outcome.newlyFreedCount).toBe(2);
+
+    const tile2After = outcome.nextBoard.tiles.find((t) => t.id === 2);
+    const tile3After = outcome.nextBoard.tiles.find((t) => t.id === 3);
+    const tile4After = outcome.nextBoard.tiles.find((t) => t.id === 4);
+    expect(tile2After?.frozen).toBe(0);
+    expect(tile3After?.frozen).toBe(0);
+    expect(tile4After?.frozen).toBe(1);
+  });
 });

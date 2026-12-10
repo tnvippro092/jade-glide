@@ -31,11 +31,22 @@ function encodeBoardState(board: BoardState): string {
 function scoreCandidate(board: BoardState, tileId: number, outcome: MoveOutcome): number {
   const tile = board.tiles.find((t) => t.id === tileId);
   const keyBonus = tile?.keyColor ? 25 : 0;
+  const hasAdjacentFrozen =
+    tile?.lightning === true &&
+    board.tiles.some(
+      (other) =>
+        other.id !== tile.id &&
+        other.frozen > 0 &&
+        Math.abs(other.row - tile.row) + Math.abs(other.col - tile.col) === 1,
+    );
+  const lightningBonus =
+    outcome.lightningStrikeIds.length * 20 + (hasAdjacentFrozen ? 15 : 0);
   return (
     outcome.shatteredSealIds.length * 1000 +
     outcome.newlyFreedCount * 100 +
     outcome.thawedIds.length * 50 +
-    keyBonus
+    keyBonus +
+    lightningBonus
   );
 }
 

@@ -3,6 +3,7 @@ import {
   DIRECTIONS,
   type Direction,
   type LevelDefinition,
+  type PortalPair,
   type TileColor,
   type TileState,
   cloneBoard,
@@ -28,6 +29,8 @@ interface LevelSpec {
   maxFrostLayer: 1 | 2;
   spinnerCount: number;
   keyPairCount: number;
+  lightningCount: number;
+  portalCount: number;
 }
 
 interface PlacedArrow {
@@ -89,10 +92,22 @@ function rotateCWCount(dir: Direction, count: number): Direction {
   return current;
 }
 
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
+  const mod5 = levelId % 5;
+  const sawtoothArrowDelta = mod5 === 1 ? -1 : mod5 === 4 ? 1 : mod5 === 0 ? 2 : 0;
+  const sawtoothHazardDelta = mod5 === 1 ? -1 : mod5 === 4 || mod5 === 0 ? 1 : 0;
+
   if (levelId <= 10) {
     const size = levelId <= 7 ? 4 : 5;
-    const arrowCount = size === 4 ? randInt(rng, 8, 11) : randInt(rng, 13, 16);
+    const baseArrows = size === 4 ? randInt(rng, 8, 11) : randInt(rng, 13, 16);
+    const arrowCount =
+      size === 4
+        ? clampInt(baseArrows + sawtoothArrowDelta, 7, 12)
+        : clampInt(baseArrows + sawtoothArrowDelta, 12, 17);
     return {
       rows: size,
       cols: size,
@@ -101,120 +116,273 @@ function getSpecForLevel(levelId: number, rng: () => number): LevelSpec {
       maxFrostLayer: 1,
       spinnerCount: 0,
       keyPairCount: 0,
+      lightningCount: 0,
+      portalCount: 0,
     };
   }
 
   if (levelId <= 25) {
     const size = levelId <= 17 ? 5 : 6;
-    const arrowCount = size === 5 ? randInt(rng, 14, 18) : randInt(rng, 19, 23);
+    const baseArrows = size === 5 ? randInt(rng, 14, 18) : randInt(rng, 19, 23);
+    const arrowCount =
+      size === 5
+        ? clampInt(baseArrows + sawtoothArrowDelta, 13, 19)
+        : clampInt(baseArrows + sawtoothArrowDelta, 18, 25);
+    const maxFrozen = levelId <= 16 ? 4 : 6;
     return {
       rows: size,
       cols: size,
       arrowCount,
-      frozenCount: randInt(rng, 2, levelId <= 16 ? 4 : 6),
+      frozenCount: clampInt(randInt(rng, 2, maxFrozen) + sawtoothHazardDelta, 1, maxFrozen),
       maxFrostLayer: levelId >= 15 ? 2 : 1,
       spinnerCount: 0,
       keyPairCount: 0,
+      lightningCount: 0,
+      portalCount: 0,
+    };
+  }
+
+  if (levelId <= 34) {
+    const arrowCount = clampInt(randInt(rng, 15, 19) + sawtoothArrowDelta, 14, 20);
+    const maxSpinners = Math.min(5, 1 + Math.floor((levelId - 26) / 4));
+    const minSpinners = Math.min(maxSpinners, levelId >= 32 ? 2 : 1);
+    return {
+      rows: 5,
+      cols: 5,
+      arrowCount,
+      frozenCount: levelId >= 32 ? randInt(rng, 1, 3) : 0,
+      maxFrostLayer: 2,
+      spinnerCount: clampInt(
+        randInt(rng, minSpinners, maxSpinners) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0),
+        1,
+        5,
+      ),
+      keyPairCount: 0,
+      lightningCount: 0,
+      portalCount: 0,
     };
   }
 
   if (levelId <= 45) {
-    const size = levelId <= 34 ? 5 : 6;
-    const arrowCount = size === 5 ? randInt(rng, 15, 19) : randInt(rng, 20, 25);
-    const maxSpinners = Math.min(5, 1 + Math.floor((levelId - 26) / 4));
-    const minSpinners = Math.min(maxSpinners, levelId >= 32 ? 2 : 1);
+    const arrowCount = clampInt(randInt(rng, 20, 25) + sawtoothArrowDelta, 18, 26);
     return {
-      rows: size,
-      cols: size,
+      rows: 6,
+      cols: 6,
       arrowCount,
-      frozenCount: levelId >= 32 ? randInt(rng, 1, 3) : 0,
+      frozenCount: clampInt(randInt(rng, 2, 4) + sawtoothHazardDelta, 1, 5),
       maxFrostLayer: 2,
-      spinnerCount: randInt(rng, minSpinners, maxSpinners),
+      spinnerCount: clampInt(randInt(rng, 2, 4) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0), 1, 5),
       keyPairCount: 0,
+      lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
+      portalCount: 0,
+    };
+  }
+
+  if (levelId <= 54) {
+    const arrowCount = clampInt(randInt(rng, 20, 24) + sawtoothArrowDelta, 18, 25);
+    const keyPairCount = levelId <= 50 && mod5 === 1 ? 1 : randInt(rng, 1, 2);
+    return {
+      rows: 6,
+      cols: 6,
+      arrowCount,
+      frozenCount: clampInt(randInt(rng, 2, 4) + sawtoothHazardDelta, 1, 5),
+      maxFrostLayer: 2,
+      spinnerCount: clampInt(randInt(rng, 1, 4) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0), 1, 4),
+      keyPairCount,
+      lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
+      portalCount: 0,
     };
   }
 
   if (levelId <= 70) {
     const size = levelId <= 57 ? 6 : 7;
-    const arrowCount = size === 6 ? randInt(rng, 20, 24) : randInt(rng, 25, 31);
-    const keyPairCount = levelId <= 55 ? 1 : 2;
+    const baseArrows = size === 6 ? randInt(rng, 20, 24) : randInt(rng, 25, 31);
+    const arrowCount =
+      size === 6
+        ? clampInt(baseArrows + sawtoothArrowDelta, 18, 25)
+        : clampInt(baseArrows + sawtoothArrowDelta, 23, 33);
+    const keyPairCount = levelId === 55 ? 1 : randInt(rng, 1, 2);
     return {
       rows: size,
       cols: size,
       arrowCount,
-      frozenCount: randInt(rng, 2, 4),
+      frozenCount: clampInt(randInt(rng, 2, 4) + sawtoothHazardDelta, 1, 5),
       maxFrostLayer: 2,
-      spinnerCount: randInt(rng, 1, 4),
+      spinnerCount: clampInt(randInt(rng, 1, 4) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0), 1, 4),
       keyPairCount,
+      lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
+      portalCount: 1,
     };
   }
 
   const size = levelId <= 85 ? 7 : 8;
-  const arrowCount = size === 7 ? randInt(rng, 26, 32) : randInt(rng, 32, 40);
+  const baseArrows = size === 7 ? randInt(rng, 26, 32) : randInt(rng, 32, 40);
+  const arrowCount =
+    size === 7
+      ? clampInt(baseArrows + sawtoothArrowDelta, 24, 34)
+      : clampInt(baseArrows + sawtoothArrowDelta, 30, 42);
   return {
     rows: size,
     cols: size,
     arrowCount,
-    frozenCount: randInt(rng, 3, 5),
+    frozenCount: clampInt(randInt(rng, 3, 5) + sawtoothHazardDelta, 2, 6),
     maxFrostLayer: 2,
-    spinnerCount: randInt(rng, 2, 5),
+    spinnerCount: clampInt(randInt(rng, 2, 5) + (mod5 === 1 ? -1 : mod5 === 0 ? 1 : 0), 1, 5),
     keyPairCount: size === 8 ? randInt(rng, 2, 3) : 2,
+    lightningCount: mod5 === 0 ? 2 : randInt(rng, 1, 2),
+    portalCount: 1,
   };
 }
 
-function isRayClear(
+function findUnvisitedPortal(
+  portals: readonly PortalPair[],
+  row: number,
+  col: number,
+  visited: Set<number>,
+): { portal: PortalPair; destRow: number; destCol: number } | null {
+  for (const portal of portals) {
+    if (visited.has(portal.id)) {
+      continue;
+    }
+    if (portal.a.row === row && portal.a.col === col) {
+      return { portal, destRow: portal.b.row, destCol: portal.b.col };
+    }
+    if (portal.b.row === row && portal.b.col === col) {
+      return { portal, destRow: portal.a.row, destCol: portal.a.col };
+    }
+  }
+  return null;
+}
+
+function traceGeneratorRay(
   occupied: boolean[][],
   rows: number,
   cols: number,
   startRow: number,
   startCol: number,
   dir: Direction,
-): { clear: boolean; emptyCellsInRay: number } {
+  portals: readonly PortalPair[],
+): { clear: boolean; emptyCellsInRay: number; usedPortal: boolean; rayCells: Set<number> } {
   const [dr, dc] = DIRECTION_DELTAS[dir];
   let r = startRow + dr;
   let c = startCol + dc;
   let emptyCellsInRay = 0;
+  let usedPortal = false;
+  const visitedPortals = portals.length > 0 ? new Set<number>() : null;
+  const rayCells = new Set<number>();
 
   while (r >= 0 && r < rows && c >= 0 && c < cols) {
     if (occupied[r][c]) {
-      return { clear: false, emptyCellsInRay: 0 };
+      return { clear: false, emptyCellsInRay: 0, usedPortal: false, rayCells };
     }
+    rayCells.add(r * cols + c);
     emptyCellsInRay += 1;
+
+    if (visitedPortals) {
+      const hit = findUnvisitedPortal(portals, r, c, visitedPortals);
+      if (hit) {
+        visitedPortals.add(hit.portal.id);
+        usedPortal = true;
+        r = hit.destRow;
+        c = hit.destCol;
+        if (occupied[r][c]) {
+          return { clear: false, emptyCellsInRay: 0, usedPortal: false, rayCells };
+        }
+        rayCells.add(r * cols + c);
+      }
+    }
+
     r += dr;
     c += dc;
   }
 
-  return { clear: true, emptyCellsInRay };
+  return { clear: true, emptyCellsInRay, usedPortal, rayCells };
 }
 
-function collectRayCells(
+function createPortalPairs(
   rows: number,
   cols: number,
-  startRow: number,
-  startCol: number,
-  dir: Direction,
-): Set<number> {
-  const cells = new Set<number>();
-  const [dr, dc] = DIRECTION_DELTAS[dir];
-  let r = startRow + dr;
-  let c = startCol + dc;
-  while (r >= 0 && r < rows && c >= 0 && c < cols) {
-    cells.add(r * cols + c);
-    r += dr;
-    c += dc;
+  portalCount: number,
+  portalReserved: boolean[][],
+  colors: readonly TileColor[],
+  rng: () => number,
+): PortalPair[] {
+  if (portalCount <= 0) {
+    return [];
   }
-  return cells;
+
+  const minBoundR = rows >= 5 ? 1 : 0;
+  const maxBoundR = rows >= 5 ? rows - 2 : rows - 1;
+  const minBoundC = cols >= 5 ? 1 : 0;
+  const maxBoundC = cols >= 5 ? cols - 2 : cols - 1;
+
+  const candidates: Array<{ row: number; col: number }> = [];
+  for (let r = minBoundR; r <= maxBoundR; r++) {
+    for (let c = minBoundC; c <= maxBoundC; c++) {
+      candidates.push({ row: r, col: c });
+    }
+  }
+  shuffleInPlace(candidates, rng);
+
+  const portals: PortalPair[] = [];
+  for (let p = 0; p < portalCount; p++) {
+    const a = candidates.find((cell) => !portalReserved[cell.row][cell.col]);
+    if (!a) {
+      break;
+    }
+    const b =
+      candidates.find(
+        (cell) =>
+          !portalReserved[cell.row][cell.col] &&
+          (cell.row !== a.row || cell.col !== a.col) &&
+          Math.abs(cell.row - a.row) + Math.abs(cell.col - a.col) >= 2,
+      ) ??
+      candidates.find(
+        (cell) => !portalReserved[cell.row][cell.col] && (cell.row !== a.row || cell.col !== a.col),
+      );
+    if (!b) {
+      break;
+    }
+    portalReserved[a.row][a.col] = true;
+    portalReserved[b.row][b.col] = true;
+    portals.push({
+      id: p + 1,
+      a,
+      b,
+      color: colors[(colors.length - 1 - p + colors.length) % colors.length],
+    });
+  }
+
+  return portals;
 }
 
 function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState | null {
-  const { rows, cols, arrowCount, frozenCount, maxFrostLayer, spinnerCount, keyPairCount } = spec;
+  const {
+    rows,
+    cols,
+    arrowCount,
+    frozenCount,
+    maxFrostLayer,
+    spinnerCount,
+    keyPairCount,
+    lightningCount,
+    portalCount,
+  } = spec;
   const occupied: boolean[][] = Array.from({ length: rows }, () => Array<boolean>(cols).fill(false));
+  const portalReserved: boolean[][] = Array.from({ length: rows }, () =>
+    Array<boolean>(cols).fill(false),
+  );
 
   // Track cells lying along exit rays of already-placed later arrows (so earlier tiles/seals can block them)
   const laterRayCounts = new Int16Array(rows * cols);
 
   // Assign key steps in the first 60% of forward play so seals can meaningfully block later arrows
   const colors = shuffleInPlace([...TILE_COLORS], rng);
+  const portals = createPortalPairs(rows, cols, portalCount, portalReserved, colors, rng);
+  if (portalCount > 0 && portals.length < portalCount) {
+    return null;
+  }
+
   const keyStepToColor = new Map<number, TileColor>();
   if (keyPairCount > 0) {
     const maxKeyStep = Math.max(1, Math.floor(arrowCount * 0.6));
@@ -232,21 +400,36 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
   const placedSeals: PlacedSeal[] = [];
 
   for (let step = arrowCount - 1; step >= 0; step--) {
-    const candidates: Array<{ row: number; col: number; dir: Direction; score: number }> = [];
+    const candidates: Array<{
+      row: number;
+      col: number;
+      dir: Direction;
+      score: number;
+      rayCells: Set<number>;
+    }> = [];
 
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        if (occupied[r][c]) {
+        if (occupied[r][c] || portalReserved[r][c]) {
           continue;
         }
         const blockScore = laterRayCounts[r * cols + c];
         for (const dir of DIRECTIONS) {
-          const { clear, emptyCellsInRay } = isRayClear(occupied, rows, cols, r, c, dir);
+          const { clear, emptyCellsInRay, usedPortal, rayCells } = traceGeneratorRay(
+            occupied,
+            rows,
+            cols,
+            r,
+            c,
+            dir,
+            portals,
+          );
           if (!clear) {
             continue;
           }
-          const score = blockScore * 5 + Math.min(emptyCellsInRay, 3) + rng() * 2.5;
-          candidates.push({ row: r, col: c, dir, score });
+          const score =
+            blockScore * 5 + Math.min(emptyCellsInRay, 3) + (usedPortal ? 6 : 0) + rng() * 2.5;
+          candidates.push({ row: r, col: c, dir, score, rayCells });
         }
       }
     }
@@ -270,20 +453,20 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
       keyColor,
     });
 
-    for (const cellIndex of collectRayCells(rows, cols, chosen.row, chosen.col, chosen.dir)) {
+    for (const cellIndex of chosen.rayCells) {
       laterRayCounts[cellIndex] += 1;
     }
 
     // Place matching Seal immediately so earlier steps (< step) avoid blocking on it,
     // while later steps (> step) may be blocked by it until this Key exits.
     if (keyColor !== null) {
-      const ownRay = collectRayCells(rows, cols, chosen.row, chosen.col, chosen.dir);
+      const ownRay = chosen.rayCells;
       const sealCandidates: Array<{ row: number; col: number; score: number }> = [];
 
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const cellIndex = r * cols + c;
-          if (occupied[r][c] || ownRay.has(cellIndex)) {
+          if (occupied[r][c] || portalReserved[r][c] || ownRay.has(cellIndex)) {
             continue;
           }
           const blocksLater = laterRayCounts[cellIndex];
@@ -337,6 +520,32 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
     }
   }
 
+  // Assign Chain Lightning to thawed/early tiles, prioritizing tiles adjacent to frozen neighbors
+  const lightningSteps = new Set<number>();
+  if (lightningCount > 0) {
+    const frozenArrows = placedArrows
+      .filter((a) => (frozenByStep.get(a.step) ?? 0) > 0)
+      .map((a) => ({ row: a.row, col: a.col, layer: frozenByStep.get(a.step) ?? 0 }));
+
+    const scoredForLightning = placedArrows.map((arrow) => {
+      const isThawed = !frozenByStep.has(arrow.step) ? 10 : 0;
+      let adjScore = 0;
+      for (const f of frozenArrows) {
+        if (Math.abs(f.row - arrow.row) + Math.abs(f.col - arrow.col) === 1) {
+          adjScore += f.layer === 2 ? 20 : 8;
+        }
+      }
+      return {
+        step: arrow.step,
+        score: isThawed + adjScore + (arrow.step === 0 ? 4 : 0) + rng() * 2,
+      };
+    });
+    scoredForLightning.sort((a, b) => b.score - a.score);
+    for (let i = 0; i < lightningCount && i < scoredForLightning.length; i++) {
+      lightningSteps.add(scoredForLightning[i].step);
+    }
+  }
+
   const tiles: TileState[] = [];
   let nextId = 1;
 
@@ -347,7 +556,7 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
       : arrow.exitDir;
     const color = arrow.keyColor ?? TILE_COLORS[Math.floor(rng() * TILE_COLORS.length)];
 
-    tiles.push({
+    const tile: TileState = {
       id: nextId++,
       row: arrow.row,
       col: arrow.col,
@@ -358,7 +567,11 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
       spinner: isSpinner,
       keyColor: arrow.keyColor,
       sealColor: null,
-    });
+    };
+    if (lightningSteps.has(arrow.step)) {
+      tile.lightning = true;
+    }
+    tiles.push(tile);
   }
 
   for (const seal of placedSeals) {
@@ -376,6 +589,9 @@ function buildReversePeelBoard(spec: LevelSpec, rng: () => number): BoardState |
     });
   }
 
+  if (portals.length > 0) {
+    return { rows, cols, tiles, portals };
+  }
   return { rows, cols, tiles };
 }
 
@@ -435,11 +651,13 @@ export function generateLevel(levelId: number): LevelDefinition {
 
   const baseSeed = seedForLevel(normalizedId);
   const { seed, board } = buildVerifiedBoard(baseSeed, (rng) => getSpecForLevel(normalizedId, rng));
+  const isBossStage = normalizedId % 10 === 0;
 
   return {
     id: normalizedId,
     seed,
     board,
+    ...(isBossStage ? { isBossStage: true } : {}),
   };
 }
 
@@ -458,6 +676,8 @@ export function generateDailyLevel(dateStr: string): LevelDefinition {
       maxFrostLayer: 2,
       spinnerCount: randInt(rng, 2, 3),
       keyPairCount: size === 5 ? 1 : randInt(rng, 1, 2),
+      lightningCount: 1,
+      portalCount: size === 6 ? 1 : 0,
     };
   });
 

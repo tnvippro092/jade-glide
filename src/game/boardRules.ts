@@ -1,6 +1,7 @@
 import {
   type BoardState,
   type Direction,
+  type PortalPair,
   type TileColor,
   type TileState,
   cloneBoard,
@@ -22,9 +23,16 @@ export interface MoveOutcome {
   status: MoveStatus;
   nextBoard: BoardState;
   thawedIds: number[];
+  lightningStrikeIds: number[];
   shatteredSealIds: number[];
   rotatedSpinnerIds: number[];
   newlyFreedCount: number;
+  usedPortalId: number | null;
+}
+
+interface RayTraceResult {
+  clear: boolean;
+  usedPortalId: number | null;
 }
 
 function buildOccupiedCellSet(board: BoardState): Set<number> {
@@ -37,28 +45,73 @@ function buildOccupiedCellSet(board: BoardState): Set<number> {
   return occupied;
 }
 
-function isTileClearableWithOccupancy(
+function findUnvisitedPortalAt(
+  portals: readonly PortalPair[],
+  row: number,
+  col: number,
+  visitedPortals: Set<number>,
+): { portal: PortalPair; destRow: number; destCol: number } | null {
+  for (const portal of portals) {
+    if (visitedPortals.has(portal.id)) {
+      continue;
+    }
+    if (portal.a.row === row && portal.a.col === col) {
+      return { portal, destRow: portal.b.row, destCol: portal.b.col };
+    }
+    if (portal.b.row === row && portal.b.col === col) {
+      return { portal, destRow: portal.a.row, destCol: portal.a.col };
+    }
+  }
+  return null;
+}
+
+function traceTileRayWithOccupancy(
   board: BoardState,
   tile: TileState,
   occupied: Set<number>,
-): boolean {
+): RayTraceResult {
   if (tile.kind !== 'arrow' || tile.frozen > 0 || tile.dir === null) {
-    return false;
+    return { clear: false, usedPortalId: null };
   }
 
   const [dr, dc] = DIRECTION_DELTAS[tile.dir];
   let r = tile.row + dr;
   let c = tile.col + dc;
+  const portals = board.portals;
+  const visitedPortals = portals && portals.length > 0 ? new Set<number>() : null;
+  let usedPortalId: number | null = null;
 
   while (r >= 0 && r < board.rows && c >= 0 && c < board.cols) {
     if (occupied.has(r * board.cols + c)) {
-      return false;
+      return { clear: false, usedPortalId: null };
     }
+
+    if (visitedPortals && portals) {
+      const hit = findUnvisitedPortalAt(portals, r, c, visitedPortals);
+      if (hit) {
+        visitedPortals.add(hit.portal.id);
+        usedPortalId = hit.portal.id;
+        r = hit.destRow;
+        c = hit.destCol;
+        if (occupied.has(r * board.cols + c)) {
+          return { clear: false, usedPortalId: null };
+        }
+      }
+    }
+
     r += dr;
     c += dc;
   }
 
-  return true;
+  return { clear: true, usedPortalId };
+}
+
+function isTileClearableWithOccupancy(
+  board: BoardState,
+  tile: TileState,
+  occupied: Set<number>,
+): boolean {
+  return traceTileRayWithOccupancy(board, tile, occupied).clear;
 }
 
 function emptyOutcome(
@@ -69,9 +122,11 @@ function emptyOutcome(
     status,
     nextBoard: cloneBoard(board),
     thawedIds: [],
+    lightningStrikeIds: [],
     shatteredSealIds: [],
     rotatedSpinnerIds: [],
     newlyFreedCount: 0,
+    usedPortalId: null,
   };
 }
 
@@ -129,7 +184,8 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
   }
 
   const beforeOccupied = buildOccupiedCellSet(board);
-  if (!isTileClearableWithOccupancy(board, target, beforeOccupied)) {
+  const targetRay = traceTileRayWithOccupancy(board, target, beforeOccupied);
+  if (!targetRay.clear) {
     return emptyOutcome('blocked', board);
   }
 
@@ -141,6 +197,7 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
   }
 
   const thawedIds: number[] = [];
+  const lightningStrikeIds: number[] = [];
   const shatteredSealIds: number[] = [];
   const rotatedSpinnerIds: number[] = [];
   const remainingTiles: TileState[] = [];
@@ -170,11 +227,35 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
     remainingTiles.push(nextTile);
   }
 
+  if (target.lightning) {
+    for (const nextTile of remainingTiles) {
+      if (nextTile.frozen <= 0) {
+        continue;
+      }
+      const manhattan = Math.abs(nextTile.row - target.row) + Math.abs(nextTile.col - target.col);
+      if (manhattan !== 1) {
+        continue;
+      }
+      nextTile.frozen -= 1;
+      lightningStrikeIds.push(nextTile.id);
+      if (nextTile.frozen === 0 && !thawedIds.includes(nextTile.id)) {
+        thawedIds.push(nextTile.id);
+      }
+    }
+  }
+
   const nextBoard: BoardState = {
     rows: board.rows,
     cols: board.cols,
     tiles: remainingTiles,
   };
+  if (board.portals) {
+    nextBoard.portals = board.portals.map((portal) => ({
+      ...portal,
+      a: { ...portal.a },
+      b: { ...portal.b },
+    }));
+  }
 
   const afterOccupied = buildOccupiedCellSet(nextBoard);
   let newlyFreedCount = 0;
@@ -188,8 +269,10 @@ export function applyTileTap(board: BoardState, tileId: number): MoveOutcome {
     status: 'cleared',
     nextBoard,
     thawedIds,
+    lightningStrikeIds,
     shatteredSealIds,
     rotatedSpinnerIds,
     newlyFreedCount,
+    usedPortalId: targetRay.usedPortalId,
   };
 }

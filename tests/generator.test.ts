@@ -60,6 +60,25 @@ function assertBoardInvariants(board: BoardState): void {
 
   // Every seal color must have a matching key arrow tile, and vice versa
   expect(sealColors).toEqual(keyColors);
+
+  // Portals (when present) must lie in bounds on distinct empty cells not overlapping any tile
+  if (board.portals) {
+    const portalIds = new Set<number>();
+    for (const portal of board.portals) {
+      expect(portalIds.has(portal.id)).toBe(false);
+      portalIds.add(portal.id);
+
+      for (const ep of [portal.a, portal.b]) {
+        expect(ep.row).toBeGreaterThanOrEqual(0);
+        expect(ep.row).toBeLessThan(board.rows);
+        expect(ep.col).toBeGreaterThanOrEqual(0);
+        expect(ep.col).toBeLessThan(board.cols);
+        const key = `${ep.row},${ep.col}`;
+        expect(cells.has(key)).toBe(false);
+        cells.add(key);
+      }
+    }
+  }
 }
 
 describe('onboardingLevels & generator', () => {
@@ -110,13 +129,23 @@ describe('onboardingLevels & generator', () => {
 
       const frozenCount = def.board.tiles.filter((t) => t.frozen > 0).length;
       const spinnerCount = def.board.tiles.filter((t) => t.spinner).length;
+      const lightningCount = def.board.tiles.filter((t) => Boolean(t.lightning)).length;
+      const portalCount = def.board.portals?.length ?? 0;
       const sealTiles = def.board.tiles.filter((t) => t.kind === 'seal');
       const keyTiles = def.board.tiles.filter((t) => Boolean(t.keyColor));
       const distinctPairColors = new Set(sealTiles.map((t) => t.sealColor));
 
+      if (id % 10 === 0) {
+        expect(def.isBossStage, `Level ${id} should be marked isBossStage`).toBe(true);
+      } else {
+        expect(def.isBossStage).toBeFalsy();
+      }
+
       if (id <= 10) {
         expect(frozenCount).toBe(0);
         expect(spinnerCount).toBe(0);
+        expect(lightningCount).toBe(0);
+        expect(portalCount).toBe(0);
         expect(sealTiles.length).toBe(0);
         expect(keyTiles.length).toBe(0);
         if (id >= 6) {
@@ -126,21 +155,43 @@ describe('onboardingLevels & generator', () => {
       } else if (id <= 25) {
         expect(frozenCount).toBeGreaterThanOrEqual(1);
         expect(spinnerCount).toBe(0);
+        expect(lightningCount).toBe(0);
+        expect(portalCount).toBe(0);
+        expect(sealTiles.length).toBe(0);
+        expect(keyTiles.length).toBe(0);
+      } else if (id <= 34) {
+        expect(spinnerCount).toBeGreaterThanOrEqual(1);
+        expect(spinnerCount).toBeLessThanOrEqual(5);
+        expect(lightningCount).toBe(0);
+        expect(portalCount).toBe(0);
         expect(sealTiles.length).toBe(0);
         expect(keyTiles.length).toBe(0);
       } else if (id <= 45) {
         expect(spinnerCount).toBeGreaterThanOrEqual(1);
         expect(spinnerCount).toBeLessThanOrEqual(5);
+        expect(frozenCount).toBeGreaterThanOrEqual(1);
+        expect(lightningCount).toBeGreaterThanOrEqual(1);
+        expect(lightningCount).toBeLessThanOrEqual(2);
+        expect(portalCount).toBe(0);
         expect(sealTiles.length).toBe(0);
         expect(keyTiles.length).toBe(0);
+      } else if (id <= 54) {
+        expect(distinctPairColors.size).toBeGreaterThanOrEqual(1);
+        expect(distinctPairColors.size).toBeLessThanOrEqual(2);
+        expect(lightningCount).toBeGreaterThanOrEqual(1);
+        expect(portalCount).toBe(0);
       } else if (id <= 70) {
         expect(distinctPairColors.size).toBeGreaterThanOrEqual(1);
         expect(distinctPairColors.size).toBeLessThanOrEqual(2);
+        expect(lightningCount).toBeGreaterThanOrEqual(1);
+        expect(portalCount).toBe(1);
       } else {
         // Levels 71-80: combined mechanics scaling toward 8x8
         expect(def.board.rows).toBeGreaterThanOrEqual(7);
         expect(frozenCount).toBeGreaterThanOrEqual(1);
         expect(spinnerCount).toBeGreaterThanOrEqual(1);
+        expect(lightningCount).toBeGreaterThanOrEqual(1);
+        expect(portalCount).toBe(1);
         expect(distinctPairColors.size).toBeGreaterThanOrEqual(1);
       }
     }
@@ -155,6 +206,8 @@ describe('onboardingLevels & generator', () => {
       assertBoardInvariants(def.board);
       expect(def.board.rows).toBe(8);
       expect(def.board.cols).toBe(8);
+      expect(def.isBossStage).toBe(true);
+      expect(def.board.portals?.length).toBe(1);
 
       const solution = solveBoard(def.board, 6000);
       expect(solution, `Level ${id} should be solvable`).not.toBeNull();
