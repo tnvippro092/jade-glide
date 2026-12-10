@@ -457,23 +457,54 @@ button:focus-visible {
 
 .home-secondary-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .porcelain-action-btn {
-  display: inline-flex;
+  position: relative;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 4px;
+  min-height: 54px;
+  padding: 8px 6px;
   border-radius: 14px;
   background: var(--surface-porcelain);
   border: 1.5px solid rgba(197, 155, 82, 0.52);
   box-shadow: 0 5px 14px rgba(22, 38, 35, 0.08);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
   color: var(--ink-pine);
+}
+
+.porcelain-action-btn.has-notify {
+  border-color: var(--gold-antique);
+  box-shadow: 0 6px 16px rgba(197, 155, 82, 0.22);
+}
+
+.action-btn-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pill-notify-dot {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f7dc88 0%, #d4a14e 100%);
+  border: 1.5px solid #fffdf6;
+  box-shadow: 0 0 0 2px rgba(212, 161, 78, 0.3);
+  animation: notifyPulse 2s ease-in-out infinite;
 }
 
 .porcelain-action-btn.is-done {
@@ -638,6 +669,86 @@ button:focus-visible {
 
 .stage-badge.is-daily {
   color: #366c90;
+}
+
+.stage-badge.is-boss {
+  color: #a84226;
+}
+
+/* Compact Obsidian & Porcelain Boss Spirit Gauge */
+.boss-gauge-bar {
+  width: 100%;
+  max-width: 300px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 7px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(47, 52, 55, 0.94) 0%, rgba(22, 34, 32, 0.96) 100%);
+  border: 1.5px solid var(--gold-antique);
+  box-shadow: 0 6px 16px rgba(22, 38, 35, 0.22);
+  pointer-events: none;
+}
+
+.boss-gauge-crest {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(249, 251, 250, 0.1);
+  border: 1px solid rgba(197, 155, 82, 0.58);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.boss-crest-svg {
+  width: 17px;
+  height: 17px;
+}
+
+.boss-gauge-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.boss-gauge-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.boss-gauge-name {
+  color: #f4d996;
+  letter-spacing: 0.01em;
+}
+
+.boss-gauge-count {
+  font-variant-numeric: tabular-nums;
+  color: #dce7e1;
+}
+
+.boss-hp-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(197, 155, 82, 0.35);
+  overflow: hidden;
+}
+
+.boss-hp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c9483b 0%, #e08743 55%, #f4cb6e 100%);
+  box-shadow: 0 0 8px rgba(224, 135, 67, 0.55);
+  transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Đan Hỏa Sparks & Gear */
@@ -918,6 +1029,39 @@ button:focus-visible {
 }
 
 /* =========================================================
+   BOSS FINALE SKIP OVERLAY (ABOVE 50DP BANNER SAFE ZONE)
+   ========================================================= */
+.boss-skip-overlay {
+  position: absolute;
+  inset: 0 0 calc(50px + env(safe-area-inset-bottom, 0px)) 0;
+  z-index: 25;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 16px 18px;
+  cursor: pointer;
+  pointer-events: auto;
+  background: transparent;
+}
+
+.boss-skip-overlay.is-hidden {
+  display: none;
+}
+
+.boss-skip-pill {
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: rgba(249, 251, 250, 0.94);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid var(--gold-antique);
+  box-shadow: 0 8px 20px rgba(22, 38, 35, 0.18);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-pine);
+  animation: praisePop 0.22s ease-out;
+}
+
+/* =========================================================
    TOAST & MODALS (PORCELAIN & ANTIQUE GOLD)
    ========================================================= */
 .toast-banner {
@@ -1058,6 +1202,12 @@ button:focus-visible {
   background: #fcf4df;
   border-color: rgba(197, 155, 82, 0.58);
   color: #8b5e16;
+}
+
+.reward-chip.is-league {
+  background: #eaf5ef;
+  border-color: rgba(75, 148, 124, 0.55);
+  color: var(--jade-deep);
 }
 
 .modal-btn {
@@ -1236,6 +1386,208 @@ button:focus-visible {
   color: #fffdf6;
 }
 
+/* Thiên Bảng Tuần (Weekly Sect League Modal) */
+.modal-card.is-league {
+  max-width: 410px;
+}
+
+.league-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f1f6f3;
+  border: 1px solid #d4e0d9;
+}
+
+.league-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.league-tier-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink-pine);
+  min-width: 0;
+}
+
+.league-countdown-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e3f0ea;
+  border: 1px solid #b8d3c6;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--jade-deep);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.league-summary-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.league-rank-pill {
+  font-weight: 700;
+  color: var(--ink-pine);
+  font-variant-numeric: tabular-nums;
+}
+
+.league-status-text {
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+.league-status-text.is-promo {
+  color: var(--jade-deep);
+  font-weight: 700;
+}
+
+.league-reward-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf4 0%, #f9eccb 100%);
+  border: 1.5px solid var(--gold-antique);
+  box-shadow: 0 6px 16px rgba(197, 155, 82, 0.2);
+}
+
+.league-reward-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #6b4910;
+}
+
+.league-reward-desc {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #4f3812;
+  line-height: 1.35;
+}
+
+.league-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 3px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(75, 148, 124, 0.35) transparent;
+}
+
+.league-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #f4f7f5;
+  border: 1px solid #dce5e0;
+  font-size: 12.5px;
+}
+
+.league-row.is-top3 {
+  background: #fcf8ec;
+  border-color: rgba(197, 155, 82, 0.45);
+}
+
+.league-row.is-player {
+  background: rgba(75, 148, 124, 0.16);
+  border: 1.5px solid var(--jade-deep);
+  box-shadow: 0 3px 10px rgba(45, 122, 100, 0.14);
+}
+
+.league-rank-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.crown-svg {
+  width: 17px;
+  height: 17px;
+}
+
+.league-rank-num {
+  font-weight: 700;
+  font-size: 12px;
+  color: #6b817b;
+}
+
+.league-rank-num.is-top3,
+.league-rank-num.is-promo {
+  color: #9e7328;
+}
+
+.league-player-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.league-player-name {
+  font-weight: 700;
+  color: var(--ink-pine);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.league-row.is-player .league-player-name {
+  color: var(--jade-deep);
+}
+
+.league-player-realm {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.league-score-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-pine);
+  white-space: nowrap;
+}
+
+.league-promo-divider {
+  margin: 3px 0;
+  padding: 6px 10px;
+  border-top: 1.5px dashed var(--jade-primary);
+  border-bottom: 1.5px dashed var(--jade-primary);
+  border-radius: 8px;
+  background: rgba(75, 148, 124, 0.08);
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--jade-deep);
+  line-height: 1.3;
+}
+
 /* Mock Rewarded Ad Progress */
 .ad-progress-track {
   width: 100%;
@@ -1349,6 +1701,18 @@ button:focus-visible {
   }
 }
 
+@keyframes notifyPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 2px rgba(212, 161, 78, 0.28);
+  }
+  50% {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 5px rgba(212, 161, 78, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .path-disc.is-active,
   .path-dragon-perch,
@@ -1356,6 +1720,8 @@ button:focus-visible {
   .dragon-svg,
   .seal-btn.is-pulse,
   .praise-pill,
+  .boss-skip-pill,
+  .pill-notify-dot,
   .modal-card {
     animation: none !important;
   }

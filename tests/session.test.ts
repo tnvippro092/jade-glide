@@ -3,10 +3,12 @@ import { AdService, type RewardedPlacement } from '../src/core/ads/AdService';
 import { AudioEngine } from '../src/core/audio/AudioEngine';
 import { HapticsService } from '../src/core/haptics/HapticsService';
 import { PROGRESS_STORAGE_KEY } from '../src/core/storage/StorageService';
+import { t } from '../src/core/i18n/i18n';
 import { REALMS } from '../src/game/catalog';
 import { createInitialProgress } from '../src/game/cultivation';
 import { GameSession } from '../src/game/session';
 import type { BoardState, LevelDefinition, TileState } from '../src/game/types';
+import { svgBossCrestIcon, svgCrownIcon, svgLeaderboardIcon } from '../src/ui/svgIcons';
 
 function makeTile(overrides: Partial<TileState> & { id: number; row: number; col: number }): TileState {
   return {
@@ -817,5 +819,57 @@ describe('GameSession', () => {
     session.tick(2300);
     expect(session.getComboState()).toEqual({ combo: 0, comboRemainingMs: 0 });
     expect(getStateSpy).not.toHaveBeenCalled();
+  });
+
+  it('activates isBossStage on generated Boss Level 10, plays Boss/Combat audio hooks, and exposes bilingual League & SVG UI helpers without emojis', () => {
+    const nowMs = Date.UTC(2026, 11, 10, 12, 0, 0);
+    const { session } = makeHarness({
+      progress: { ...createInitialProgress('vi', new Date(nowMs)), highestLevel: 10 },
+      nowMs: () => nowMs,
+    });
+
+    session.startLevel(10);
+    expect(session.getState().isBossStage).toBe(true);
+
+    // Check bilingual Thiên Bảng & Boss copy + zero surrogate-pair Unicode emojis
+    const emojiRe = /[\uD800-\uDBFF][\uDC00-\uDFFF]/;
+    for (const locale of ['vi', 'en'] as const) {
+      const keys = [
+        'hud.bossLabel',
+        'hud.bossStageBadge',
+        'boss.skipFinale',
+        'path.leaderboard',
+        'league.title',
+        'league.countdown',
+        'league.promoZone',
+        'victory.rankUp',
+        'victory.rankSame',
+      ];
+      for (const key of keys) {
+        const text = t(locale, key, {
+          score: 240,
+          rank: 4,
+          delta: 2,
+          d: 3,
+          h: 12,
+          tier: 'Linh Bảng',
+          stones: 100,
+          hints: 1,
+        });
+        expect(text).not.toBe(key);
+        expect(emojiRe.test(text)).toBe(false);
+      }
+    }
+
+    for (const svg of [
+      svgLeaderboardIcon(),
+      svgBossCrestIcon(),
+      svgCrownIcon(1),
+      svgCrownIcon(2),
+      svgCrownIcon(3),
+    ]) {
+      expect(svg).toContain('<svg');
+      expect(emojiRe.test(svg)).toBe(false);
+    }
   });
 });

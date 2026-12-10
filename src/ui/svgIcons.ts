@@ -421,3 +421,78 @@ export function renderCloseSvg(): string {
     </svg>
   `;
 }
+
+/** Antique gold & celadon trophy/scroll crest icon for Thiên Bảng (Weekly League). */
+export function svgLeaderboardIcon(): string {
+  const goldGrad = uid('lb-gold');
+  const jadeGrad = uid('lb-jade');
+  return `
+    <svg class="icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id="${goldGrad}" x1="5" y1="3" x2="19" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#F7DC88"/>
+          <stop offset="55%" stop-color="#D4A14E"/>
+          <stop offset="100%" stop-color="#9A6D22"/>
+        </linearGradient>
+        <linearGradient id="${jadeGrad}" x1="12" y1="6" x2="12" y2="14" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#87CCB4"/>
+          <stop offset="100%" stop-color="#2D6A56"/>
+        </linearGradient>
+      </defs>
+      <path d="M6.5 4.5 H17.5 V10.2 C17.5 13.6 15.1 16 12 16 C8.9 16 6.5 13.6 6.5 10.2 Z" fill="url(#${goldGrad})" stroke="#7A571A" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M6.5 6.2 H4.4 C3.6 6.2 3.2 7 3.4 7.8 C3.8 9.6 5 10.8 6.6 11" stroke="#B68939" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M17.5 6.2 H19.6 C20.4 6.2 20.8 7 20.6 7.8 C20.2 9.6 19 10.8 17.4 11" stroke="#B68939" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M12 16 V18.8 M8.2 20.8 H15.8 L14.8 18.8 H9.2 Z" fill="url(#${goldGrad})" stroke="#7A571A" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="12,7.2 14.3,9.9 12,12.6 9.7,9.9" fill="url(#${jadeGrad})" stroke="#FFF7DC" stroke-width="0.9" stroke-linejoin="round"/>
+    </svg>
+  `;
+}
+
+/** Stylized obsidian & amber Spirit Guardian crest icon for the Boss HP gauge. */
+export function svgBossCrestIcon(): string {
+  const obsGrad = uid('boss-obs');
+  const ambGrad = uid('boss-amb');
+  return `
+    <svg class="icon-svg boss-crest-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id="${obsGrad}" x1="12" y1="3" x2="12" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#4A5257"/>
+          <stop offset="100%" stop-color="#192322"/>
+        </linearGradient>
+        <linearGradient id="${ambGrad}" x1="12" y1="8" x2="12" y2="18" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#FFE7A1"/>
+          <stop offset="52%" stop-color="#E6833A"/>
+          <stop offset="100%" stop-color="#A83A27"/>
+        </linearGradient>
+      </defs>
+      <path d="M5.5 4.2 L8.8 8.2 L12 6.8 L15.2 8.2 L18.5 4.2 C19.4 7.4 19 10.6 17.5 13.6 L12 20.4 L6.5 13.6 C5 10.6 4.6 7.4 5.5 4.2 Z" fill="url(#${obsGrad})" stroke="#C59B52" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M8.3 11.4 L10.8 12.6 L8.8 13.8 Z" fill="#F6C86E"/>
+      <path d="M15.7 11.4 L13.2 12.6 L15.2 13.8 Z" fill="#F6C86E"/>
+      <polygon points="12,9.2 13.8,12.4 12,16.4 10.2,12.4" fill="url(#${ambGrad})" stroke="#FFEBB8" stroke-width="0.7" stroke-linejoin="round"/>
+    </svg>
+  `;
+}
+
+/** Mini gold/silver/bronze crest icon for Top 1-3 on Thiên Bảng. */
+export function svgCrownIcon(rank: 1 | 2 | 3 = 1): string {
+  const crownGrad = uid('crown-fill');
+  const palettes: Record<1 | 2 | 3, { top: string; bot: string; stroke: string; gem: string }> = {
+    1: { top: '#FCE597', bot: '#C59B52', stroke: '#865F19', gem: '#4B947C' },
+    2: { top: '#F5F8FA', bot: '#98AAB3', stroke: '#556770', gem: '#5C93B8' },
+    3: { top: '#F0C59B', bot: '#A86B3B', stroke: '#6E3F1C', gem: '#D97E3E' },
+  };
+  const pal = palettes[rank];
+  return `
+    <svg class="icon-svg crown-svg is-rank-${rank}" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id="${crownGrad}" x1="10" y1="4" x2="10" y2="16" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="${pal.top}"/>
+          <stop offset="100%" stop-color="${pal.bot}"/>
+        </linearGradient>
+      </defs>
+      <path d="M3 14.5 L4.2 7.2 L7.6 10.3 L10 4.8 L12.4 10.3 L15.8 7.2 L17 14.5 Z" fill="url(#${crownGrad})" stroke="${pal.stroke}" stroke-width="1.3" stroke-linejoin="round"/>
+      <rect x="3.5" y="14.6" width="13" height="2.2" rx="1" fill="url(#${crownGrad})" stroke="${pal.stroke}" stroke-width="1.1"/>
+      <circle cx="10" cy="11.2" r="1.4" fill="${pal.gem}" stroke="#FFFDF6" stroke-width="0.7"/>
+    </svg>
+  `;
+}

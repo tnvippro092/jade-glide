@@ -183,49 +183,93 @@ File thành phẩm để upload lên Google Play Console:
 
 ---
 
-## 5. Cấu Hình Google AdMob & Chính Sách 13+ (General Audience)
+## 5. Checklist Vượt Duyệt Google AdMob & Play Console (2025–2026)
 
-### 5.1 Khai báo AdMob App ID trong `AndroidManifest.xml`
-Trong `android/app/src/main/AndroidManifest.xml`, bên trong thẻ `<application ...>`, thêm:
+Để bản build gắn **Google AdMob** + **GPGS v2** vượt duyệt Google Play ngay vòng đầu (tránh từ chối tự động vì sai Data Safety / thiếu `AD_ID`) và không bị khóa doanh thu bởi Invalid Traffic (IVT), thực hiện đầy đủ **6 bước bắt buộc** dưới đây.
 
-```xml
-<meta-data
-    android:name="com.google.android.gms.ads.APPLICATION_ID"
-    android:value="ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY" />
-```
+### 5.1 Khai báo `AD_ID` & AdMob App ID trong `AndroidManifest.xml`
+Mở `android/app/src/main/AndroidManifest.xml` sau khi chạy `npx cap add android`:
 
-- Khi thử nghiệm nội bộ trước khi có App ID thật, có thể dùng App ID test chính thức của Google: `ca-app-pub-3940256099942544~3347511713`.
-- Trước khi phát hành bản chính thức, thay bằng **AdMob App ID thật** của `Linh Tiễn Đột Phá`.
+1. **Bên trong `<manifest ...>` (ngay trên thẻ `<application>`):** bắt buộc khai báo quyền `AD_ID` cho Android 13+ (API 33+):
+   ```xml
+   <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+   ```
+2. **Bên trong `<application ...>`:** khai báo AdMob App ID thật của `Linh Tiễn Đột Phá` (và GPGS App ID nếu bật Google Play Games Services v2):
+   ```xml
+   <meta-data
+       android:name="com.google.android.gms.ads.APPLICATION_ID"
+       android:value="ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY" />
 
-### 5.2 Quy tắc chuyển từ `GOOGLE_TEST_AD_UNITS` sang Production IDs
+   <!-- Tùy chọn khi kích hoạt Google Play Games Services v2 (GPGS) -->
+   <meta-data
+       android:name="com.google.android.gms.games.APP_ID"
+       android:value="@string/game_services_project_id" />
+   ```
+
+> **Cảnh báo crash lúc khởi động:** Nếu thiếu thẻ `<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" .../>`, SDK `@capacitor-community/admob` sẽ làm ứng dụng **văng ngay khi mở (VerifyError / IllegalStateException)** trên thiết bị Android thật. Khi dev/test trước khi có App ID thật, dùng App ID test chính thức của Google: `ca-app-pub-3940256099942544~3347511713`.
+
+### 5.2 Khai báo Play Console → App Content (Chống Lý Do Từ Chối #1)
+Trong **Google Play Console → Policy and programmes → App content**, khai báo khớp 100% với hành vi thực tế của SDK AdMob & `src/core/ads/AdService.ts`:
+
+| Mục trên Play Console | Giá trị phải chọn chính xác | Ghi chú kiểm tra |
+| --- | --- | --- |
+| **Advertising ID** | Chọn **Yes** → tích:<br/>- `Advertising or marketing`<br/>- `Analytics`<br/>- `Fraud prevention, security, and compliance` (nếu có) | Khớp với `<uses-permission android:name="com.google.android.gms.permission.AD_ID"/>` và Google AdMob SDK. |
+| **Data Safety** (Tránh lỗi từ chối #1) | - **Collect or share data?** → **Yes**<br/>- **Encrypted in transit?** → **Yes** (HTTPS/TLS)<br/>- **User deletion request?** → **No** (không có tài khoản/server riêng)<br/>- **Data types (Collected & Shared bởi Google AdMob SDK):**<br/>  1. `Location → Approximate location` (Advertising, Analytics, Fraud prevention)<br/>  2. `App activity → App interactions` (Ad impressions/clicks, Analytics)<br/>  3. `App info and performance → Crash logs` & `Diagnostics`<br/>  4. `Device or other IDs → Device or other IDs` (Advertising ID) | **Lỗi phổ biến #1:** Chọn *"No, this app doesn't collect or share user data"* trong khi nhúng SDK AdMob khiến bot Google Play tự động từ chối ngay lập tức. Toàn bộ tiến trình game (`localStorage`) chỉ lưu cục bộ trên máy, không gửi về server riêng. |
+| **Target Audience and Content** | Chọn nhóm tuổi **13–15, 16–17, 18+** (`General Audience 13+`). **KHÔNG** chọn nhóm dưới 13 tuổi. | Khớp với `AdService.ts` (`tagForChildDirectedTreatment: false`, `tagForUnderAgeOfConsent: false`, `maxAdContentRating: MaxAdContentRating.Teen`). |
+| **Privacy Policy URL** | `https://tnvippro092.github.io/jade-glide/privacy-policy.html` | Bật GitHub Pages cho repo (nhớ thay email hỗ trợ thật trong `docs/privacy-policy.html` trước khi publish). |
+
+### 5.3 UMP GDPR/EEA Consent & `app-ads.txt` trên GitHub Pages
+1. **Bật Google UMP Consent (EEA / UK / Thụy Sĩ):**
+   - Vào **AdMob → Privacy & messaging → European regulations (GDPR)** → bấm **Create message** → chọn app `Jade Glide: Arrow Puzzle` → bật tùy chọn **Consent (Manage options)** và **Publish**.
+   - Code khởi động trong `src/main.ts` gọi sẵn `await session.ads.requestConsentIfNeeded()` (`AdMob.requestConsentInfo` + `AdMob.showConsentForm`) trước khi `showBanner()`.
+   - Khuyến nghị bật thêm mục **US state regulations** trong *Privacy & messaging* nếu phát hành tại Mỹ.
+2. **Thiết lập `app-ads.txt` trên GitHub Pages:**
+   - Trong **AdMob → Apps → View all apps → app-ads.txt**, copy chính xác dòng định danh publisher:
+     ```text
+     google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0
+     ```
+   - Đặt file `app-ads.txt` tại đường dẫn GitHub Pages của dự án (`https://tnvippro092.github.io/jade-glide/app-ads.txt`) và đặt **Developer Website** trong *Play Console → Store listing* là `https://tnvippro092.github.io/jade-glide`.
+   - *Lưu ý chuẩn IAB cho GitHub Pages:* Crawler của AdMob kiểm tra domain gốc (`https://tnvippro092.github.io/app-ads.txt`) nếu URL Developer Website là subdomain `tnvippro092.github.io`. Hãy đồng thời xuất bản một bản `app-ads.txt` tại repo gốc `tnvippro092.github.io` (`https://tnvippro092.github.io/app-ads.txt`) để AdMob xác minh `Verified` 100% và giữ eCPM tối đa.
+
+### 5.4 Phòng Chống Invalid Traffic (IVT) & Đăng Ký Test Device
 Trong `src/core/ads/AdService.ts`, mặc định ứng dụng dùng `GOOGLE_TEST_AD_UNITS`:
 - Banner test: `ca-app-pub-3940256099942544/6300978111`
 - Interstitial test: `ca-app-pub-3940256099942544/1033173712`
 - Rewarded test: `ca-app-pub-3940256099942544/5224354917`
 
-**Quy trình an toàn:**
-1. Toàn bộ quá trình dev, test trên emulator, và kiểm thử giao diện **bắt buộc giữ nguyên `GOOGLE_TEST_AD_UNITS`**.
-2. **CHỈ truyền Production Ad Unit IDs** qua `AdServiceOptions.adUnits` (ví dụ từ biến môi trường Vite `VITE_ADMOB_BANNER_ID`, `VITE_ADMOB_INTERSTITIAL_ID`, `VITE_ADMOB_REWARDED_ID` lúc build bản Release) khi đóng gói `.aab` phát hành thật.
-3. Không bao giờ tự bấm xem/click quảng cáo thật trên thiết bị của mình để tránh vi phạm chính sách Invalid Traffic của AdMob.
-
-### 5.3 `app-ads.txt`
-1. Lấy dòng khai báo publisher từ **AdMob → Apps → View all apps → app-ads.txt**:
-   ```text
-   google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0
+**Quy tắc bắt buộc để không bị giới hạn / khóa tài khoản AdMob:**
+1. **Dev, QA, Emulator & Closed Testing nội bộ:** luôn giữ nguyên `GOOGLE_TEST_AD_UNITS` (không truyền biến môi trường `VITE_ADMOB_*`) cho tới khi chốt build Release thật.
+2. **Đăng ký Test Device trên AdMob:** trên điện thoại Android thật của bạn, vào *Cài đặt → Google → Quảng cáo (Ads)* lấy **Advertising ID (AAID)**, rồi thêm vào **AdMob → Settings → Test devices** trước khi cài bản Release.
+3. **Tuyệt đối không tự click/xem quảng cáo thật** trên máy cá nhân, máy người thân cùng Wi-Fi, hoặc kêu gọi tester "bấm quảng cáo ủng hộ".
+4. **Chỉ truyền Production Ad Unit IDs lúc build `.aab` phát hành** qua biến môi trường Vite (đã nối sẵn trong `src/main.ts`):
+   ```powershell
+   $env:VITE_ADMOB_BANNER_ID="ca-app-pub-XXXXXXXXXXXXXXXX/1111111111"
+   $env:VITE_ADMOB_INTERSTITIAL_ID="ca-app-pub-XXXXXXXXXXXXXXXX/2222222222"
+   $env:VITE_ADMOB_REWARDED_ID="ca-app-pub-XXXXXXXXXXXXXXXX/3333333333"
+   npm run build
+   npx cap sync android
    ```
-2. Đặt file `app-ads.txt` ở thư mục gốc website developer (ví dụ GitHub Pages tại `https://<domain>/app-ads.txt`) — URL domain này phải trùng với **Developer Website** khai báo trong Store Listing của Google Play Console.
+5. Giữ nguyên luật chống spam đã cài trong `AdService.ts`: miễn quảng cáo xen kẽ Ải 1–4, tối đa 1 Interstitial mỗi ≥ 3 màn và ≥ 90 giây, cấm Interstitial ở màn Độ Kiếp / Boss Finale, và vùng đệm tối thiểu `18px` (`>= 16dp`) phía trên Banner 50dp.
 
-### 5.4 UMP Consent & Định Vị General Audience `13+`
-`src/core/ads/AdService.ts` đã cấu hình sẵn:
-- `tagForChildDirectedTreatment: false`
-- `tagForUnderAgeOfConsent: false`
-- `maxAdContentRating: MaxAdContentRating.Teen`
-- `requestConsentIfNeeded()` gọi Google UMP (`AdMob.requestConsentInfo` + `AdMob.showConsentForm`) ngay khi khởi động (`src/main.ts`).
+### 5.5 Cấu Hình Bảng Xếp Hạng Google Play Games Services (GPGS v2)
+`src/core/leaderboard/PlayGamesAdapter.ts` triển khai sẵn kiến trúc 2 tầng: **Thiên Bảng Tuần Offline-First** (`src/game/leaderboard.ts`, chạy mượt ngay cả khi mất mạng) và cầu nối **GPGS v2** cho Android thật.
 
-Trên Google Play Console:
-- **Target audience and content:** chọn nhóm tuổi từ **13 tuổi trở lên** (`13-15`, `16-17`, `18+`), **KHÔNG** chọn nhóm dưới 13 tuổi (tránh rơi vào phạm vi Google Play Families Policy nếu không chủ đích làm app thiếu nhi).
-- **Data safety:** khai báo có sử dụng SDK bên thứ 3 (Google AdMob) thu thập Device IDs / Advertising ID phục vụ quảng cáo & phòng chống gian lận; dữ liệu tiến trình chơi lưu cục bộ trên máy.
-- **Privacy Policy URL:** trỏ tới trang `docs/privacy-policy.html` đã host lên GitHub Pages.
+1. **Tạo dự án & liên kết OAuth trong Play Console:**
+   - Vào **Play Console → Play Games Services → Setup and management → Configuration**.
+   - Chọn **No, my game doesn't use Google APIs** (tạo dự án Play Games mới cho `com.jadeglide.arrowpuzzle`).
+   - Thêm 2 **Credentials (Android OAuth 2.0 Client ID)**: 1 cho **App signing key SHA-1** (lấy từ *Release → Setup → App integrity*) và 1 cho **Upload/Debug key SHA-1** để test local.
+   - Ghi lại **Project ID** (dãy số 12 chữ số) gán vào `android/app/src/main/res/values/strings.xml` (`game_services_project_id`) và thẻ `com.google.android.gms.games.APP_ID` trong `AndroidManifest.xml`.
+2. **Tạo 5 Leaderboards khớp với 5 hạng `LEAGUE_TIERS` (`0..4`):**
+   Vào **Play Games Services → Setup and management → Leaderboards → Create leaderboard** (Score format: **Numeric**, Ordering: **Larger is better**):
+   - Tier `0`: `Phàm Nhân Bảng / Mortal League` → `VITE_GPGS_LEADERBOARD_TIER_0`
+   - Tier `1`: `Linh Bảng / Spirit League` → `VITE_GPGS_LEADERBOARD_TIER_1`
+   - Tier `2`: `Địa Bảng / Earth League` → `VITE_GPGS_LEADERBOARD_TIER_2`
+   - Tier `3`: `Thiên Bảng / Heaven League` → `VITE_GPGS_LEADERBOARD_TIER_3`
+   - Tier `4`: `Tiên Đế Bảng / Immortal League` → `VITE_GPGS_LEADERBOARD_TIER_4`
+3. **Truyền 5 Leaderboard ID (`CgkI...`) khi build & gắn plugin native:**
+   - `PlayGamesAdapter.ts` tự đọc 5 biến `VITE_GPGS_LEADERBOARD_TIER_0..4` vào `GPGS_LEADERBOARD_IDS`.
+   - Ở lớp Capacitor Android native, đăng ký plugin `PlayGamesServices` triển khai đúng interface `PlayGamesPluginBridge` (`submitScore({ leaderboardId, score })` và `showLeaderboard({ leaderboardId })`).
+   - Thêm email tester vào **Play Games Services → Setup and management → Testers** trước khi Publish cấu hình GPGS.
 
 ---
 
@@ -233,25 +277,25 @@ Trên Google Play Console:
 
 Tài khoản cá nhân mới trên Google Play Console bắt buộc vượt qua **Closed Testing tối thiểu 12 tester opt-in liên tục trong 14 ngày** trước khi được nộp đơn mở khóa **Production Access**.
 
-### 6.1 Chuẩn bị & tuyển **15–20 tester dự phòng**
-- Tuyệt đối không dừng ở con số đúng 12 người: nếu 1 người gỡ cài đặt hoặc đổi tài khoản Google trong 14 ngày, đồng hồ có thể bị gián đoạn hoặc bị đánh giá thiếu độ tin cậy.
+### 6.1 Chuẩn bị & tuyển **15–20 tester dự phòng** (tránh tụt dưới 12)
+- Tuyệt đối không dừng ở con số đúng 12 người: nếu 1 người gỡ cài đặt hoặc đổi tài khoản Google trong 14 ngày, đồng hồ có thể bị gián đoạn hoặc bị đánh giá thiếu tương tác thực.
 - Tạo một **Google Group** hoặc danh sách **15–20 email Gmail thật** (bạn bè, đồng nghiệp, cộng đồng tester Android uy tín).
 - Gửi link **Opt-in URL** từ *Play Console → Testing → Closed testing → Testers* và hướng dẫn từng người:
   1. Bấm link opt-in bằng đúng tài khoản Gmail đã thêm.
   2. Tải bản cài đặt từ Google Play về máy thật.
-  3. Mở app chơi qua ít nhất vài màn đầu (Ải 1–5) và giữ app cài đặt liên tục suốt 14 ngày.
+  3. **Mẹo tương tác thật (2025–2026):** không để tester chỉ cài rồi bỏ đó ở Ngày 1! Nhờ họ mở chơi **3–5 phút mỗi 2–3 ngày** (vượt Ải 1–10, thử Màn Trảm Yêu Boss ở Ải 10, Thử Thách Hằng Ngày, Thiên Bảng và Rewarded Ad test) và giữ app cài đặt liên tục suốt 14 ngày.
 
 ### 6.2 Đẩy **1–2 bản cập nhật thật** trong 14 ngày
-Google đánh giá cao những app có vòng lặp phản hồi thật trong Closed Testing:
-- **Ngày 1–3:** Phát hành `versionCode 1` (`1.0.0-rc1`), thu thập phản hồi về độ mượt 3D, cỡ chữ trên màn hình nhỏ, độ khó Ải 5–10.
-- **Ngày 5–8:** Đẩy **Bản cập nhật #1** (`versionCode 2`, `1.0.0-rc2`) với release notes rõ ràng (ví dụ: tinh chỉnh độ sáng ngọc bích, tối ưu thời gian tải mô hình, sửa lỗi layout).
-- **Ngày 10–12:** Nếu có góp ý mới hoặc tinh chỉnh thêm AdMob UMP / âm thanh, đẩy **Bản cập nhật #2** (`versionCode 3`).
+Google đánh giá rất cao những app có vòng lặp phản hồi thật trong Closed Testing:
+- **Ngày 1–3:** Phát hành `versionCode 1` (`1.0.0-rc1`), thu thập phản hồi về độ mượt 3D, cỡ chữ trên màn hình `360px`, độ khó Ải 5–10 và Boss Ải 10.
+- **Ngày 5–8:** Đẩy **Bản cập nhật #1** (`versionCode 2`, `1.0.0-rc2`) với release notes rõ ràng (ví dụ: tinh chỉnh thanh Sinh Lực Tâm Ma Yêu Thú, cân bằng điểm Thiên Bảng Tuần, tối ưu thời gian nạp model `.glb`).
+- **Ngày 10–12:** Đẩy **Bản cập nhật #2** (`versionCode 3`, `1.0.0-rc3`) hoàn thiện UMP consent, âm thanh Phi Kiếm / Lôi Trụ và bản dịch VI/EN.
 
 ### 6.3 Mẹo trả lời Production Access Questionnaire (sau khi đủ 14 ngày)
 Khi nút **Apply for production** mở khóa, viết câu trả lời ngắn gọn, cụ thể, không chung chung:
-1. **Cách bạn tuyển tester & mức độ tương tác:** Nêu rõ số lượng tester thực tế (15–20 người), thiết bị Android đa dạng (màn hình nhỏ/lớn), và thời gian kiểm thử 14 ngày liên tục.
-2. **Phản hồi đã nhận được:** Liệt kê 2–3 góp ý cụ thể từ tester (ví dụ: tốc độ bay của Linh Tiễn, vị trí nút Hồi Niệm/Thiên Nhãn, hướng dẫn ở các màn đầu).
-3. **Thay đổi đã thực hiện trước khi lên Production:** Trình bày rõ các bản vá đã đưa vào `versionCode 2` / `versionCode 3` để xử lý những góp ý đó và xác nhận không còn crash hay lỗi nghiêm trọng trên Android Vitals.
+1. **Cách bạn tuyển tester & mức độ tương tác:** Nêu rõ số lượng tester thực tế (15–20 người), thiết bị Android đa dạng (màn hình nhỏ `360dp` đến máy lớn), thời gian kiểm thử 14 ngày liên tục và tần suất mở app nhiều lần mỗi tuần.
+2. **Phản hồi đã nhận được:** Liệt kê 2–3 góp ý cụ thể từ tester (ví dụ: bố cục 3 nút dưới màn Tiên Đồ trên máy màn hình hẹp, tốc độ bay Phi Kiếm & nút bỏ qua hoạt cảnh Boss 1.8s, hướng dẫn ở các màn đầu).
+3. **Thay đổi đã thực hiện trước khi lên Production:** Trình bày rõ các bản vá đã đưa vào `versionCode 2` / `versionCode 3` để xử lý những góp ý đó và xác nhận 0 crash / ANR trên Android Vitals.
 
 ---
 

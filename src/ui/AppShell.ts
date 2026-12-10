@@ -2,9 +2,10 @@ import type { RewardedPlacement } from '../core/ads/AdService';
 import { t } from '../core/i18n/i18n';
 import { ACHIEVEMENTS, REALMS, STREAK_FREEZE_COST, THEMES, TRAILS, getRealmById, getThemeById } from '../game/catalog';
 import { type LevelCompletionResult, getCultivationBarRatio } from '../game/cultivation';
+import { getLeagueTierById } from '../game/leaderboard';
 import { ThreeGameRenderer } from '../game/renderer3d';
 import { COMBO_WINDOW_MS, GameSession, type SessionEvent, getTodayIsoDate } from '../game/session';
-import type { AchievementId, Locale, PlayerProgress, ThemeId, TrailId } from '../game/types';
+import type { AchievementId, BoardState, LeagueTierId, Locale, PlayerProgress, ThemeId, TrailId } from '../game/types';
 import {
   renderArmorySvg,
   renderBreakthroughCrestSvg,
@@ -25,6 +26,9 @@ import {
   renderSpiritStoneSvg,
   renderStreakFlameSvg,
   renderUndoSvg,
+  svgBossCrestIcon,
+  svgCrownIcon,
+  svgLeaderboardIcon,
 } from './svgIcons';
 
 type ViewMode = 'home' | 'game';
@@ -35,6 +39,7 @@ type ModalKind =
   | 'breakthrough'
   | 'defeat'
   | 'armory'
+  | 'leaderboard'
   | 'settings'
   | 'streak'
   | 'mock_ad';
@@ -63,6 +68,29 @@ function escapeHtml(raw: string): string {
 
 function getSubTierLabel(locale: Locale, subTier: 0 | 1 | 2): string {
   return t(locale, `path.subTier${subTier}`);
+}
+
+function countArrowTiles(board: BoardState): number {
+  let count = 0;
+  for (const tile of board.tiles) {
+    if (tile.kind === 'arrow') {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function formatWeekNumber(weekId: string): string {
+  const match = /-W(\d{2})$/i.exec(weekId);
+  return match ? String(Number(match[1])) : weekId;
+}
+
+function formatRemainingDaysHours(timeRemainingMs: number): { d: number; h: number } {
+  const totalHours = Math.max(0, Math.floor(timeRemainingMs / 3_600_000));
+  return {
+    d: Math.floor(totalHours / 24),
+    h: totalHours % 24,
+  };
 }
 
 function getPlacementRewardKey(placement: RewardedPlacement): string {
@@ -122,6 +150,7 @@ export class AppShell {
   private webglStageEl!: HTMLElement;
   private homeScreenEl!: HTMLElement;
   private gameScreenEl!: HTMLElement;
+  private bossSkipOverlayEl!: HTMLElement;
   private modalBackdropEl!: HTMLElement;
   private toastEl!: HTMLElement;
 
@@ -130,6 +159,8 @@ export class AppShell {
   private returnModalAfterAd: ModalKind = null;
   private armoryTab: ArmoryTab = 'trails';
   private pendingWinModal: LevelCompletionResult | null = null;
+  private bossFinaleInProgress = false;
+  private displayedBossHpPct = 100;
   private mockAdState: MockAdState | null = null;
   private toastMessage: string | null = null;
 
@@ -139,6 +170,7 @@ export class AppShell {
   private destroyed = false;
 
   private rafId: number | null = null;
+  private bossHpRafId: number | null = null;
   private lastFrameMs = 0;
   private winModalTimer: number | null = null;
   private toastTimer: number | null = null;
@@ -153,11 +185,13 @@ export class AppShell {
   async mount(): Promise<void> {
     this.destroyed = false;
     this.buildBaseDom();
+    this.session.syncWeeklyRollover();
     this.applyThemeVariables(this.session.getProgress().equippedTheme);
 
     this.session.ads.setWebRewardedHandler((placement) => this.openMockAdModal(placement));
     this.unsubSession = this.session.subscribe((event) => this.handleSessionEvent(event));
 
+    this.displayedBossHpPct = this.computeBossHpPct(this.session.getState());
     this.renderHome();
     this.renderGameHud();
     this.renderModal();
@@ -176,11 +210,12 @@ export class AppShell {
     const state = this.session.getState();
     this.renderer.setTheme(progress.equippedTheme);
     this.renderer.setTrail(progress.equippedTrail);
-    this.renderer.loadBoard(
-      state.board,
-      state.levelDef.tutorialHintTileId,
-      state.isBreakthroughTrial,
-    );
+    this.renderer.loadBoard(state.board, {
+      tutorialHintTileId: state.levelDef.tutorialHintTileId,
+      isBreakthroughTrial: state.isBreakthroughTrial,
+      isBossStage: state.isBossStage,
+    });
+    this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
     this.unsubRendererTap = this.renderer.onTileTap((tileId) => {
       if (this.activeView !== 'game' || this.activeModal !== null) {
         return;
@@ -191,9 +226,14 @@ export class AppShell {
 
   destroy(): void {
     this.destroyed = true;
+    this.bossFinaleInProgress = false;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (this.bossHpRafId !== null) {
+      cancelAnimationFrame(this.bossHpRafId);
+      this.bossHpRafId = null;
     }
     if (this.winModalTimer !== null) {
       window.clearTimeout(this.winModalTimer);
@@ -231,6 +271,15 @@ export class AppShell {
             <span class="admob-banner-inner">AdMob Adaptive Banner · 50dp Safe Zone</span>
           </footer>
         </div>
+        <div
+          class="boss-skip-overlay is-hidden"
+          data-action="skip-boss-finale"
+          role="button"
+          tabindex="0"
+          aria-label="${escapeHtml(t(locale, 'boss.skipFinale'))}"
+        >
+          <span class="boss-skip-pill">${escapeHtml(t(locale, 'boss.skipFinale'))}</span>
+        </div>
         <div class="toast-banner" hidden></div>
         <div class="modal-backdrop is-hidden" role="dialog" aria-modal="true"></div>
       </div>
@@ -240,6 +289,7 @@ export class AppShell {
     this.webglStageEl = this.root.querySelector('.webgl-stage')!;
     this.homeScreenEl = this.root.querySelector('.home-screen')!;
     this.gameScreenEl = this.root.querySelector('.game-screen')!;
+    this.bossSkipOverlayEl = this.root.querySelector('.boss-skip-overlay')!;
     this.modalBackdropEl = this.root.querySelector('.modal-backdrop')!;
     this.toastEl = this.root.querySelector('.toast-banner')!;
 
@@ -257,6 +307,13 @@ export class AppShell {
         return;
       }
       void this.handleUiAction(action, target.dataset);
+    });
+
+    this.bossSkipOverlayEl.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        void this.handleUiAction('skip-boss-finale', this.bossSkipOverlayEl.dataset);
+      }
     });
   }
 
@@ -295,8 +352,14 @@ export class AppShell {
       case 'go-home': {
         this.clearWinTimer();
         this.pendingWinModal = null;
+        this.bossFinaleInProgress = false;
+        this.hideBossSkipOverlay();
+        if (this.rendererReady) {
+          this.renderer.skipBossFinale();
+        }
         this.activeModal = null;
         this.activeView = 'home';
+        this.session.syncWeeklyRollover();
         this.syncVisibility();
         this.renderHome();
         this.renderModal();
@@ -307,6 +370,42 @@ export class AppShell {
         const milestone = Number(data.milestone);
         if (Number.isFinite(milestone)) {
           this.session.claimChest(milestone);
+        }
+        break;
+      }
+      case 'open-leaderboard': {
+        this.session.syncWeeklyRollover();
+        this.activeModal = 'leaderboard';
+        this.renderModal();
+        this.scrollPlayerRankIntoView();
+        break;
+      }
+      case 'claim-weekly-reward': {
+        const res = this.session.claimWeeklyReward();
+        if (res.ok) {
+          const locale = this.session.getProgress().locale;
+          this.showToast(
+            t(locale, 'league.rewardClaimedToast', {
+              stones: res.spiritStonesAwarded,
+              hints: res.hintsAwarded,
+            }),
+          );
+          this.scrollPlayerRankIntoView();
+        }
+        break;
+      }
+      case 'open-native-leaderboard': {
+        const tierId = this.session.getProgress().weeklyLeague?.tierId ?? 0;
+        void this.session.leaderboard.showNativeLeaderboard(tierId);
+        break;
+      }
+      case 'skip-boss-finale': {
+        this.hideBossSkipOverlay();
+        if (this.rendererReady) {
+          this.renderer.skipBossFinale();
+        } else {
+          this.bossFinaleInProgress = false;
+          this.maybePresentPendingWinModal(true);
         }
         break;
       }
@@ -395,6 +494,11 @@ export class AppShell {
       case 'restart': {
         this.clearWinTimer();
         this.pendingWinModal = null;
+        this.bossFinaleInProgress = false;
+        this.hideBossSkipOverlay();
+        if (this.rendererReady) {
+          this.renderer.skipBossFinale();
+        }
         this.activeModal = null;
         this.renderModal();
         await this.session.restartLevel();
@@ -434,36 +538,67 @@ export class AppShell {
       case 'level_started': {
         this.clearWinTimer();
         this.pendingWinModal = null;
+        this.bossFinaleInProgress = false;
+        this.hideBossSkipOverlay();
+        const state = this.session.getState();
+        this.displayedBossHpPct = this.computeBossHpPct(state);
         if (this.rendererReady) {
-          this.renderer.loadBoard(
-            event.levelDef.board,
-            event.levelDef.tutorialHintTileId,
-            Boolean(event.levelDef.isBreakthroughTrial),
-          );
+          this.renderer.loadBoard(event.levelDef.board, {
+            tutorialHintTileId: event.levelDef.tutorialHintTileId,
+            isBreakthroughTrial: Boolean(event.levelDef.isBreakthroughTrial),
+            isBossStage: state.isBossStage,
+          });
+          this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
           this.renderer.setComboAura(0);
         }
         this.renderGameHud();
         break;
       }
       case 'tile_cleared': {
+        const state = this.session.getState();
+        const hpRatio = this.computeBossHpRatio(state);
+        const triggerSwordClash = state.isBossStage || event.combo >= 4;
+
+        if (event.usedPortalId !== null) {
+          this.session.audio.playPortalWarp();
+        }
+        if (event.lightningStrikeIds.length > 0) {
+          this.session.audio.playLightningZap();
+        }
+        if (triggerSwordClash) {
+          this.session.audio.playSwordClash();
+        }
+
         if (this.rendererReady) {
           this.renderer.showHintHighlight(null);
-          this.renderer.animateTileExit(event.tileId, event.dir, () => {
-            this.session.completeTileAnimation(event.tileId);
-          });
+          this.renderer.animateTileExit(
+            event.tileId,
+            event.dir,
+            () => {
+              this.session.completeTileAnimation(event.tileId);
+            },
+            {
+              usedPortalId: event.usedPortalId,
+              triggerSwordClash,
+            },
+          );
+          if (event.lightningStrikeIds.length > 0) {
+            this.renderer.animateLightningArc(event.tileId, event.lightningStrikeIds);
+          }
           if (event.outcome.thawedIds.length > 0) {
             this.renderer.animateFrostShatter(event.outcome.thawedIds);
           }
-          this.renderer.syncFrozenCounters(this.session.getState().board);
+          this.renderer.syncFrozenCounters(state.board);
           if (event.outcome.shatteredSealIds.length > 0) {
             this.renderer.animateSealShatter(event.outcome.shatteredSealIds);
           }
           if (event.outcome.rotatedSpinnerIds.length > 0) {
             this.renderer.animateSpinnerRotations(
               event.outcome.rotatedSpinnerIds,
-              this.session.getState().board,
+              state.board,
             );
           }
+          this.renderer.setBossHpRatio(hpRatio);
           this.renderer.setComboAura(event.combo);
         } else {
           this.session.completeTileAnimation(event.tileId);
@@ -494,12 +629,14 @@ export class AppShell {
         break;
       }
       case 'undo': {
+        const state = this.session.getState();
+        this.displayedBossHpPct = this.computeBossHpPct(state);
         if (this.rendererReady) {
-          this.renderer.loadBoard(
-            event.board,
-            undefined,
-            this.session.getState().isBreakthroughTrial,
-          );
+          this.renderer.loadBoard(event.board, {
+            isBreakthroughTrial: state.isBreakthroughTrial,
+            isBossStage: state.isBossStage,
+          });
+          this.renderer.setBossHpRatio(this.computeBossHpRatio(state));
           this.renderer.setComboAura(0);
         }
         this.renderGameHud();
@@ -528,22 +665,47 @@ export class AppShell {
         break;
       }
       case 'level_won': {
+        const state = this.session.getState();
         this.pendingWinModal = event.result;
+        const isBossOrBreakthrough = state.isBossStage || event.result.breakthroughCompleted;
+
+        if (isBossOrBreakthrough) {
+          this.session.audio.playBossDefeat();
+        }
         if (this.rendererReady && event.result.breakthroughCompleted) {
           this.renderer.playBreakthroughVfx();
         }
         this.renderHome();
         this.renderGameHud();
-        // Safety fallback if renderer wasn't mounted or exit finishes cleanly
         if (!this.rendererReady) {
-          this.maybePresentPendingWinModal();
+          this.bossFinaleInProgress = false;
+          this.hideBossSkipOverlay();
+          this.maybePresentPendingWinModal(true);
+        } else if (isBossOrBreakthrough) {
+          this.clearWinTimer();
+          this.bossFinaleInProgress = true;
+          this.showBossSkipOverlay();
+          this.winModalTimer = window.setTimeout(() => {
+            this.winModalTimer = null;
+            this.renderer.skipBossFinale();
+            if (this.bossFinaleInProgress) {
+              this.bossFinaleInProgress = false;
+              this.hideBossSkipOverlay();
+              this.maybePresentPendingWinModal(true);
+            }
+          }, 2500);
+          this.renderer.playBossDefeatFinale(() => {
+            this.clearWinTimer();
+            this.bossFinaleInProgress = false;
+            this.hideBossSkipOverlay();
+            this.maybePresentPendingWinModal(true);
+          });
         } else {
           this.clearWinTimer();
-          const fallbackDelay = event.result.breakthroughCompleted ? 1100 : 520;
           this.winModalTimer = window.setTimeout(() => {
             this.winModalTimer = null;
             this.maybePresentPendingWinModal(true);
-          }, fallbackDelay);
+          }, 520);
         }
         break;
       }
@@ -603,6 +765,9 @@ export class AppShell {
     if (!this.pendingWinModal || this.session.getState().status !== 'won') {
       return;
     }
+    if (this.bossFinaleInProgress && !forceNow) {
+      return;
+    }
     const result = this.pendingWinModal;
     if (result.breakthroughCompleted && !forceNow) {
       // Give the Breakthrough 3D Light Pillar + spinning emblem a brief moment to shine
@@ -614,10 +779,54 @@ export class AppShell {
       return;
     }
     this.clearWinTimer();
+    this.bossFinaleInProgress = false;
+    this.hideBossSkipOverlay();
     this.pendingWinModal = null;
     this.activeModal = result.breakthroughCompleted ? 'breakthrough' : 'victory';
     this.renderGameHud();
     this.renderModal();
+  }
+
+  private computeBossHpRatio(state = this.session.getState()): number {
+    const totalArrows = Math.max(1, countArrowTiles(state.levelDef.board));
+    const remainingArrows = countArrowTiles(state.board);
+    return Math.max(0, Math.min(1, remainingArrows / totalArrows));
+  }
+
+  private computeBossHpPct(state = this.session.getState()): number {
+    return Math.round(this.computeBossHpRatio(state) * 100);
+  }
+
+  private showBossSkipOverlay(): void {
+    const locale = this.session.getProgress().locale;
+    const label = t(locale, 'boss.skipFinale');
+    this.bossSkipOverlayEl.setAttribute('aria-label', label);
+    const pill = this.bossSkipOverlayEl.querySelector('.boss-skip-pill');
+    if (pill) {
+      pill.textContent = label;
+    }
+    this.bossSkipOverlayEl.classList.remove('is-hidden');
+  }
+
+  private hideBossSkipOverlay(): void {
+    this.bossSkipOverlayEl.classList.add('is-hidden');
+  }
+
+  private scrollPlayerRankIntoView(): void {
+    requestAnimationFrame(() => {
+      const listEl = this.modalBackdropEl.querySelector<HTMLElement>('.league-list');
+      const playerRow = this.modalBackdropEl.querySelector<HTMLElement>('.league-row.is-player');
+      if (listEl && playerRow) {
+        const listRect = listEl.getBoundingClientRect();
+        const rowRect = playerRow.getBoundingClientRect();
+        if (listRect.height > 0 && rowRect.height > 0) {
+          const offset = rowRect.top - listRect.top + listEl.scrollTop;
+          listEl.scrollTop = Math.max(0, offset - listEl.clientHeight * 0.5 + rowRect.height * 0.5);
+        } else {
+          listEl.scrollTop = Math.max(0, playerRow.offsetTop - listEl.clientHeight * 0.5);
+        }
+      }
+    });
   }
 
   private clearWinTimer(): void {
@@ -886,6 +1095,7 @@ export class AppShell {
     const ctaLabel = progress.pendingBreakthrough
       ? t(locale, 'path.playBreakthrough')
       : t(locale, 'path.playLevel', { level: progress.highestLevel });
+    const hasLeagueReward = Boolean(progress.weeklyLeague?.pendingPromotionReward);
 
     this.homeScreenEl.innerHTML = `
       <div class="mist-layer"></div>
@@ -965,11 +1175,20 @@ export class AppShell {
         <div class="home-secondary-row">
           <button type="button" class="btn-reset porcelain-action-btn tactile ${dailyDone ? 'is-done' : ''}" data-action="play-daily">
             ${renderDailySvg()}
-            <span>${escapeHtml(t(locale, dailyDone ? 'path.dailyDone' : 'path.dailyChallenge'))}</span>
+            <span class="action-btn-label">${escapeHtml(t(locale, dailyDone ? 'path.dailyDoneCompact' : 'path.dailyCompact'))}</span>
+          </button>
+          <button
+            type="button"
+            class="btn-reset porcelain-action-btn tactile ${hasLeagueReward ? 'has-notify' : ''}"
+            data-action="open-leaderboard"
+          >
+            ${svgLeaderboardIcon()}
+            <span class="action-btn-label">${escapeHtml(t(locale, 'path.leaderboard'))}</span>
+            ${hasLeagueReward ? '<span class="pill-notify-dot" aria-hidden="true"></span>' : ''}
           </button>
           <button type="button" class="btn-reset porcelain-action-btn tactile" data-action="open-armory" data-tab="trails">
             ${renderArmorySvg()}
-            <span>${escapeHtml(t(locale, 'path.armory'))}</span>
+            <span class="action-btn-label">${escapeHtml(t(locale, 'path.armory'))}</span>
           </button>
         </div>
 
@@ -1004,13 +1223,46 @@ export class AppShell {
       ? t(locale, 'hud.dailyBadge')
       : state.isBreakthroughTrial
         ? `${t(locale, 'hud.level', { level: state.levelDef.id })} · ${t(locale, 'hud.breakthroughBadge')}`
-        : t(locale, 'hud.level', { level: state.levelDef.id });
+        : state.isBossStage
+          ? `${t(locale, 'hud.level', { level: state.levelDef.id })} · ${t(locale, 'hud.bossStageBadge')}`
+          : t(locale, 'hud.level', { level: state.levelDef.id });
 
     const stageClass = state.levelDef.isDaily
       ? 'is-daily'
       : state.isBreakthroughTrial
         ? 'is-breakthrough'
-        : '';
+        : state.isBossStage
+          ? 'is-boss'
+          : '';
+
+    const totalArrows = Math.max(1, countArrowTiles(state.levelDef.board));
+    const remainingArrows = countArrowTiles(state.board);
+    const bossHpPct = this.computeBossHpPct(state);
+    const startBossHpPct = this.displayedBossHpPct;
+
+    const bossGaugeHtml = state.isBossStage
+      ? `
+        <div
+          class="boss-gauge-bar"
+          role="progressbar"
+          aria-label="${escapeHtml(t(locale, 'hud.bossLabel'))}"
+          aria-valuenow="${bossHpPct}"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="boss-gauge-crest">${svgBossCrestIcon()}</div>
+          <div class="boss-gauge-content">
+            <div class="boss-gauge-head">
+              <span class="boss-gauge-name">${escapeHtml(t(locale, 'hud.bossLabel'))}</span>
+              <span class="boss-gauge-count">${remainingArrows}/${totalArrows}</span>
+            </div>
+            <div class="boss-hp-track">
+              <div class="boss-hp-fill" style="width: ${startBossHpPct}%"></div>
+            </div>
+          </div>
+        </div>
+      `
+      : '';
 
     const sparksHtml = Array.from({ length: state.maxHearts }, (_, i) =>
       renderSparkFlameSvg(i < state.hearts),
@@ -1099,6 +1351,7 @@ export class AppShell {
         </div>
 
         <div class="praise-ribbon">${praiseHtml}</div>
+        ${bossGaugeHtml}
       </header>
 
       <div class="game-middle-spacer">
@@ -1160,6 +1413,25 @@ export class AppShell {
         </div>
       </div>
     `;
+
+    if (state.isBossStage) {
+      if (this.bossHpRafId !== null) {
+        cancelAnimationFrame(this.bossHpRafId);
+        this.bossHpRafId = null;
+      }
+      if (startBossHpPct !== bossHpPct) {
+        this.bossHpRafId = requestAnimationFrame(() => {
+          this.bossHpRafId = null;
+          this.displayedBossHpPct = bossHpPct;
+          const fill = this.gameScreenEl.querySelector<HTMLElement>('.boss-hp-fill');
+          if (fill) {
+            fill.style.width = `${bossHpPct}%`;
+          }
+        });
+      } else {
+        this.displayedBossHpPct = bossHpPct;
+      }
+    }
   }
 
   private renderModal(): void {
@@ -1219,6 +1491,22 @@ export class AppShell {
           ? t(locale, 'victory.breakthroughReady')
           : t(locale, 'victory.nextLevel');
 
+      const lbDelta = state.lastLeaderboardDelta;
+      const rankChipHtml = lbDelta
+        ? `<span class="reward-chip is-league">${svgLeaderboardIcon()} ${escapeHtml(
+            lbDelta.rankDelta > 0
+              ? t(locale, 'victory.rankUp', {
+                  score: lbDelta.scoreGain,
+                  rank: lbDelta.newRank,
+                  delta: lbDelta.rankDelta,
+                })
+              : t(locale, 'victory.rankSame', {
+                  score: lbDelta.scoreGain,
+                  rank: lbDelta.newRank,
+                }),
+          )}</span>`
+        : '';
+
       cardHtml = `
         <div class="modal-card ${isBt ? 'is-breakthrough' : ''}">
           <div class="modal-header">
@@ -1239,6 +1527,7 @@ export class AppShell {
                      <span class="reward-chip is-gold">${renderSpiritStoneSvg()} ${escapeHtml(t(locale, 'victory.stonesGained', { stones: result.reward.spiritStones }))}</span>`
                   : ''
               }
+              ${rankChipHtml}
               ${
                 isBt
                   ? `<span class="reward-chip">${escapeHtml(t(locale, 'breakthrough.themeUnlocked', { theme: themeName }))}</span>
@@ -1397,6 +1686,141 @@ export class AppShell {
             <div class="armory-list">
               ${tabContentHtml}
             </div>
+          </div>
+        </div>
+      `;
+    } else if (this.activeModal === 'leaderboard') {
+      const snapshot = this.session.getWeeklyBracket();
+      const tierName = locale === 'vi' ? snapshot.tier.nameVi : snapshot.tier.nameEn;
+      const weekNum = formatWeekNumber(snapshot.weekId);
+      const { d, h } = formatRemainingDaysHours(snapshot.timeRemainingMs);
+      const countdownText = t(locale, 'league.countdown', { d, h });
+
+      const pending = snapshot.pendingPromotionReward;
+      let rewardCardHtml = '';
+      if (pending) {
+        const toTierDef = getLeagueTierById(pending.toTier);
+        const toTierName = locale === 'vi' ? toTierDef.nameVi : toTierDef.nameEn;
+        const bannerText =
+          pending.fromTier === 4 && pending.toTier === 4
+            ? t(locale, 'league.rewardChampionBanner', {
+                rank: pending.rank,
+                tier: toTierName,
+                stones: pending.spiritStones,
+                hints: pending.hints,
+              })
+            : t(locale, 'league.rewardBanner', {
+                rank: pending.rank,
+                tier: toTierName,
+                stones: pending.spiritStones,
+                hints: pending.hints,
+              });
+        rewardCardHtml = `
+          <div class="league-reward-card">
+            <div class="league-reward-head">
+              ${svgLeaderboardIcon()}
+              <span>${escapeHtml(t(locale, 'league.rewardTitle'))}</span>
+            </div>
+            <p class="league-reward-desc">${escapeHtml(bannerText)}</p>
+            <button type="button" class="btn-reset modal-btn modal-btn-gold tactile" data-action="claim-weekly-reward">
+              ${renderSpiritStoneSvg()}
+              <span>${escapeHtml(t(locale, 'league.claimReward'))}</span>
+            </button>
+          </div>
+        `;
+      }
+
+      const promoDividerLabel =
+        snapshot.tierId < 4
+          ? (() => {
+              const nextTier = getLeagueTierById((snapshot.tierId + 1) as LeagueTierId);
+              const nextTierName = locale === 'vi' ? nextTier.nameVi : nextTier.nameEn;
+              return t(locale, 'league.promoZone', {
+                tier: nextTierName,
+                stones: snapshot.tier.promotionReward.spiritStones,
+                hints: snapshot.tier.promotionReward.hints,
+              });
+            })()
+          : t(locale, 'league.championZone', {
+              tier: tierName,
+              stones: snapshot.tier.promotionReward.spiritStones,
+              hints: snapshot.tier.promotionReward.hints,
+            });
+
+      const rowsHtml = snapshot.participants
+        .map((row) => {
+          const realmDef = getRealmById(row.realmId);
+          const realmLabel = locale === 'vi' ? realmDef.nameVi : realmDef.nameEn;
+          const rankCellHtml =
+            row.rank <= 3
+              ? `${svgCrownIcon(row.rank as 1 | 2 | 3)}<span class="league-rank-num is-top3">#${row.rank}</span>`
+              : `<span class="league-rank-num ${row.inPromotionZone ? 'is-promo' : ''}">#${row.rank}</span>`;
+          const displayName = row.isPlayer ? t(locale, 'league.youTag') : row.name;
+          const rowClasses = [
+            'league-row',
+            row.rank <= 3 ? 'is-top3' : '',
+            row.isPlayer ? 'is-player' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          const formattedScore = row.score.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US');
+
+          const dividerHtml =
+            row.rank === 5
+              ? `<div class="league-promo-divider">${escapeHtml(promoDividerLabel)}</div>`
+              : '';
+
+          return `
+            <div class="${rowClasses}">
+              <div class="league-rank-cell">${rankCellHtml}</div>
+              <div class="league-player-meta">
+                <span class="league-player-name">${escapeHtml(displayName)}</span>
+                <span class="league-player-realm">${escapeHtml(realmLabel)}</span>
+              </div>
+              <div class="league-score-val">${escapeHtml(t(locale, 'league.scoreUnit', { score: formattedScore }))}</div>
+            </div>
+            ${dividerHtml}
+          `;
+        })
+        .join('');
+
+      const rankStatusText = snapshot.inPromotionZone
+        ? t(locale, 'league.inPromoTag')
+        : t(locale, 'league.pointsToTop5', {
+            pts: snapshot.pointsToTop5.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US'),
+          });
+
+      const nativeBtnHtml = this.session.leaderboard.isAvailable()
+        ? `<button type="button" class="btn-reset modal-btn modal-btn-secondary tactile" data-action="open-native-leaderboard">${escapeHtml(t(locale, 'league.nativeBtn'))}</button>`
+        : '';
+
+      cardHtml = `
+        <div class="modal-card is-league">
+          <div class="modal-header">
+            <h2 class="modal-title">${escapeHtml(t(locale, 'league.title'))}</h2>
+            <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'league.close'))}">
+              ${renderCloseSvg()}
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="league-summary">
+              <div class="league-summary-top">
+                <div class="league-tier-title">
+                  ${svgLeaderboardIcon()}
+                  <span>${escapeHtml(tierName)} · ${escapeHtml(t(locale, 'league.weekTag', { week: weekNum }))}</span>
+                </div>
+                <span class="league-countdown-pill">${escapeHtml(countdownText)}</span>
+              </div>
+              <div class="league-summary-sub">
+                <span class="league-rank-pill">${escapeHtml(t(locale, 'league.rankPill', { rank: snapshot.playerRank }))}</span>
+                <span class="league-status-text ${snapshot.inPromotionZone ? 'is-promo' : ''}">${escapeHtml(rankStatusText)}</span>
+              </div>
+            </div>
+            ${rewardCardHtml}
+            <div class="league-list">
+              ${rowsHtml}
+            </div>
+            ${nativeBtnHtml}
           </div>
         </div>
       `;
