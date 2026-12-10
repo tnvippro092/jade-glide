@@ -73,7 +73,7 @@ const STRINGS: Record<Locale, Dictionary> = {
     // Defeat / Revive Modal
     'defeat.title': 'Đan Hỏa Đã Tắt',
     'defeat.subtitle': 'Tâm lực tạm suy, có thể hồi phục để tiếp tục bàn cờ.',
-    'defeat.reviveAd': 'Hồi Sinh (+1 Đan Hỏa)',
+    'defeat.reviveAd': 'Hoàn Đan (+2 Đan Hỏa)',
     'defeat.retry': 'Thử Lại',
     'defeat.returnPath': 'Về Tiên Đồ',
 
@@ -123,11 +123,20 @@ const STRINGS: Record<Locale, Dictionary> = {
     'ad.mockReady': 'Linh khí đã viên mãn. Có thể nhận thưởng.',
     'ad.mockPlacementHint': 'Phần thưởng: +1 Thiên Nhãn',
     'ad.mockPlacementUndo': 'Phần thưởng: +1 Hồi Niệm',
-    'ad.mockPlacementRevive': 'Phần thưởng: +1 Đan Hỏa Hồi Sinh',
+    'ad.mockPlacementRevive': 'Phần thưởng: Hoàn Đan (+2 Đan Hỏa)',
     'ad.mockPlacementDoubleQi': 'Phần thưởng: Nhân Đôi Linh Khí',
     'ad.mockPlacementStreakFreeze': 'Phần thưởng: +1 Phù Hộ Mệnh',
     'ad.mockClaim': 'Nhận Linh Thưởng',
     'ad.mockCancel': 'Hủy Bỏ',
+    'path.breakthroughGate': 'Cổng Độ Kiếp',
+    'path.chestClaimedToast': 'Khai rương thành công: +{stones} Linh Thạch, +{hints} Thiên Nhãn',
+    'path.dailyCompletedToday': 'Bạn đã hoàn thành Tu Luyện Hằng Ngày hôm nay.',
+    'hud.free': 'Miễn Phí',
+    'hud.adTag': 'AD',
+    'hud.deadlockUndo': 'Hồi Niệm Miễn Phí',
+    'armory.unlockedTag': 'Đã Khai Mở',
+    'armory.rewardTag': '+{stones} Linh Thạch',
+    'streak.modalSubtitle': 'Duy trì Tu Luyện Hằng Ngày để tích lũy Linh Khí và danh hiệu.',
   },
   en: {
     // Game Identity & Common
@@ -199,7 +208,7 @@ const STRINGS: Record<Locale, Dictionary> = {
     // Defeat / Revive Modal
     'defeat.title': 'Sparks Exhausted',
     'defeat.subtitle': 'Focus faltered. Restore your spark to continue this stage.',
-    'defeat.reviveAd': 'Revive (+1 Spark)',
+    'defeat.reviveAd': 'Revive (+2 Sparks)',
     'defeat.retry': 'Try Again',
     'defeat.returnPath': 'Ascension Path',
 
@@ -249,11 +258,20 @@ const STRINGS: Record<Locale, Dictionary> = {
     'ad.mockReady': 'Channeling complete. Claim your reward.',
     'ad.mockPlacementHint': 'Reward: +1 Insight',
     'ad.mockPlacementUndo': 'Reward: +1 Recall',
-    'ad.mockPlacementRevive': 'Reward: +1 Revival Spark',
+    'ad.mockPlacementRevive': 'Reward: +2 Revival Sparks',
     'ad.mockPlacementDoubleQi': 'Reward: Double Qi',
     'ad.mockPlacementStreakFreeze': 'Reward: +1 Vigil Talisman',
     'ad.mockClaim': 'Claim Reward',
     'ad.mockCancel': 'Dismiss',
+    'path.breakthroughGate': 'Breakthrough Gate',
+    'path.chestClaimedToast': 'Chest opened: +{stones} Spirit Stones, +{hints} Insight',
+    'path.dailyCompletedToday': 'You have completed today’s Daily Trial.',
+    'hud.free': 'Free',
+    'hud.adTag': 'AD',
+    'hud.deadlockUndo': 'Free Recall',
+    'armory.unlockedTag': 'Unlocked',
+    'armory.rewardTag': '+{stones} Stones',
+    'streak.modalSubtitle': 'Complete Daily Trials to grow your cultivation streak.',
   },
 };
 
