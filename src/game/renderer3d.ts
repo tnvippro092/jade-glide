@@ -110,6 +110,9 @@ interface TileVisualEntry {
   clinkElapsed: number;
   clinkDuration: number;
   isClinking: boolean;
+  tapDipElapsed: number;
+  tapDipDuration: number;
+  isTapDipping: boolean;
   exiting: boolean;
   exitElapsed: number;
   exitDir: Direction | null;
@@ -222,14 +225,14 @@ export function computeFramingMetrics(
   const aspect = safeW / safeH;
 
   const maxSpan = Math.max(rows, cols) * CELL_SPACING;
-  const boardRadius = maxSpan * 0.58 + 0.28;
-  const altarRadius = maxSpan * 0.5 * 1.24 + 0.24;
+  const boardRadius = maxSpan * 0.56 + 0.22;
+  const altarRadius = maxSpan * 0.5 * 1.18 + 0.20;
 
   const halfFovY = THREE.MathUtils.degToRad(fovDeg * 0.5);
   const tanY = Math.tan(halfFovY);
   const tanX = tanY * aspect;
-  const effectiveTan = Math.min(tanX * 0.94, tanY * 0.76);
-  const cameraDist = (boardRadius * 1.06) / Math.max(0.08, effectiveTan);
+  const effectiveTan = Math.min(tanX * 0.95, tanY * 0.80);
+  const cameraDist = (boardRadius * 1.03) / Math.max(0.08, effectiveTan);
 
   const cameraFar = Math.max(120, cameraDist + 60);
   const fogNear = cameraDist + boardRadius * 2.0;
@@ -590,8 +593,12 @@ export class ThreeGameRenderer {
   private currentBoardCols = 4;
   private currentExitDist = 6.4;
   private currentViewportAspect = 390 / 844;
-  private cameraBasePos = new THREE.Vector3(9.5, 11.2, 13.5);
-  private cameraTarget = new THREE.Vector3(0, -0.15, 0);
+  private cameraBasePos = new THREE.Vector3(0, 17.3, 9.2);
+  private cameraTarget = new THREE.Vector3(0, -0.06, 0.08);
+  private readonly cameraCurrentPos = new THREE.Vector3(0, 17.3, 9.2);
+  private readonly cameraCurrentTarget = new THREE.Vector3(0, -0.06, 0.08);
+  private readonly cameraShakeOffset = new THREE.Vector3();
+  private cameraInitialized = false;
 
   private rafId: number | null = null;
   private lastTimeMs = 0;
@@ -1357,7 +1364,7 @@ export class ThreeGameRenderer {
     const halfGridX = this.currentBoardCols * CELL_SPACING * 0.5;
     const halfGridZ = this.currentBoardRows * CELL_SPACING * 0.5;
     const maxHalf = Math.max(halfGridX, halfGridZ);
-    return maxHalf * 1.24 + 0.24;
+    return maxHalf * 1.18 + 0.20;
   }
 
   private getBossTargetCoords(): { x: number; y: number; z: number } {
@@ -1393,8 +1400,10 @@ export class ThreeGameRenderer {
   private rescaleBiomeAndBoss(): void {
     const altarRadius = this.getAltarRadius();
     if (this.biomeGroup) {
-      const scale = altarRadius / BASE_ALTAR_RADIUS;
+      // Push floating bamboo & biome landmarks slightly outward and behind the enlarged straight-on board
+      const scale = (altarRadius * 1.15) / BASE_ALTAR_RADIUS;
       this.biomeGroup.scale.setScalar(scale);
+      this.biomeGroup.position.set(0, 0, -altarRadius * 0.22);
     }
     if (this.spiritGuardian) {
       const { x, y, z } = this.getBossTargetCoords();
@@ -1422,79 +1431,111 @@ export class ThreeGameRenderer {
     const halfGridX = (cols * CELL_SPACING) * 0.5;
     const halfGridZ = (rows * CELL_SPACING) * 0.5;
     const maxHalf = Math.max(halfGridX, halfGridZ);
-    const altarRadius = maxHalf * 1.24 + 0.24;
+    const altarRadius = maxHalf * 1.18 + 0.20;
 
-    // 1. Main carved octagonal celadon-porcelain bezel deck
-    const deckGeo = new THREE.CylinderGeometry(altarRadius, altarRadius * 0.96, 0.34, 8);
-    deckGeo.rotateY(Math.PI / 8);
+    const gridSpanX = cols * CELL_SPACING;
+    const gridSpanZ = rows * CELL_SPACING;
+
+    // 1. Sculpted beveled Celadon-Porcelain square altar plinth framing the entire N×N board cleanly
+    const plinthW = gridSpanX + 0.52;
+    const plinthD = gridSpanZ + 0.52;
+    const plinthShape = new THREE.Shape();
+    const pw = plinthW * 0.5;
+    const pd = plinthD * 0.5;
+    const pr = 0.22;
+    plinthShape.moveTo(-pw + pr, -pd);
+    plinthShape.lineTo(pw - pr, -pd);
+    plinthShape.quadraticCurveTo(pw, -pd, pw, -pd + pr);
+    plinthShape.lineTo(pw, pd - pr);
+    plinthShape.quadraticCurveTo(pw, pd, pw - pr, pd);
+    plinthShape.lineTo(-pw + pr, pd);
+    plinthShape.quadraticCurveTo(-pw, pd, -pw, pd - pr);
+    plinthShape.lineTo(-pw, -pd + pr);
+    plinthShape.quadraticCurveTo(-pw, -pd, -pw + pr, -pd);
+    const deckGeo = new THREE.ExtrudeGeometry(plinthShape, {
+      depth: 0.30,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.04,
+      bevelSegments: 2,
+    });
+    deckGeo.rotateX(Math.PI / 2);
     const deckMesh = new THREE.Mesh(deckGeo, this.altarStoneMaterial!);
-    deckMesh.position.y = -0.17;
+    deckMesh.position.y = -0.048;
     deckMesh.receiveShadow = true;
     deckMesh.castShadow = true;
     this.altarGroup.add(deckMesh);
 
-    // 2. Thicker brushed antique-gold outer octagonal rim trim (0xc89b4b)
-    const outerTrimGeo = new THREE.RingGeometry(altarRadius * 0.845, altarRadius * 0.925, 8);
-    outerTrimGeo.rotateX(-Math.PI / 2);
-    outerTrimGeo.rotateY(Math.PI / 8);
-    const outerTrim = new THREE.Mesh(outerTrimGeo, this.altarTrimGoldMaterial!);
-    outerTrim.position.y = 0.007;
-    outerTrim.receiveShadow = true;
-    this.altarGroup.add(outerTrim);
+    // 2. Ornate antique-gold corner studs on the 4 chamfered porcelain plinth corners
+    const studOffsetX = gridSpanX * 0.5 + 0.14;
+    const studOffsetZ = gridSpanZ * 0.5 + 0.14;
+    const cornerSigns: Array<[number, number]> = [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ];
+    for (const [sx, sz] of cornerSigns) {
+      const stud = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.032, 0.18),
+        this.altarTrimGoldMaterial!,
+      );
+      stud.position.set(sx * studOffsetX, 0.012, sz * studOffsetZ);
+      stud.rotation.y = Math.PI / 4;
+      this.altarGroup.add(stud);
+    }
 
     // 3. Recessed inner square dark imperial jade basin (#1e4439) for high figure-ground contrast
-    const gridSpanX = cols * CELL_SPACING;
-    const gridSpanZ = rows * CELL_SPACING;
-    const basinGeo = new THREE.BoxGeometry(gridSpanX + 0.12, 0.014, gridSpanZ + 0.12);
+    const basinGeo = new THREE.BoxGeometry(gridSpanX + 0.10, 0.014, gridSpanZ + 0.10);
     const basinMesh = new THREE.Mesh(basinGeo, this.gridBasinMaterial!);
-    basinMesh.position.y = -0.002;
+    basinMesh.position.y = 0.001;
     basinMesh.receiveShadow = true;
     this.altarGroup.add(basinMesh);
 
     // 3b. Raised brushed antique-gold square frame around the dark jade basin
     const borderSpanX = gridSpanX + 0.16;
     const borderSpanZ = gridSpanZ + 0.16;
-    const frameThick = 0.08;
-    const frameHeight = 0.026;
+    const frameThick = 0.085;
+    const frameHeight = 0.030;
     const topBar = new THREE.Mesh(
       new THREE.BoxGeometry(borderSpanX + frameThick, frameHeight, frameThick),
       this.altarTrimGoldMaterial!,
     );
-    topBar.position.set(0, 0.006, -borderSpanZ * 0.5);
+    topBar.position.set(0, 0.011, -borderSpanZ * 0.5);
     const botBar = new THREE.Mesh(
       new THREE.BoxGeometry(borderSpanX + frameThick, frameHeight, frameThick),
       this.altarTrimGoldMaterial!,
     );
-    botBar.position.set(0, 0.006, borderSpanZ * 0.5);
+    botBar.position.set(0, 0.011, borderSpanZ * 0.5);
     const leftBar = new THREE.Mesh(
       new THREE.BoxGeometry(frameThick, frameHeight, borderSpanZ),
       this.altarTrimGoldMaterial!,
     );
-    leftBar.position.set(-borderSpanX * 0.5, 0.006, 0);
+    leftBar.position.set(-borderSpanX * 0.5, 0.011, 0);
     const rightBar = new THREE.Mesh(
       new THREE.BoxGeometry(frameThick, frameHeight, borderSpanZ),
       this.altarTrimGoldMaterial!,
     );
-    rightBar.position.set(borderSpanX * 0.5, 0.006, 0);
+    rightBar.position.set(borderSpanX * 0.5, 0.011, 0);
     this.altarGroup.add(topBar, botBar, leftBar, rightBar);
 
     // 3c. Subtle antique-gold (#c49746) grid inlay hairlines between rows & columns
     for (let r = 1; r < rows; r += 1) {
       const zLine = (r - rows * 0.5) * CELL_SPACING;
       const hLine = new THREE.Mesh(
-        new THREE.BoxGeometry(gridSpanX, 0.005, 0.022),
+        new THREE.BoxGeometry(gridSpanX, 0.005, 0.024),
         this.gridInlayGoldMaterial!,
       );
-      hLine.position.set(0, 0.0055, zLine);
+      hLine.position.set(0, 0.010, zLine);
       this.altarGroup.add(hLine);
     }
     for (let c = 1; c < cols; c += 1) {
       const xLine = (c - cols * 0.5) * CELL_SPACING;
       const vLine = new THREE.Mesh(
-        new THREE.BoxGeometry(0.022, 0.005, gridSpanZ),
+        new THREE.BoxGeometry(0.024, 0.005, gridSpanZ),
         this.gridInlayGoldMaterial!,
       );
-      vLine.position.set(xLine, 0.0055, 0);
+      vLine.position.set(xLine, 0.010, 0);
       this.altarGroup.add(vLine);
     }
 
@@ -1539,7 +1580,7 @@ export class ThreeGameRenderer {
     this.altarGroup.add(spireMesh);
   }
 
-  private updateCameraFraming(): void {
+  private updateCameraFraming(immediate = false): void {
     if (!this.camera || !this.renderer) return;
 
     const canvas = this.renderer.domElement;
@@ -1575,9 +1616,9 @@ export class ThreeGameRenderer {
       sCam.updateProjectionMatrix();
     }
 
-    // Stylized 38° elevated isometric view matching studio concept plates
-    const pitch = THREE.MathUtils.degToRad(38);
-    const yaw = THREE.MathUtils.degToRad(34);
+    // Straight-on elevated 62° studio angle so the puzzle grid fills portrait screens larger & crisper
+    const pitch = THREE.MathUtils.degToRad(62);
+    const yaw = THREE.MathUtils.degToRad(0);
     const horiz = metrics.cameraDist * Math.cos(pitch);
 
     this.cameraBasePos.set(
@@ -1585,11 +1626,16 @@ export class ThreeGameRenderer {
       metrics.cameraDist * Math.sin(pitch),
       Math.cos(yaw) * horiz,
     );
-    const portraitTargetZ = this.currentViewportAspect < 0.75 ? 0.2 : 0.0;
-    this.cameraTarget.set(0, -0.14, portraitTargetZ);
+    const portraitTargetZ = this.currentViewportAspect < 0.75 ? 0.08 : 0.0;
+    this.cameraTarget.set(0, -0.06, portraitTargetZ);
 
-    this.camera.position.copy(this.cameraBasePos);
-    this.camera.lookAt(this.cameraTarget);
+    if (immediate || !this.cameraInitialized) {
+      this.cameraInitialized = true;
+      this.cameraCurrentPos.copy(this.cameraBasePos);
+      this.cameraCurrentTarget.copy(this.cameraTarget);
+      this.camera.position.copy(this.cameraBasePos);
+      this.camera.lookAt(this.cameraTarget);
+    }
     this.rescaleBiomeAndBoss();
   }
 
@@ -1599,7 +1645,7 @@ export class ThreeGameRenderer {
     const height = Math.max(1, this.host.clientHeight || window.innerHeight || 844);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(width, height, false);
-    this.updateCameraFraming();
+    this.updateCameraFraming(true);
   }
 
   /** Apply one of the 8 Realm visual themes from catalog THEMES. */
@@ -2141,21 +2187,24 @@ export class ThreeGameRenderer {
       lightningGroup,
       currentYaw: initialYaw,
       spinElapsed: 0,
-      spinDuration: 0.24,
+      spinDuration: 0.20,
       spinStartYaw: initialYaw,
       spinTargetYaw: initialYaw,
       isSpinning: false,
       popElapsed: 0,
-      popDuration: 0.36,
+      popDuration: 0.30,
       isPopping: false,
       bounceElapsed: 0,
-      bounceDuration: 0.26,
+      bounceDuration: 0.20,
       bounceDx: 0,
       bounceDz: 0,
       isBouncing: false,
       clinkElapsed: 0,
-      clinkDuration: 0.24,
+      clinkDuration: 0.20,
       isClinking: false,
+      tapDipElapsed: 0,
+      tapDipDuration: 0.11,
+      isTapDipping: false,
       exiting: false,
       exitElapsed: 0,
       exitDir: null,
@@ -2421,7 +2470,7 @@ export class ThreeGameRenderer {
     const [vx, vz] = DIRECTION_VECTORS[dir];
     entry.isBouncing = true;
     entry.bounceElapsed = 0;
-    entry.bounceDuration = 0.26;
+    entry.bounceDuration = 0.20;
     entry.bounceDx = vx;
     entry.bounceDz = vz;
 
@@ -2436,7 +2485,7 @@ export class ThreeGameRenderer {
 
     entry.isClinking = true;
     entry.clinkElapsed = 0;
-    entry.clinkDuration = 0.24;
+    entry.clinkDuration = 0.20;
 
     this.vfx.spawnBurst3D(entry.baseX, 0.36, entry.baseZ, 10, 0xbce6fa, 1.8);
   }
@@ -2513,7 +2562,7 @@ export class ThreeGameRenderer {
       entry.spinStartYaw = entry.currentYaw;
       entry.spinTargetYaw = entry.currentYaw + delta;
       entry.spinElapsed = 0;
-      entry.spinDuration = 0.24;
+      entry.spinDuration = 0.20;
       entry.isSpinning = true;
     }
   }
@@ -2609,7 +2658,7 @@ export class ThreeGameRenderer {
         this.goldMaterial.emissiveIntensity = 0.08;
       }
       for (const entry of this.tilesById.values()) {
-        if (!entry.exiting && !entry.isBouncing && !entry.isPopping) {
+        if (!entry.exiting && !entry.isBouncing && !entry.isPopping && !entry.isTapDipping) {
           entry.bodyGroup.position.y = 0;
         }
       }
@@ -2698,12 +2747,12 @@ export class ThreeGameRenderer {
       entry.spinStartYaw = entry.currentYaw;
       entry.spinTargetYaw = entry.currentYaw + delta;
       entry.spinElapsed = 0;
-      entry.spinDuration = 0.34;
+      entry.spinDuration = 0.26;
       entry.isSpinning = true;
 
       entry.isPopping = true;
       entry.popElapsed = 0;
-      entry.popDuration = 0.38;
+      entry.popDuration = 0.30;
 
       this.vfx.spawnBurst3D(entry.baseX, 0.28, entry.baseZ, 6, 0x7ef0c4, 1.9);
     }
@@ -2932,6 +2981,11 @@ export class ThreeGameRenderer {
 
     const tileId = obj?.userData.tileId;
     if (typeof tileId === 'number') {
+      const tappedEntry = this.tilesById.get(tileId);
+      if (tappedEntry && !tappedEntry.exiting) {
+        tappedEntry.isTapDipping = true;
+        tappedEntry.tapDipElapsed = 0;
+      }
       for (const handler of this.tapHandlers) {
         handler(tileId);
       }
@@ -3015,7 +3069,7 @@ export class ThreeGameRenderer {
 
       const rawDt = (nowMs - this.lastTimeMs) / 1000;
       this.lastTimeMs = nowMs;
-      const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+      const dt = Math.min(0.033, Math.max(0.001, rawDt));
       this.elapsedSec += dt;
 
       const stepped = this.vfx.step(dt);
@@ -3033,7 +3087,7 @@ export class ThreeGameRenderer {
       this.updateHammerHighlight();
       this.updateHintPulse();
       this.syncPooledVfxToScene();
-      this.applyCameraShake();
+      this.applyCameraShake(dt);
 
       if (this.renderer && this.scene && this.camera) {
         this.renderer.render(this.scene, this.camera);
@@ -3108,6 +3162,28 @@ export class ThreeGameRenderer {
         }
       }
 
+      // 2c. Immediate pointerdown tactile micro-dip feedback
+      if (entry.isTapDipping) {
+        if (entry.exiting || entry.isPopping) {
+          entry.isTapDipping = false;
+        } else {
+          entry.tapDipElapsed += dt;
+          const p = Math.min(1, entry.tapDipElapsed / entry.tapDipDuration);
+          const dip = Math.sin(p * Math.PI);
+          entry.bodyGroup.scale.set(1 + 0.035 * dip, 1 - 0.09 * dip, 1 + 0.035 * dip);
+          if (!entry.isBouncing) {
+            entry.bodyGroup.position.y = -0.016 * dip;
+          }
+          if (p >= 1) {
+            entry.isTapDipping = false;
+            entry.bodyGroup.scale.set(1, 1, 1);
+            if (!entry.isBouncing) {
+              entry.bodyGroup.position.y = 0;
+            }
+          }
+        }
+      }
+
       // 3. Blocked bounce
       if (entry.isBouncing) {
         entry.bounceElapsed += dt;
@@ -3137,10 +3213,10 @@ export class ThreeGameRenderer {
         }
       }
 
-      // 5. Exit flight: 45ms Anticipation squash -> Twin Portal warp, bent mirror polyline, or straight glide
+      // 5. Exit flight: 24ms snappy Anticipation squash -> Twin Portal warp, bent mirror polyline, or straight glide
       if (entry.exiting && entry.exitDir) {
         entry.exitElapsed += dt;
-        const anticipationSec = 0.045;
+        const anticipationSec = 0.024;
 
         if (entry.exitElapsed < anticipationSec) {
           const ap = entry.exitElapsed / anticipationSec;
@@ -3150,13 +3226,13 @@ export class ThreeGameRenderer {
           entry.bodyGroup.scale.set(stretchXZ, squashY, stretchXZ);
           entry.bodyGroup.position.y = -0.024 * s;
         } else if (entry.hasPortalWarp) {
-          const warpInSec = 0.13;
-          const warpOutSec = 0.31;
+          const warpInSec = 0.10;
+          const warpOutSec = 0.24;
           const afterAntic = entry.exitElapsed - anticipationSec;
 
           if (afterAntic < warpInSec) {
             const pIn = afterAntic / warpInSec;
-            const easedIn = pIn * pIn;
+            const easedIn = pIn * pIn * (3 - 2 * pIn);
             entry.group.position.set(
               entry.baseX + (entry.portalEntryX - entry.baseX) * easedIn,
               0.04 + Math.sin(pIn * Math.PI) * 0.18,
@@ -3183,7 +3259,9 @@ export class ThreeGameRenderer {
             }
 
             const fp = Math.min(1, (afterAntic - warpInSec) / warpOutSec);
-            const easeOut = fp * fp * (1.8 - 0.8 * fp);
+            const smoothT = fp * fp * (3 - 2 * fp);
+            const zipT = 1 - Math.pow(1 - fp, 3);
+            const easeOut = zipT * 0.6 + smoothT * 0.4;
             const [vx, vz] = DIRECTION_VECTORS[entry.exitDir];
             const dist = easeOut * this.currentExitDist * 0.82;
             const liftY = 0.12 + Math.sin(Math.min(1, fp * 1.15) * Math.PI * 0.5) * 1.45 + fp * 0.85;
@@ -3208,9 +3286,11 @@ export class ThreeGameRenderer {
             }
           }
         } else if (entry.exitPathPoints.length >= 2 && entry.exitTotalLen > 0) {
-          const flightSec = 0.32 + entry.exitBounceCount * 0.085;
+          const flightSec = 0.26 + entry.exitBounceCount * 0.07;
           const fp = Math.min(1, (entry.exitElapsed - anticipationSec) / flightSec);
-          const eased = entry.exitBounceCount > 0 ? fp * (0.48 + 0.52 * fp) : fp * fp * (1.8 - 0.8 * fp);
+          const smoothT = fp * fp * (3 - 2 * fp);
+          const zipT = 1 - Math.pow(1 - fp, 3);
+          const eased = entry.exitBounceCount > 0 ? smoothT * 0.55 + zipT * 0.45 : zipT * 0.6 + smoothT * 0.4;
           const travelDist = eased * entry.exitTotalLen;
 
           const segCount = entry.exitPathPoints.length - 1;
@@ -3291,11 +3371,13 @@ export class ThreeGameRenderer {
             completedIds.push(entry.id);
           }
         } else {
-          const flightSec = 0.32;
-          const fp = Math.min(1, (entry.exitElapsed - anticipationSec) / flightSec);
-          const easeInOut = fp * fp * (1.8 - 0.8 * fp);
+          const exitDuration = 0.26;
+          const fp = Math.min(1, (entry.exitElapsed - anticipationSec) / exitDuration);
+          const smoothT = fp * fp * (3 - 2 * fp);
+          const zipT = 1 - Math.pow(1 - fp, 3);
+          const easeZip = zipT * 0.6 + smoothT * 0.4;
           const [vx, vz] = DIRECTION_VECTORS[entry.exitDir];
-          const dist = easeInOut * this.currentExitDist;
+          const dist = easeZip * this.currentExitDist;
           const liftY = Math.sin(Math.min(1, fp * 1.15) * Math.PI * 0.5) * 1.55 + fp * 0.8;
 
           entry.group.position.set(entry.baseX + vx * dist, liftY, entry.baseZ + vz * dist);
@@ -3483,7 +3565,7 @@ export class ThreeGameRenderer {
       this.goldMaterial.emissiveIntensity = 0.16 + pulse * 0.26;
     }
     for (const entry of this.tilesById.values()) {
-      if (!entry.exiting && !entry.isBouncing && !entry.isPopping) {
+      if (!entry.exiting && !entry.isBouncing && !entry.isPopping && !entry.isTapDipping) {
         entry.bodyGroup.position.y = 0.014 + pulse * 0.02;
       }
     }
@@ -3846,26 +3928,41 @@ export class ThreeGameRenderer {
     }
   }
 
-  private applyCameraShake(): void {
+  private applyCameraShake(dt: number): void {
     if (!this.camera) return;
     const shake = this.vfx.shakeIntensity;
-    if (shake > 0) {
-      const ox = Math.sin(this.elapsedSec * 57) * shake * 0.24;
-      const oy = Math.cos(this.elapsedSec * 63) * shake * 0.18;
-      this.camera.position.set(
-        this.cameraBasePos.x + ox,
-        this.cameraBasePos.y + oy,
-        this.cameraBasePos.z + ox * 0.5,
-      );
-      this.camera.lookAt(
-        this.cameraTarget.x + ox * 0.3,
-        this.cameraTarget.y + oy * 0.3,
-        this.cameraTarget.z,
-      );
-    } else {
-      this.camera.position.copy(this.cameraBasePos);
-      this.camera.lookAt(this.cameraTarget);
+    const targetOx = shake > 0 ? Math.sin(this.elapsedSec * 44) * shake * 0.2 : 0;
+    const targetOy = shake > 0 ? Math.cos(this.elapsedSec * 51) * shake * 0.15 : 0;
+    const targetOz = targetOx * 0.45;
+
+    // Gentle exponential damping for velvety camera shake & framing transitions
+    const shakeDamp = 1 - Math.exp(-22 * dt);
+    this.cameraShakeOffset.x += (targetOx - this.cameraShakeOffset.x) * shakeDamp;
+    this.cameraShakeOffset.y += (targetOy - this.cameraShakeOffset.y) * shakeDamp;
+    this.cameraShakeOffset.z += (targetOz - this.cameraShakeOffset.z) * shakeDamp;
+
+    if (
+      Math.abs(this.cameraShakeOffset.x) < 0.0005 &&
+      Math.abs(this.cameraShakeOffset.y) < 0.0005 &&
+      Math.abs(this.cameraShakeOffset.z) < 0.0005
+    ) {
+      this.cameraShakeOffset.set(0, 0, 0);
     }
+
+    const baseDamp = 1 - Math.exp(-14 * dt);
+    this.cameraCurrentPos.lerp(this.cameraBasePos, baseDamp);
+    this.cameraCurrentTarget.lerp(this.cameraTarget, baseDamp);
+
+    this.camera.position.set(
+      this.cameraCurrentPos.x + this.cameraShakeOffset.x,
+      this.cameraCurrentPos.y + this.cameraShakeOffset.y,
+      this.cameraCurrentPos.z + this.cameraShakeOffset.z,
+    );
+    this.camera.lookAt(
+      this.cameraCurrentTarget.x + this.cameraShakeOffset.x * 0.25,
+      this.cameraCurrentTarget.y + this.cameraShakeOffset.y * 0.25,
+      this.cameraCurrentTarget.z,
+    );
   }
 
   private disposeAssets(assets: LoadedAssets3D): void {
@@ -3915,6 +4012,8 @@ export class ThreeGameRenderer {
     this.feverModeActive = false;
     this.feverPetalTimer = 0;
     this.hammerModeActive = false;
+    this.cameraInitialized = false;
+    this.cameraShakeOffset.set(0, 0, 0);
     this.spiritGuardian = null;
     this.skyCanvas = null;
     this.skyCtx = null;

@@ -220,7 +220,7 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  padding: 2px 11px;
+  padding: 2px 10px;
   border-radius: 999px;
   background: linear-gradient(180deg, #2d7c65 0%, #1d5444 100%);
   border: 1.5px solid #e7c675;
@@ -228,8 +228,9 @@ button:focus-visible {
     inset 0 1px 0 rgba(255, 255, 255, 0.36),
     0 2px 0 #103228;
   font-family: var(--font-display);
-  font-size: clamp(11px, 3.1vw, 13.5px);
+  font-size: 13px;
   font-weight: 800;
+  line-height: 1.15;
   letter-spacing: 0.03em;
   color: #fff9e5;
   text-shadow:
@@ -480,8 +481,8 @@ button:focus-visible {
 }
 
 .hud-dragon-sprite {
-  width: 68px;
-  height: 68px;
+  width: 52px;
+  height: 52px;
 }
 
 .path-dragon-sprite {
@@ -492,6 +493,11 @@ button:focus-visible {
 .modal-dragon-sprite {
   width: 92px;
   height: 92px;
+}
+
+.realm-modal-dragon {
+  width: 58px;
+  height: 58px;
 }
 
 .studio-boss-portrait {
@@ -539,8 +545,8 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px 6px;
+  gap: 6px;
+  padding: 6px 10px 4px;
 }
 
 .porcelain-pill-group {
@@ -550,7 +556,7 @@ button:focus-visible {
   background: linear-gradient(180deg, #fffef9 0%, #eef4f0 100%);
   border: 2px solid var(--gold-rim);
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 3px 8px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
     0 3px 0 var(--gold-lip),
@@ -581,8 +587,8 @@ button:focus-visible {
 }
 
 .gear-btn {
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -595,20 +601,46 @@ button:focus-visible {
 }
 
 .gear-btn .icon-svg {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
 }
 
-/* Realm Banner Caption */
+/* Clickable Realm Banner Caption */
 .realm-header-card {
   position: relative;
   z-index: 3;
-  margin: 2px 12px 7px;
-  padding: 9px 14px 10px;
-  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  width: calc(100% - 20px);
+  margin: 4px 10px 0;
+  padding: 7px 12px 7px;
+  border-radius: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.realm-header-card.realm-banner-plaque {
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.94),
+    inset 0 -3px 6px rgba(36, 104, 84, 0.08),
+    0 4px 0 var(--gold-lip),
+    0 10px 20px rgba(22, 38, 35, 0.16);
+}
+
+.realm-header-card:hover .realm-tap-cue {
+  background: rgba(75, 148, 124, 0.2);
+}
+
+.realm-header-card:active:not(:disabled) {
+  transform: translateY(2px) scale(0.985);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 0 var(--gold-lip),
+    0 5px 12px rgba(22, 38, 35, 0.14);
 }
 
 .realm-title-row {
+  width: 100%;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -617,7 +649,7 @@ button:focus-visible {
 
 .realm-name {
   margin: 0;
-  font-size: clamp(19px, 5.2vw, 23px);
+  font-size: clamp(17px, 4.8vw, 21px);
   line-height: 1.12;
   white-space: nowrap;
   overflow: hidden;
@@ -625,7 +657,7 @@ button:focus-visible {
 }
 
 .realm-subtier {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--jade-deep);
   white-space: nowrap;
@@ -633,8 +665,9 @@ button:focus-visible {
 }
 
 .realm-qi-track {
-  margin-top: 7px;
-  height: 8px;
+  width: 100%;
+  margin-top: 5px;
+  height: 7px;
   border-radius: 999px;
   background: #d7e4dd;
   border: 1.5px solid rgba(196, 151, 70, 0.55);
@@ -650,16 +683,56 @@ button:focus-visible {
   transition: width 0.35s ease;
 }
 
+.realm-meta-row {
+  width: 100%;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.realm-qi-counter {
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  line-height: 1;
+}
+
+.realm-tap-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px 1px 8px;
+  border-radius: 999px;
+  background: rgba(75, 148, 124, 0.12);
+  border: 1px solid rgba(196, 151, 70, 0.45);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--jade-deep);
+  transition: background-color 0.15s ease;
+}
+
+.realm-cue-chevron {
+  width: 11px;
+  height: 11px;
+  display: block;
+  flex-shrink: 0;
+}
+
 /* Compact Star Chest Progress Bar on Home */
 .star-chest-bar {
   position: relative;
   z-index: 3;
-  margin: 0 12px 6px;
-  padding: 6px 12px 7px 9px;
-  border-radius: 14px;
+  width: calc(100% - 20px);
+  margin: 4px 10px 4px;
+  padding: 5px 10px 6px 8px;
+  border-radius: 13px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: linear-gradient(180deg, #fffdf6 0%, #f5efe0 100%);
   border: 2px solid var(--gold-rim);
   box-shadow:
@@ -680,16 +753,16 @@ button:focus-visible {
 }
 
 .star-chest-icon-wrap {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 
 .star-chest-bar-img {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
 }
 
 .star-chest-bar.is-ready .star-chest-bar-img {
@@ -766,7 +839,7 @@ button:focus-visible {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 10px 12px 24px;
+  padding: 6px 12px 20px;
   scrollbar-width: thin;
   scrollbar-color: rgba(75, 148, 124, 0.35) transparent;
 }
@@ -788,10 +861,12 @@ button:focus-visible {
 
 .breakthrough-gate-wrap {
   position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 6px;
+  margin: 0 auto 6px;
+  cursor: pointer;
 }
 
 .gate-svg {
@@ -998,11 +1073,11 @@ button:focus-visible {
 .home-cta-dock {
   position: relative;
   z-index: 3;
-  padding: 6px 12px 0;
-  margin-bottom: 18px; /* Explicit >= 16dp safe zone above AdMob Banner */
+  padding: 4px 10px 0;
+  margin-bottom: 16px; /* Explicit >= 16dp safe zone above AdMob Banner */
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
 }
 
 .home-secondary-row {
@@ -1135,56 +1210,62 @@ button:focus-visible {
 .game-top-hud {
   position: relative;
   z-index: 4;
-  padding: 8px 10px 0;
+  padding: 4px 8px 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .hud-plaque {
   width: 100%;
-  border-radius: 18px;
-  padding: 6px 8px;
+  border-radius: 15px;
+  padding: 5px 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 7px;
+  gap: 6px;
   pointer-events: auto;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.94),
+    inset 0 -2px 4px rgba(36, 104, 84, 0.08),
+    0 3px 0 var(--gold-lip),
+    0 8px 16px rgba(22, 38, 35, 0.16);
 }
 
 .hud-left-cluster,
 .hud-right-cluster {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .hud-corner-btn {
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  filter: drop-shadow(0 3px 6px rgba(22, 38, 35, 0.16));
+  filter: drop-shadow(0 2px 4px rgba(22, 38, 35, 0.16));
   flex-shrink: 0;
 }
 
 .medallion-svg {
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
   display: block;
 }
 
 .hearts-gem-pill {
+  height: 30px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 3px 8px 3px 5px;
+  padding: 0 7px 0 4px;
   border-radius: 999px;
   background: linear-gradient(180deg, #fff5f3 0%, #fae0db 100%);
-  border: 1.6px solid #d97a6c;
+  border: 1.5px solid #d97a6c;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 0 #a9473b;
 }
 
@@ -1193,12 +1274,12 @@ button:focus-visible {
 }
 
 .heart-gem-icon {
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
 }
 
 .hearts-gem-count {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #8b2016;
@@ -1211,17 +1292,18 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 /* Inline Overdrive Fever Gauge inside compact Top HUD Plaque */
 .fever-bar-wrap {
   width: 100%;
-  max-width: 176px;
+  max-width: 170px;
+  height: 14px;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px 2px 3px;
+  padding: 0 6px 0 2px;
   border-radius: 999px;
   background: rgba(23, 48, 42, 0.08);
   border: 1.2px solid rgba(196, 151, 70, 0.55);
@@ -1236,14 +1318,14 @@ button:focus-visible {
 }
 
 .fever-sword-icon {
-  width: 19px;
-  height: 19px;
+  width: 13px;
+  height: 13px;
 }
 
 .fever-bar-track {
   flex: 1;
   min-width: 36px;
-  height: 7px;
+  height: 5px;
   border-radius: 999px;
   background: rgba(22, 38, 35, 0.16);
   overflow: hidden;
@@ -1267,8 +1349,9 @@ button:focus-visible {
 }
 
 .fever-bar-tag {
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 800;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   color: #5b4319;
   white-space: nowrap;
@@ -1288,12 +1371,12 @@ button:focus-visible {
 .hud-utility-btn {
   width: 34px;
   height: 34px;
-  border-radius: 11px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
   background: linear-gradient(180deg, #ffffff 0%, #e7efe9 100%);
-  border: 1.6px solid var(--gold-rim);
-  box-shadow: 0 3px 0 var(--gold-lip);
+  border: 1.5px solid var(--gold-rim);
+  box-shadow: 0 2px 0 var(--gold-lip);
 }
 
 .hud-utility-btn:active:not(:disabled) {
@@ -1303,28 +1386,28 @@ button:focus-visible {
 
 .hud-utility-btn .icon-svg,
 .hud-utility-btn .seal-icon-svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
 /* Compact Obsidian & Gold Boss Spirit Gauge with Painted Boss Portrait */
 .boss-gauge-bar {
   width: 100%;
-  max-width: 316px;
+  max-width: 308px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 4px 10px 4px 5px;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(48, 39, 44, 0.95) 0%, rgba(22, 26, 28, 0.97) 100%);
-  border: 2px solid var(--gold-rim);
-  box-shadow: 0 3px 0 #664615, 0 8px 18px rgba(22, 38, 35, 0.26);
+  border: 1.8px solid var(--gold-rim);
+  box-shadow: 0 2px 0 #664615, 0 6px 14px rgba(22, 38, 35, 0.24);
   pointer-events: none;
 }
 
 .boss-gauge-crest {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #4e2b27 0%, #1c1519 100%);
   border: 1.5px solid #f4cc72;
@@ -1335,8 +1418,8 @@ button:focus-visible {
 }
 
 .boss-hud-portrait {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
 }
 
 .boss-gauge-content {
@@ -1344,7 +1427,7 @@ button:focus-visible {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .boss-gauge-head {
@@ -1352,7 +1435,7 @@ button:focus-visible {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   line-height: 1.1;
 }
@@ -1373,7 +1456,7 @@ button:focus-visible {
 
 .boss-hp-track {
   width: 100%;
-  height: 7px;
+  height: 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(197, 155, 82, 0.42);
@@ -1388,15 +1471,25 @@ button:focus-visible {
   transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Middle Clear Stage — 90% Open Center for 3D Octagonal Board! */
+/* Zero-Height Floating Overlay for Tiểu Ngọc Long & Praise/Combo */
+.hud-status-row {
+  position: absolute;
+  top: 60px;
+  left: 8px;
+  right: 8px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.hud-status-row.has-boss {
+  top: 102px;
+}
+
+/* Middle Clear Stage — Open Edge-to-Edge Center for 3D Octagonal Board */
 .game-middle-spacer {
   flex: 1;
   min-height: 0;
   position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  padding: 4px 10px 0;
   pointer-events: none;
 }
 
@@ -1409,8 +1502,8 @@ button:focus-visible {
 }
 
 .dragon-perch-slot {
-  width: 74px;
-  height: 74px;
+  width: 52px;
+  height: 52px;
   flex-shrink: 0;
   pointer-events: none;
   border-radius: 50%;
@@ -1569,15 +1662,16 @@ button:focus-visible {
   font-size: clamp(10.5px, 2.8vw, 12px);
 }
 
-/* Bottom 4 Chunky Glossy 3D Power-Up Buttons (Above 68px AdMob Safe Zone) */
-.phap-bao-dock {
+/* Ultra-Compact Bottom 4 Glossy 3D Power-Up Buttons (Above AdMob Safe Zone) */
+.phap-bao-dock,
+.game-bottom-dock {
   position: relative;
   z-index: 4;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  padding: 4px 14px 0;
-  margin-bottom: 18px; /* 18px + 50px banner = 68px safe clearance */
+  gap: 8px;
+  padding: 4px 10px 6px;
+  margin-bottom: 12px; /* 6px padding + 12px margin + 50px banner = 68px safe clearance */
   pointer-events: none;
 }
 
@@ -1585,45 +1679,45 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 0;
   min-width: 0;
   pointer-events: auto;
 }
 
 .tool-btn-3d {
   position: relative;
-  width: 60px;
-  height: 58px;
-  border-radius: 18px;
+  width: 48px;
+  height: 44px;
+  border-radius: 13px;
   display: grid;
   place-items: center;
   background: linear-gradient(180deg, #fffef9 0%, #edf4ef 58%, #d7e6de 100%);
-  border: 2.4px solid var(--gold-rim);
+  border: 2px solid var(--gold-rim);
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -3px 5px rgba(36, 104, 84, 0.1),
-    0 5px 0 var(--gold-lip),
-    0 10px 18px rgba(22, 38, 35, 0.2);
+    inset 0 -2px 4px rgba(36, 104, 84, 0.1),
+    0 3px 0 var(--gold-lip),
+    0 7px 14px rgba(22, 38, 35, 0.18);
 }
 
 .tool-btn-3d::before {
   content: '';
   position: absolute;
-  top: 3px;
-  left: 9px;
-  right: 9px;
-  height: 22px;
+  top: 2px;
+  left: 7px;
+  right: 7px;
+  height: 17px;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.04) 100%);
   pointer-events: none;
 }
 
 .tool-btn-3d:active:not(:disabled) {
-  transform: translateY(4px) scale(0.97);
+  transform: translateY(2px) scale(0.97);
   box-shadow:
     inset 0 2px 3px rgba(36, 104, 84, 0.14),
     0 1px 0 var(--gold-lip),
-    0 4px 10px rgba(22, 38, 35, 0.16);
+    0 3px 8px rgba(22, 38, 35, 0.16);
 }
 
 .tool-btn-3d.is-pulse {
@@ -1634,33 +1728,33 @@ button:focus-visible {
   background: linear-gradient(180deg, #fff7c9 0%, #f4c652 60%, #d49022 100%);
   border-color: #fff6cf;
   box-shadow:
-    0 0 0 4px rgba(255, 214, 92, 0.56),
-    0 5px 0 #8a560f,
-    0 12px 22px rgba(212, 144, 34, 0.45);
+    0 0 0 3px rgba(255, 214, 92, 0.56),
+    0 3px 0 #8a560f,
+    0 9px 18px rgba(212, 144, 34, 0.42);
   animation: hammerArmedPulse 1.1s ease-in-out infinite;
 }
 
 .tool-icon-img {
   position: relative;
   z-index: 2;
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
 }
 
 .seal-badge {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  top: -5px;
+  right: -5px;
   z-index: 3;
-  min-width: 23px;
-  height: 21px;
-  padding: 0 5px;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 4px;
   border-radius: 999px;
   background: linear-gradient(180deg, #3b9679 0%, #20634e 100%);
-  border: 1.8px solid #fffef9;
-  box-shadow: 0 2px 5px rgba(22, 38, 35, 0.25);
+  border: 1.6px solid #fffef9;
+  box-shadow: 0 2px 4px rgba(22, 38, 35, 0.24);
   color: #fffdf6;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
@@ -1673,13 +1767,15 @@ button:focus-visible {
 }
 
 .seal-label {
+  margin-top: 2px;
   max-width: 100%;
-  font-size: clamp(10px, 2.7vw, 11.5px);
+  font-size: 9.5px;
   font-weight: 800;
+  line-height: 1.15;
   color: var(--ink-pine);
   background: rgba(255, 254, 249, 0.88);
   border: 1px solid rgba(196, 151, 70, 0.45);
-  padding: 1px 7px;
+  padding: 1px 6px;
   border-radius: 999px;
   white-space: nowrap;
   overflow: hidden;
@@ -2511,6 +2607,379 @@ button:focus-visible {
   line-height: 1.3;
 }
 
+/* =========================================================
+   REALM PROGRESSION LADDER MODAL (LỘ TRÌNH CẢNH GIỚI)
+   ========================================================= */
+.modal-card.is-realms {
+  max-width: 412px;
+}
+
+.realm-modal-header-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.realm-modal-subtitle {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  line-height: 1.3;
+}
+
+.realm-modal-body {
+  gap: 9px;
+  padding: 12px 14px 14px;
+}
+
+.realm-standing-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf4 0%, #f4efe0 100%);
+  border: 1.8px solid var(--gold-rim);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 3px 0 rgba(139, 99, 32, 0.28);
+}
+
+.realm-standing-banner.is-ready {
+  background: linear-gradient(180deg, #fffbe2 0%, #f9e39e 100%);
+  border-color: #df9f2b;
+  box-shadow:
+    0 0 0 2px rgba(245, 216, 130, 0.5),
+    0 3px 0 rgba(139, 99, 32, 0.35);
+}
+
+.realm-standing-dragon-wrap {
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 248, 214, 0.85) 0%, rgba(75, 148, 124, 0.08) 70%, transparent 78%);
+}
+
+.realm-standing-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.realm-standing-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.realm-standing-name {
+  font-size: 16px;
+  line-height: 1.15;
+}
+
+.realm-standing-subtier {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--jade-deep);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(75, 148, 124, 0.14);
+  white-space: nowrap;
+}
+
+.realm-ascension-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7a4c08;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff1b8 0%, #f4cc6c 100%);
+  border: 1px solid #d49a2a;
+  white-space: nowrap;
+}
+
+.realm-standing-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.realm-qi-track.is-standing {
+  margin-top: 0;
+  flex: 1;
+  height: 8px;
+}
+
+.realm-standing-qi-num {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #5b4319;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.realm-milestone-callout {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--jade-deep);
+  line-height: 1.3;
+}
+
+.realm-milestone-callout.is-ready {
+  color: #8c5206;
+  font-weight: 800;
+}
+
+.realm-ladder-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding: 2px 3px 2px 1px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(75, 148, 124, 0.35) transparent;
+}
+
+.realm-ladder-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: #f4f7f5;
+  border: 1.5px solid #d7e2dc;
+}
+
+.realm-ladder-item.is-completed {
+  background: #edf6f1;
+  border-color: rgba(75, 148, 124, 0.55);
+}
+
+.realm-ladder-item.is-current {
+  background: linear-gradient(180deg, #fffef6 0%, #fbf1d4 100%);
+  border: 2px solid #dfaa3e;
+  box-shadow:
+    0 0 0 2px rgba(245, 216, 130, 0.45),
+    0 4px 12px rgba(197, 155, 82, 0.24);
+}
+
+.realm-ladder-item.is-locked {
+  background: #f2f5f3;
+  border-color: #dce4df;
+  opacity: 0.78;
+}
+
+.realm-ladder-medallion-col {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.realm-ladder-medallion-svg {
+  width: 40px;
+  height: 40px;
+  display: block;
+}
+
+.realm-ladder-item.is-locked .realm-ladder-medallion-svg {
+  filter: grayscale(0.65) opacity(0.75);
+}
+
+.realm-ladder-index {
+  position: absolute;
+  bottom: -3px;
+  right: -3px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--surface-porcelain);
+  border: 1.5px solid var(--realm-accent, var(--gold-rim));
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--ink-pine);
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.realm-ladder-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.realm-ladder-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.realm-ladder-names {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.realm-ladder-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink-pine);
+  line-height: 1.15;
+}
+
+.realm-ladder-theme {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.realm-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.realm-status-badge .icon-svg {
+  width: 11px;
+  height: 11px;
+}
+
+.realm-status-badge.is-completed {
+  background: linear-gradient(180deg, #4fa488 0%, #2c7860 100%);
+  color: #fffdf6;
+}
+
+.realm-status-badge.is-current {
+  background: linear-gradient(180deg, #fce28b 0%, #d89b2d 100%);
+  border: 1px solid #fff3c7;
+  color: #3a2304;
+  box-shadow: 0 0 0 2px rgba(245, 216, 130, 0.45);
+  animation: realmBadgePulse 1.8s ease-in-out infinite;
+}
+
+.realm-status-badge.is-locked {
+  background: #e5ece8;
+  color: var(--ink-muted);
+  border: 1px solid #cbd6d0;
+}
+
+.realm-ladder-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.realm-pips-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.realm-pip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  border: 1px solid transparent;
+}
+
+.realm-pip.is-done {
+  background: rgba(75, 148, 124, 0.18);
+  border-color: rgba(75, 148, 124, 0.52);
+  color: var(--jade-deep);
+}
+
+.realm-pip.is-active {
+  background: linear-gradient(180deg, #fce598 0%, #e4b14b 100%);
+  border-color: #c58d22;
+  color: #3a2304;
+}
+
+.realm-pip.is-future {
+  background: rgba(22, 38, 35, 0.06);
+  border-color: rgba(22, 38, 35, 0.12);
+  color: #7a8f88;
+}
+
+.realm-ladder-rate {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.realm-ladder-inline-qi {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.realm-qi-track.is-compact {
+  margin-top: 0;
+  flex: 1;
+  height: 6px;
+}
+
+.realm-ladder-qi-exact {
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #6e4a0e;
+  white-space: nowrap;
+}
+
+.realm-infinite-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #f8f5ea 0%, #efe8d4 100%);
+  border: 1.5px dashed rgba(196, 151, 70, 0.65);
+  font-size: 11px;
+  font-weight: 700;
+  color: #5d4214;
+  line-height: 1.35;
+}
+
+.realm-infinite-note .icon-svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
 /* Mock Rewarded Ad Progress */
 .ad-progress-track {
   width: 100%;
@@ -2818,6 +3287,16 @@ button:focus-visible {
   }
 }
 
+@keyframes realmBadgePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(245, 216, 130, 0.42);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(245, 216, 130, 0.72);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .path-disc.is-active,
   .path-chest-btn.is-ready,
@@ -2838,6 +3317,7 @@ button:focus-visible {
   .praise-pill,
   .boss-skip-pill,
   .pill-notify-dot,
+  .realm-status-badge.is-current,
   .modal-card {
     animation: none !important;
   }

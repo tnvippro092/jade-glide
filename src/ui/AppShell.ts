@@ -26,6 +26,7 @@ import {
   type LeagueTierId,
   type Locale,
   type PlayerProgress,
+  type SubTier,
   type ThemeId,
   type TrailId,
 } from '../game/types';
@@ -59,6 +60,7 @@ type ModalKind =
   | 'defeat'
   | 'armory'
   | 'leaderboard'
+  | 'realms'
   | 'settings'
   | 'streak'
   | 'star_chest'
@@ -88,8 +90,28 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function getSubTierLabel(locale: Locale, subTier: 0 | 1 | 2): string {
+function getSubTierLabel(locale: Locale, subTier: SubTier): string {
   return t(locale, `path.subTier${subTier}`);
+}
+
+function renderColoredRealmMedallionSvg(accentHex: string): string {
+  return `
+    <svg class="realm-ladder-medallion-svg" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <circle cx="22" cy="22" r="20" fill="${accentHex}" fill-opacity="0.22" stroke="${accentHex}" stroke-width="2.2"/>
+      <circle cx="22" cy="22" r="16" fill="#F9FBFA" stroke="${accentHex}" stroke-opacity="0.65" stroke-width="1.2"/>
+      <path d="M22 9 V14.5 M22 29.5 V35 M9 22 H14.5 M29.5 22 H35" stroke="${accentHex}" stroke-width="2" stroke-linecap="round"/>
+      <polygon points="22,12.8 30,17.4 30,26.6 22,31.2 14,26.6 14,17.4" fill="${accentHex}" fill-opacity="0.16" stroke="${accentHex}" stroke-width="2" stroke-linejoin="round"/>
+      <circle cx="22" cy="22" r="3.6" fill="#E5C17B" stroke="${accentHex}" stroke-width="1.5"/>
+    </svg>
+  `;
+}
+
+function renderChevronRightSvg(): string {
+  return `
+    <svg class="realm-cue-chevron" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M4.2 2.4 L7.8 6 L4.2 9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  `;
 }
 
 function countArrowTiles(board: BoardState): number {
@@ -475,6 +497,12 @@ export class AppShell {
         this.activeModal = 'leaderboard';
         this.renderModal();
         this.scrollPlayerRankIntoView();
+        break;
+      }
+      case 'open-realms': {
+        this.activeModal = 'realms';
+        this.renderModal();
+        this.scrollCurrentRealmIntoView();
         break;
       }
       case 'claim-weekly-reward': {
@@ -1080,6 +1108,28 @@ export class AppShell {
     });
   }
 
+  private scrollCurrentRealmIntoView(): void {
+    requestAnimationFrame(() => {
+      const listEl = this.modalBackdropEl.querySelector<HTMLElement>('.realm-ladder-list');
+      const currentItem = this.modalBackdropEl.querySelector<HTMLElement>(
+        '.realm-ladder-item.is-current',
+      );
+      if (listEl && currentItem) {
+        const listRect = listEl.getBoundingClientRect();
+        const itemRect = currentItem.getBoundingClientRect();
+        if (listRect.height > 0 && itemRect.height > 0) {
+          const offset = itemRect.top - listRect.top + listEl.scrollTop;
+          listEl.scrollTop = Math.max(
+            0,
+            offset - listEl.clientHeight * 0.5 + itemRect.height * 0.5,
+          );
+        } else {
+          listEl.scrollTop = Math.max(0, currentItem.offsetTop - listEl.clientHeight * 0.5);
+        }
+      }
+    });
+  }
+
   private clearWinTimer(): void {
     if (this.winModalTimer !== null) {
       window.clearTimeout(this.winModalTimer);
@@ -1442,7 +1492,12 @@ export class AppShell {
         </button>
       </header>
 
-      <div class="realm-header-card realm-banner-plaque">
+      <button
+        type="button"
+        class="btn-reset realm-header-card realm-banner-plaque tactile"
+        data-action="open-realms"
+        aria-label="${escapeHtml(t(locale, 'realms.title'))}"
+      >
         <div class="realm-title-row">
           <h1 class="realm-name game-title-sculpted">${escapeHtml(realmName)}</h1>
           <span class="realm-subtier">${escapeHtml(subTierText)}${escapeHtml(ascensionText)}</span>
@@ -1450,7 +1505,14 @@ export class AppShell {
         <div class="realm-qi-track" role="progressbar" aria-valuenow="${qiPct}" aria-valuemin="0" aria-valuemax="100">
           <div class="realm-qi-fill" style="width: ${qiPct}%"></div>
         </div>
-      </div>
+        <div class="realm-meta-row">
+          <span class="realm-qi-counter">${progress.qi} / ${realm.qiPerSubTier}</span>
+          <span class="realm-tap-cue">
+            <span>${escapeHtml(t(locale, 'path.tapRealms'))}</span>
+            ${renderChevronRightSvg()}
+          </span>
+        </div>
+      </button>
 
       <button
         type="button"
@@ -1480,10 +1542,15 @@ export class AppShell {
             <path d="${pathD}" fill="none" stroke="#C59B52" stroke-width="1.6" stroke-dasharray="5 6" stroke-linecap="round" vector-effect="non-scaling-stroke" opacity="0.65" />
           </svg>
 
-          <div class="breakthrough-gate-wrap">
+          <button
+            type="button"
+            class="btn-reset breakthrough-gate-wrap tactile"
+            data-action="open-realms"
+            aria-label="${escapeHtml(t(locale, 'realms.title'))}"
+          >
             ${renderBreakthroughGateSvg()}
             <span class="gate-caption">${escapeHtml(t(locale, 'path.breakthroughGate'))}</span>
-          </div>
+          </button>
 
           ${nodesHtml}
         </div>
@@ -1728,27 +1795,27 @@ export class AppShell {
         ${bossGaugeHtml}
       </header>
 
-      <div class="game-middle-spacer">
-        <div class="playfield-top-overlay">
-          <div class="dragon-perch-slot" aria-label="Tiểu Ngọc Long">
-            ${renderDragonMascot(state.mascotMood, 'hud-dragon-sprite')}
-          </div>
-          <div class="praise-combo-stack">
-            <div class="praise-ribbon">${praiseHtml}</div>
-            <div class="combo-meter-pill ${comboVisible ? '' : 'is-hidden'}">
-              <span class="combo-text">${escapeHtml(t(locale, 'hud.combo', { combo: state.combo }))}</span>
-              <div class="combo-bar-track">
-                <div class="combo-bar-fill" style="width: ${comboPct}%"></div>
-              </div>
+      <div class="hud-status-row playfield-top-overlay ${state.isBossStage ? 'has-boss' : ''}">
+        <div class="dragon-perch-slot" aria-label="Tiểu Ngọc Long">
+          ${renderDragonMascot(state.mascotMood, 'hud-dragon-sprite')}
+        </div>
+        <div class="praise-combo-stack">
+          <div class="praise-ribbon">${praiseHtml}</div>
+          <div class="combo-meter-pill ${comboVisible ? '' : 'is-hidden'}">
+            <span class="combo-text">${escapeHtml(t(locale, 'hud.combo', { combo: state.combo }))}</span>
+            <div class="combo-bar-track">
+              <div class="combo-bar-fill" style="width: ${comboPct}%"></div>
             </div>
           </div>
         </div>
       </div>
 
+      <div class="game-middle-spacer"></div>
+
       ${hammerBannerHtml}
       ${deadlockBannerHtml}
 
-      <div class="phap-bao-dock">
+      <div class="phap-bao-dock game-bottom-dock">
         <div class="seal-item">
           <button
             type="button"
@@ -2370,6 +2437,8 @@ export class AppShell {
           </div>
         </div>
       `;
+    } else if (this.activeModal === 'realms') {
+      cardHtml = this.renderRealmsModal(progress, locale);
     } else if (this.activeModal === 'streak') {
       const canBuy = progress.spiritStones >= STREAK_FREEZE_COST;
       cardHtml = `
@@ -2502,5 +2571,162 @@ export class AppShell {
 
     this.modalBackdropEl.classList.remove('is-hidden');
     this.modalBackdropEl.innerHTML = cardHtml;
+  }
+
+  private renderRealmsModal(progress: PlayerProgress, locale: Locale): string {
+    const realmLabel = (r: (typeof REALMS)[number]): string =>
+      locale === 'vi' ? r.nameVi : r.nameEn;
+
+    const currentRealm = getRealmById(progress.realmId);
+    const currentRealmName = realmLabel(currentRealm);
+    const currentSubTierLabel = getSubTierLabel(locale, progress.subTier);
+    const qiPct = Math.round(getCultivationBarRatio(progress) * 100);
+
+    const ascensionPillHtml =
+      progress.ascensionTier > 0
+        ? `<span class="realm-ascension-pill">${escapeHtml(t(locale, 'path.ascensionTier', { tier: progress.ascensionTier }))}</span>`
+        : '';
+
+    let nextMilestoneText = '';
+    if (progress.pendingBreakthrough) {
+      if (progress.realmId < 7) {
+        nextMilestoneText = t(locale, 'realms.readyBreakthrough', {
+          realm: realmLabel(REALMS[progress.realmId + 1]),
+        });
+      } else {
+        nextMilestoneText = t(locale, 'realms.readyInfinite', {
+          tier: progress.ascensionTier + 1,
+        });
+      }
+    } else if (progress.subTier < 2) {
+      const remaining = Math.max(1, currentRealm.qiPerSubTier - progress.qi);
+      nextMilestoneText = t(locale, 'realms.nextSubTier', {
+        qi: remaining,
+        tier: getSubTierLabel(locale, (progress.subTier + 1) as SubTier),
+      });
+    } else {
+      const remaining = Math.max(1, currentRealm.qiPerSubTier - progress.qi);
+      const nextRealmName =
+        progress.realmId < 7
+          ? realmLabel(REALMS[progress.realmId + 1])
+          : t(locale, 'path.ascensionTier', { tier: progress.ascensionTier + 1 });
+      nextMilestoneText = t(locale, 'realms.nextRealm', {
+        qi: remaining,
+        realm: nextRealmName,
+      });
+    }
+
+    const ladderItemsHtml = REALMS.map((r) => {
+      const theme = getThemeById(r.themeId);
+      const themeName = locale === 'vi' ? theme.nameVi : theme.nameEn;
+      const isCurrent =
+        (r.id === progress.realmId && progress.ascensionTier === 0) ||
+        (r.id === 7 && progress.ascensionTier > 0);
+      const isCompleted = !isCurrent && (r.id < progress.realmId || progress.ascensionTier > 0);
+
+      const stateClass = isCurrent ? 'is-current' : isCompleted ? 'is-completed' : 'is-locked';
+
+      const statusBadgeHtml = isCurrent
+        ? `<span class="realm-status-badge is-current">${escapeHtml(t(locale, 'realms.youAreHere'))}</span>`
+        : isCompleted
+          ? `<span class="realm-status-badge is-completed">${renderCheckSvg()}<span>${escapeHtml(t(locale, 'realms.completed'))}</span></span>`
+          : `<span class="realm-status-badge is-locked">${renderLockSvg()}<span>${escapeHtml(t(locale, 'realms.locked'))}</span></span>`;
+
+      const subTierPipsHtml = ([0, 1, 2] as const)
+        .map((tierIdx) => {
+          const tierLabel = getSubTierLabel(locale, tierIdx);
+          if (isCompleted) {
+            return `<span class="realm-pip is-done">${escapeHtml(tierLabel)}</span>`;
+          }
+          if (isCurrent) {
+            const done = progress.pendingBreakthrough || tierIdx < progress.subTier;
+            const active = !progress.pendingBreakthrough && tierIdx === progress.subTier;
+            const pipClass = done ? 'is-done' : active ? 'is-active' : 'is-future';
+            return `<span class="realm-pip ${pipClass}">${escapeHtml(tierLabel)}</span>`;
+          }
+          return `<span class="realm-pip is-future">${escapeHtml(tierLabel)}</span>`;
+        })
+        .join('');
+
+      const inlineProgressHtml = isCurrent
+        ? `
+          <div class="realm-ladder-inline-qi">
+            <div class="realm-qi-track is-compact" role="progressbar" aria-valuenow="${qiPct}" aria-valuemin="0" aria-valuemax="100">
+              <div class="realm-qi-fill" style="width: ${qiPct}%"></div>
+            </div>
+            <span class="realm-ladder-qi-exact">${progress.qi}/${r.qiPerSubTier}</span>
+          </div>
+        `
+        : '';
+
+      return `
+        <div class="realm-ladder-item ${stateClass}" role="listitem" style="--realm-accent: ${r.accentHex};">
+          <div class="realm-ladder-medallion-col">
+            ${renderColoredRealmMedallionSvg(r.accentHex)}
+            <span class="realm-ladder-index">${r.id + 1}</span>
+          </div>
+          <div class="realm-ladder-content">
+            <div class="realm-ladder-head">
+              <div class="realm-ladder-names">
+                <span class="realm-ladder-title">${escapeHtml(realmLabel(r))}</span>
+                <span class="realm-ladder-theme">${escapeHtml(themeName)}</span>
+              </div>
+              ${statusBadgeHtml}
+            </div>
+            <div class="realm-ladder-foot">
+              <div class="realm-pips-row">${subTierPipsHtml}</div>
+              <span class="realm-ladder-rate">${escapeHtml(t(locale, 'realms.qiPerTier', { qi: r.qiPerSubTier }))}</span>
+            </div>
+            ${inlineProgressHtml}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="modal-card game-modal-card is-realms">
+        <div class="modal-header">
+          <div class="realm-modal-header-text">
+            <h2 class="modal-title game-title-sculpted">${escapeHtml(t(locale, 'realms.title'))}</h2>
+            <p class="realm-modal-subtitle">${escapeHtml(t(locale, 'realms.subtitle'))}</p>
+          </div>
+          <button type="button" class="btn-reset modal-close-btn tactile" data-action="close-modal" aria-label="${escapeHtml(t(locale, 'settings.close'))}">
+            ${renderCloseSvg()}
+          </button>
+        </div>
+        <div class="modal-body realm-modal-body">
+          <div class="realm-standing-banner ${progress.pendingBreakthrough ? 'is-ready' : ''}">
+            <div class="realm-standing-dragon-wrap">
+              ${renderDragonMascot(progress.pendingBreakthrough ? 'ascend' : 'happy', 'realm-modal-dragon')}
+            </div>
+            <div class="realm-standing-info">
+              <div class="realm-standing-top">
+                <span class="realm-standing-name game-title-sculpted">${escapeHtml(currentRealmName)}</span>
+                <span class="realm-standing-subtier">${escapeHtml(currentSubTierLabel)}</span>
+                ${ascensionPillHtml}
+              </div>
+              <div class="realm-standing-bar-row">
+                <div class="realm-qi-track is-standing" role="progressbar" aria-valuenow="${qiPct}" aria-valuemin="0" aria-valuemax="100">
+                  <div class="realm-qi-fill" style="width: ${qiPct}%"></div>
+                </div>
+                <span class="realm-standing-qi-num">${progress.qi} / ${currentRealm.qiPerSubTier}</span>
+              </div>
+              <div class="realm-milestone-callout ${progress.pendingBreakthrough ? 'is-ready' : ''}">
+                ${escapeHtml(nextMilestoneText)}
+              </div>
+            </div>
+          </div>
+
+          <div class="realm-ladder-list" role="list">
+            ${ladderItemsHtml}
+          </div>
+
+          <div class="realm-infinite-note">
+            ${renderBreakthroughCrestSvg()}
+            <span>${escapeHtml(t(locale, 'realms.infiniteNote'))}</span>
+          </div>
+        </div>
+      </div>
+    `;
   }
 }

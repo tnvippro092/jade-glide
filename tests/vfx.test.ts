@@ -597,27 +597,27 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     }
   });
 
-  it('frames 3x3 through 8x8 boards large (86-94% portrait width) and unclipped on 390x844 portrait', () => {
+  it('frames 3x3 through 8x8 boards large (86-95% portrait width) and unclipped on 390x844 portrait', () => {
     const w = 390;
     const h = 844;
     const fovDeg = 34;
     const aspect = w / h;
     const tanY = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
     const tanX = tanY * aspect;
-    const yawRad = THREE.MathUtils.degToRad(34);
+    const yawRad = THREE.MathUtils.degToRad(0);
     const rotatedFactor = Math.cos(yawRad) + Math.sin(yawRad);
 
     for (let size = 3; size <= 8; size += 1) {
       const m = computeFramingMetrics(size, size, w, h, fovDeg);
       const visibleHalfW = m.cameraDist * tanX;
 
-      // Board framing radius fills ~91.3% of portrait width across all grid sizes
+      // Board framing radius fills ~92.2% of portrait width across all grid sizes
       const radiusCoverage = m.boardRadius / visibleHalfW;
       expect(radiusCoverage).toBeGreaterThanOrEqual(0.86);
-      expect(radiusCoverage).toBeLessThanOrEqual(0.94);
+      expect(radiusCoverage).toBeLessThanOrEqual(0.95);
 
-      // Tightened octagonal altar radius fits snugly around the grid without clipping portrait edges
-      expect(m.altarRadius).toBeCloseTo(m.maxSpan * 0.5 * 1.24 + 0.24, 4);
+      // Snug carved octagonal altar radius hugs the grid without clipping portrait edges
+      expect(m.altarRadius).toBeCloseTo(m.maxSpan * 0.5 * 1.18 + 0.20, 4);
 
       // Every tile center stays strictly unclipped inside the horizontal viewport frustum
       const farthestTileCenterAxis = ((size - 1) * 0.5) * 1.04;
@@ -761,14 +761,14 @@ describe('assetLoader & ThreeGameRenderer headless contract', () => {
     expect((tile2.iceMesh!.material as THREE.MeshPhysicalMaterial).opacity).toBeCloseTo(0.42, 3);
     expect(tile2.glacierSpikesGroup).toBeNull();
 
-    // 3. Bent 90-degree mirror polyline flight + 45ms anticipation squash + bounce sparks
+    // 3. Bent 90-degree mirror polyline flight + 24ms anticipation squash + bounce sparks
     const onExitDone = vi.fn();
     renderer.animateTileExit(1, 'right', onExitDone, {
       rayWaypoints: [{ row: 1, col: 2 }, { row: -1, col: 2 }],
       feverActive: true,
     });
-    // Mid-anticipation (45ms): squash toward (1.12, 0.85, 1.12)
-    internal.updateTileAnimations(0.044);
+    // Mid-anticipation (22ms): squash toward (1.12, 0.85, 1.12)
+    internal.updateTileAnimations(0.022);
     const tile1 = internal.tilesById.get(1)!;
     expect(tile1.bodyGroup.scale.x).toBeGreaterThan(1.1);
     expect(tile1.bodyGroup.scale.y).toBeLessThan(0.87);
