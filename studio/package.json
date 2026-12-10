@@ -1,0 +1,25 @@
+{
+  "name": "linh-tien-dot-pha-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Isolated Remotion marketing video & CH Play Store graphic studio for Linh Tien Dot Pha",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "studio": "remotion studio",
+    "render:trailer": "remotion render Trailer9x16 out/trailer-9x16.mp4",
+    "render:promo": "remotion render Promo16x9 out/promo-16x9.mp4",
+    "render:icon": "remotion still AppIcon512 out/app-icon-512.png",
+    "render:feature": "remotion still FeatureGraphic1024 out/feature-graphic-1024x500.png"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.240",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.240"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.5",
+    "typescript": "^5.7.2"
+  }
+}
