@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chiến Lược Phát Hành &amp; Kiếm Tiền Đa Nền Tảng (Không Cần CH Play) — Veridale Games</title>
+  <style>
+    :root {
+      --jade-950: #0d362b;
+      --jade-900: #145242;
+      --jade-700: #1e7a61;
+      --jade-100: #e7f4ee;
+      --gold: #d4a138;
+      --gold-soft: #fdf6e3;
+      --ink: #152923;
+      --muted: #4b655c;
+      --card: #ffffff;
+      --border: #d4e4dc;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; background: #f2f8f5; color: var(--ink); line-height: 1.62; }
+    header { background: linear-gradient(135deg, var(--jade-950), var(--jade-900) 60%, var(--jade-700)); color: #fff; padding: 38px 24px; border-bottom: 4px solid var(--gold); }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: 1.9rem; }
+    .sub { margin: 0; color: #d6efe5; font-size: 1.02rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .chip { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,232,168,0.45); color: #fff5d6; padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+    main { padding: 26px 24px 64px; }
+    section { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 24px 28px; margin-bottom: 22px; box-shadow: 0 8px 24px rgba(16, 62, 48, 0.05); }
+    h2 { margin: 0 0 14px; color: var(--jade-900); font-size: 1.35rem; border-bottom: 2px solid var(--jade-100); padding-bottom: 10px; }
+    h3 { margin: 18px 0 8px; color: var(--jade-700); font-size: 1.08rem; }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.91rem; }
+    th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; }
+    th { background: var(--jade-100); color: var(--jade-900); }
+    .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
+    .t-green { background: #dff6e9; color: #116b40; }
+    .t-gold { background: #fdf1cf; color: #8c5e08; }
+    .t-blue { background: #e3f0fd; color: #16558f; }
+    .t-red { background: #fde6e6; color: #9c2424; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
+    .box { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: #fcfffd; }
+    .box-top { border-left: 5px solid var(--jade-700); }
+    .box-gold { border-left: 5px solid var(--gold); background: var(--gold-soft); }
+    ol, ul { padding-left: 20px; margin: 8px 0; }
+    li { margin-bottom: 6px; }
+    code { background: #ebf5f0; padding: 2px 6px; border-radius: 6px; font-family: Consolas, monospace; font-size: 0.9em; }
+    a { color: var(--jade-700); font-weight: 600; }
+    .roadmap { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 12px; }
+    .phase { border: 1px solid var(--border); border-top: 5px solid var(--jade-700); border-radius: 14px; padding: 16px; background: #fbfdfc; }
+    .phase strong { display: block; color: var(--jade-900); font-size: 1.02rem; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>Phát Hành &amp; Kiếm Tiền Đa Nền Tảng (Không Cần Google Play $25)</h1>
+      <p class="sub">Dành riêng cho kiến trúc HTML5 WebGL (Three.js) + Android APK của <strong>Jade Glide: Arrow Puzzle</strong> &amp; hệ sinh thái <strong>Veridale Games</strong></p>
+      <div class="chips">
+        <span class="chip">Phí đăng ký $0</span>
+        <span class="chip">Không cần 12 Tester × 14 Ngày</span>
+        <span class="chip">1 Codebase → 10+ Nền Tảng</span>
+        <span class="chip">Rút tiền về Ngân hàng VN / PayPal / Payoneer</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- SECTION 1: BIG PICTURE -->
+    <section>
+      <h2>1. Lợi Thế Cực Lớn Của Codebase Hiện Tại</h2>
+      <div class="box box-gold">
+        <strong>Vì game viết bằng TypeScript + Vite + Three.js + Capacitor</strong>, bạn đang sở hữu lợi thế mà nhiều studio Unity/Native không có:
+        <ul>
+          <li><strong>Chạy thẳng bản Web HTML5 nhẹ (~1.5 MB):</strong> Upload lên các cổng game Web toàn cầu (<strong>Poki, CrazyGames, Yandex Games, GameDistribution</strong>) — nơi có sẵn <strong>hàng chục triệu người chơi tự nhiên mỗi tháng</strong>, phí đăng ký <strong>$0</strong>, không cần thẻ Credit mở CH Play, và doanh thu quảng cáo trên mỗi lượt chơi thường <strong>cao hơn cả CH Play giai đoạn đầu</strong>!</li>
+          <li><strong>Chạy thẳng bản Android APK ký số:</strong> Upload lên các kho ứng dụng Android miễn phí <strong>$0</strong> của các hãng điện thoại lớn (<strong>Samsung Galaxy Store, Amazon Appstore, Xiaomi GetApps, OPPO, Vivo, Huawei AppGallery</strong>) — cài sẵn trên hàng trăm triệu máy ở Việt Nam, Đông Nam Á và toàn cầu!</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SECTION 2: COMPARISON MATRIX -->
+    <section>
+      <h2>2. Bảng So Sánh 10 Nền Tảng Kiếm Tiền Tốt Nhất Không Cần CH Play</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Nền tảng</th>
+            <th>Loại file</th>
+            <th>Phí mở TK</th>
+            <th>Cách kiếm tiền &amp; Rút tiền</th>
+            <th>Độ khó duyệt &amp; Khuyên dùng</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. Poki</strong><br/><a href="https://developers.poki.com" target="_blank">developers.poki.com</a></td>
+            <td>HTML5 Web (ZIP)</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>Poki SDK Ads (50/50 traffic Poki · 100% traffic tự kéo). Chuyển khoản / PayPal.</td>
+            <td><span class="tag t-gold">Duyệt kỹ · Doanh thu #1</span><br/>Độc quyền bản Web (vẫn được up Android Store thoải mái). Nên nộp đầu tiên!</td>
+          </tr>
+          <tr>
+            <td><strong>2. CrazyGames</strong><br/><a href="https://developer.crazygames.com" target="_blank">developer.crazygames.com</a></td>
+            <td>HTML5 Web (ZIP)</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>CrazyGames SDK v3 (Interstitial + Rewarded). Rút từ €100 qua Tipalti / Bank VN / PayPal.</td>
+            <td><span class="tag t-green">Rất khuyên dùng · Traffic Mỹ/EU lớn</span><br/>Dễ vào hơn Poki, không bắt buộc độc quyền.</td>
+          </tr>
+          <tr>
+            <td><strong>3. Yandex Games</strong><br/><a href="https://games.yandex.com/console" target="_blank">games.yandex.com/console</a></td>
+            <td>HTML5 Web (ZIP)</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>Yandex Ads SDK (Banner, Interstitial, Rewarded) + IAP. Rút qua Bank/YAN.</td>
+            <td><span class="tag t-green">Duyệt nhanh (2–5 ngày)</span><br/>Tệp người chơi game giải đố (Puzzle) cực đông, rất hợp game có 12 ngôn ngữ.</td>
+          </tr>
+          <tr>
+            <td><strong>4. GameDistribution</strong><br/><a href="https://gamedistribution.com" target="_blank">gamedistribution.com</a></td>
+            <td>HTML5 Web (ZIP)</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>GD SDK phân phối 1 lần lên 5.000+ web game toàn cầu (chia ~50/50).</td>
+            <td><span class="tag t-blue">Phủ sóng rộng</span><br/>Rất tốt để chạy song song với CrazyGames &amp; Yandex.</td>
+          </tr>
+          <tr>
+            <td><strong>5. Samsung Galaxy Store</strong><br/><a href="https://seller.samsungapps.com" target="_blank">seller.samsungapps.com</a></td>
+            <td>Android APK ký số</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>AdMob / Unity Ads / AppLovin MAX + Samsung IAP.</td>
+            <td><span class="tag t-green">Top 1 kho Android ngoài CH Play</span><br/>Được Google AdMob hỗ trợ chính thức!</td>
+          </tr>
+          <tr>
+            <td><strong>6. Amazon Appstore</strong><br/><a href="https://developer.amazon.com" target="_blank">developer.amazon.com</a></td>
+            <td>Android APK ký số</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>AdMob / Amazon Ads / Unity Ads + Amazon IAP.</td>
+            <td><span class="tag t-green">Thị trường Mỹ/EU mạnh</span><br/>Cài sẵn trên Fire Tablet (rất hợp game giải đố), AdMob hỗ trợ chính thức!</td>
+          </tr>
+          <tr>
+            <td><strong>7. Xiaomi GetApps</strong><br/><a href="https://global.developer.mi.com" target="_blank">global.developer.mi.com</a></td>
+            <td>Android APK ký số</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>AdMob / Mi Ads / Unity Ads.</td>
+            <td><span class="tag t-green">Rất mạnh tại VN &amp; ĐNÁ</span><br/>Cài sẵn trên mọi máy Xiaomi/Redmi/POCO, AdMob hỗ trợ chính thức!</td>
+          </tr>
+          <tr>
+            <td><strong>8. OPPO &amp; Vivo Store</strong><br/><a href="https://open.oppomobile.com" target="_blank">OPPO</a> · <a href="https://developer.vivo.com" target="_blank">Vivo</a></td>
+            <td>Android APK ký số</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>AdMob / Unity Ads / AppLovin.</td>
+            <td><span class="tag t-blue">Thị phần lớn ở VN/SEA</span><br/>Cả 2 đều được AdMob hỗ trợ chính thức, đăng ký $0.</td>
+          </tr>
+          <tr>
+            <td><strong>9. Huawei AppGallery</strong><br/><a href="https://developer.huawei.com" target="_blank">developer.huawei.com</a></td>
+            <td>Android APK ký số</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td><strong>Huawei Ads Kit</strong> / Unity Ads / AppLovin <em>(AdMob KHÔNG hỗ trợ duyệt link Huawei)</em>.</td>
+            <td><span class="tag t-gold">Cần đổi SDK QC sang Huawei/Unity Ads</span><br/>Lượng máy lớn ở châu Á &amp; châu Âu.</td>
+          </tr>
+          <tr>
+            <td><strong>10. itch.io</strong><br/><a href="https://itch.io" target="_blank">itch.io</a></td>
+            <td>HTML5 Web + APK</td>
+            <td><span class="tag t-green">$0 Miễn phí</span></td>
+            <td>Donate (Pay What You Want), bán gói hỗ trợ, kéo traffic TikTok/YouTube Shorts.</td>
+            <td><span class="tag t-green">Lên sóng ngay sau 5 phút</span><br/>Không cần chờ duyệt, cực tốt để làm trang chủ demo cho studio!</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SECTION 3: STEP BY STEP WEB PORTALS -->
+    <section>
+      <h2>3. Hướng Dẫn Chi Tiết Nhóm 1: Kiếm Tiền Qua Cổng Game Web HTML5 (Khuyên Làm Đầu Tiên!)</h2>
+      <div class="grid-2">
+        <div class="box box-top">
+          <h3>A. CrazyGames (Khởi đầu mượt &amp; rút tiền dễ nhất)</h3>
+          <ol>
+            <li>Đăng ký miễn phí tại <a href="https://developer.crazygames.com" target="_blank">developer.crazygames.com</a> bằng Gmail <code>tnvippro092@gmail.com</code> (Tên Studio: <code>Veridale Games</code>).</li>
+            <li>Tích hợp <strong>CrazyGames SDK v3</strong> vào <code>src/core/ads/AdService.ts</code> (gọi <code>CrazyGames.SDK.ad.requestAd('midgame')</code> cho chuyển màn và <code>'rewarded'</code> cho nhận thưởng — thay cho AdMob trên bản Web).</li>
+            <li>Chạy <code>npm run build</code> → nén thư mục <code>dist/</code> thành <code>jade-glide-crazygames.zip</code> (đảm bảo <code>index.html</code> ở thư mục gốc file ZIP).</li>
+            <li>Upload bản ZIP + bộ ảnh <code>1024×500</code> / <code>1920×1080</code> + video <code>16:9</code> đã làm sẵn → bấm <strong>Submit for QA</strong> (duyệt 3–7 ngày).</li>
+            <li>Khi được duyệt: gắn tài khoản ngân hàng VN / PayPal trong mục Payouts (Tipalti) → tự động trả tiền hàng tháng khi đạt €100.</li>
+          </ol>
+        </div>
+
+        <div class="box box-top">
+          <h3>B. Poki (Nếu muốn nhắm doanh thu cao nhất)</h3>
+          <ol>
+            <li>Vào <a href="https://developers.poki.com" target="_blank">developers.poki.com</a> → điền form <strong>Submit your game</strong> (có thể gửi trực tiếp link demo web của bạn trên GitHub Pages hoặc itch.io để đội ngũ Poki chơi thử trước!).</li>
+            <li><strong>Quan trọng:</strong> Nên gửi Poki <em>trước</em> khi public lên CrazyGames/Yandex vì Poki ưu tiên game độc quyền Web.</li>
+            <li>Nếu Poki duyệt qua vòng Playtest, họ sẽ cấp <strong>Poki SDK</strong> (gọi <code>PokiSDK.commercialBreak()</code> &amp; <code>PokiSDK.rewardedBreak()</code>) và chạy test KPI thực tế cùng bạn.</li>
+            <li>Nếu Poki không nhận sau 7–10 ngày → chuyển thẳng sang phát hành đa cổng <strong>CrazyGames + Yandex Games + GameDistribution</strong> cùng lúc!</li>
+          </ol>
+        </div>
+
+        <div class="box box-top">
+          <h3>C. Yandex Games (Duyệt siêu nhanh · Mạnh về Puzzle)</h3>
+          <ol>
+            <li>Đăng ký tại <a href="https://games.yandex.com/console" target="_blank">games.yandex.com/console</a> (miễn phí $0).</li>
+            <li>Gắn <strong>Yandex Games SDK</strong> (<code>ysdk.adv.showFullscreenAdv()</code>, <code>ysdk.adv.showRewardedVideo()</code>, <code>ysdk.adv.showBannerAdv()</code>).</li>
+            <li><strong>Lợi thế lớn:</strong> Game của bạn đã có sẵn <strong>12 ngôn ngữ</strong> và thiết kế 100% tương thích cả màn dọc mobile lẫn desktop.</li>
+            <li>Upload file ZIP + Icon <code>512×512</code> + Cover + Screenshots → kiểm duyệt tự động &amp; thủ công trong 2–5 ngày là chạy quảng cáo kiếm tiền ngay!</li>
+          </ol>
+        </div>
+
+        <div class="box box-top">
+          <h3>D. itch.io (Đăng công khai trong 5 phút làm trang Demo &amp; Kéo Traffic)</h3>
+          <ol>
+            <li>Tạo tài khoản miễn phí tại <a href="https://itch.io" target="_blank">itch.io</a> → <strong>Dashboard → Upload new project</strong>.</li>
+            <li>Chọn <strong>Kind of project: HTML</strong> → upload file ZIP từ thư mục <code>dist/</code>, tích chọn <em>This file will be played in the browser</em> (khung <code>540×960</code> hoặc bật Fullscreen button) và đính kèm luôn file APK cho người dùng Android tải trực tiếp!</li>
+            <li>Dùng video dọc <code>jade-glide-trailer-9x16-vertical.mp4</code> đăng TikTok / YouTube Shorts kéo người chơi về link itch.io hoặc CrazyGames.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: STEP BY STEP FREE ANDROID STORES -->
+    <section>
+      <h2>4. Hướng Dẫn Chi Tiết Nhóm 2: Các Kho Ứng Dụng Android Miễn Phí ($0 · Dùng APK Ký Số)</h2>
+      <div class="box box-gold" style="margin-bottom:16px;">
+        <strong>Lưu ý quan trọng về file cài &amp; mạng quảng cáo trên kho Android ngoài CH Play:</strong>
+        <ul>
+          <li>Các kho Samsung, Amazon, Xiaomi, OPPO, Vivo, Huawei đều nhận <strong>Signed Release APK</strong> (<code>app-release.apk</code> đã ký bằng <code>jade-glide-upload.jks</code> của bạn — không bắt buộc <code>.aab</code>).</li>
+          <li><strong>Về AdMob vs Unity Ads / AppLovin MAX:</strong> Google AdMob hỗ trợ chính thức Samsung, Amazon, Xiaomi, OPPO, Vivo; tuy nhiên AdMob thường yêu cầu xác minh ứng dụng đã xuất bản trên store được hỗ trợ. Để <strong>kiếm tiền chắc chắn 100% ngay cả khi chưa có CH Play</strong>, bạn có thể dùng song song hoặc bổ sung <strong>Unity Ads / AppLovin MAX / IronSource</strong> (chấp nhận mọi kho Android miễn phí mà không phụ thuộc tài khoản CH Play!).</li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="box">
+          <h3>1. Samsung Galaxy Store ($0)</h3>
+          <ol>
+            <li>Đăng ký miễn phí tại <a href="https://seller.samsungapps.com" target="_blank">seller.samsungapps.com</a> (dùng tài khoản Samsung + xác minh danh tính bằng CCCD/Hộ chiếu).</li>
+            <li>Bấm <strong>Add New App → Android</strong> → điền tiêu đề, mô tả tiếng Anh từ <code>GLOBAL_PROMO_COPY_EN.txt</code>.</li>
+            <li>Upload <strong>Signed Release APK</strong> + Icon <code>512×512</code> + bộ 6 ảnh <code>1080×1920</code> + link Privacy Policy <code>https://tnvippro092.github.io/jade-glide/privacy-policy.html</code>.</li>
+            <li>Bấm <strong>Submit</strong> (duyệt trong 2–5 ngày làm việc, không yêu cầu 12 tester!).</li>
+          </ol>
+        </div>
+
+        <div class="box">
+          <h3>2. Amazon Appstore ($0)</h3>
+          <ol>
+            <li>Đăng ký miễn phí tại <a href="https://developer.amazon.com/apps-and-games" target="_blank">developer.amazon.com</a>.</li>
+            <li><strong>Add a New App → Android</strong> → chọn Category <code>Games → Puzzle</code>.</li>
+            <li>Upload <strong>Signed Release APK</strong>, Icon <code>512×512</code>, Feature Graphic <code>1024×500</code>, 6 ảnh chụp màn hình và link Privacy Policy.</li>
+            <li>Gửi duyệt (thường duyệt trong 1–3 ngày, đặc biệt tốt trên máy tính bảng Fire Tablet tại Mỹ/Anh/Đức).</li>
+          </ol>
+        </div>
+
+        <div class="box">
+          <h3>3. Xiaomi GetApps ($0 · Cực lớn tại VN)</h3>
+          <ol>
+            <li>Đăng ký tại <a href="https://global.developer.mi.com" target="_blank">global.developer.mi.com</a> (chọn Individual Developer, xác minh CCCD/Hộ chiếu miễn phí).</li>
+            <li>Vào <strong>App Management → Create App</strong> → điền Package ID <code>com.jadeglide.arrowpuzzle</code>.</li>
+            <li>Upload <strong>Signed Release APK</strong> + trọn bộ hình ảnh CH Play có sẵn → chọn phát hành Global + Vietnam → gửi duyệt (2–4 ngày).</li>
+          </ol>
+        </div>
+
+        <div class="box">
+          <h3>4. OPPO App Market &amp; Vivo App Store ($0)</h3>
+          <ol>
+            <li><strong>OPPO:</strong> Đăng ký tại <a href="https://open.oppomobile.com" target="_blank">open.oppomobile.com</a> (chuyển ngôn ngữ sang English, chọn Overseas/Global distribution).</li>
+            <li><strong>Vivo:</strong> Đăng ký tại <a href="https://developer.vivo.com" target="_blank">developer.vivo.com</a> (Global Console).</li>
+            <li>Cả 2 đều dùng chung <strong>Signed Release APK</strong>, bộ ảnh, video và Privacy Policy URL bạn đã có sẵn!</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: RECOMMENDED 14-DAY ROADMAP -->
+    <section>
+      <h2>5. Lộ Trình Thực Chiến 4 Bước (Từ 0 Đồng Đến Có Doanh Thu Nhanh Nhất)</h2>
+      <div class="roadmap">
+        <div class="phase">
+          <strong>Tuần 1 · Chốt Cổng Web #1</strong>
+          Upload bản Web demo lên <strong>itch.io</strong> (5 phút) rồi gửi link cho <strong>Poki</strong> đánh giá trước (để không bỏ lỡ cơ hội doanh thu cao nhất).
+        </div>
+        <div class="phase">
+          <strong>Tuần 1–2 · Phủ Kho Android $0</strong>
+          Build <code>app-release.apk</code> ký số và nộp đồng loạt lên <strong>Samsung Galaxy Store + Amazon Appstore + Xiaomi GetApps</strong> (đều $0, không cần 12 tester).
+        </div>
+        <div class="phase">
+          <strong>Tuần 2 · Mở Rộng Đa Cổng Web</strong>
+          Nếu không ký độc quyền Poki, tích hợp SDK adapter để xuất 1 lần cho <strong>CrazyGames + Yandex Games + GameDistribution</strong> (traffic tự nhiên cực mạnh).
+        </div>
+        <div class="phase">
+          <strong>Khi Đã Có Dòng Tiền</strong>
+          Dùng chính doanh thu từ Web &amp; Samsung/Amazon/Xiaomi để làm thẻ Credit chuẩn mở <strong>Google Play ($25)</strong> và mở rộng hệ sinh thái <strong>Veridale Games</strong>!
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
