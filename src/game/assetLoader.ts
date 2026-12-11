@@ -439,6 +439,15 @@ function disposeTempObjectTree(root: THREE.Object3D): void {
  * Seamlessly constructs matching beveled procedural ExtrudeGeometry meshes if `.glb` is absent.
  */
 export async function loadGameModels(baseUrl = './'): Promise<LoadedAssets3D> {
+  // Use the built-in procedural beveled 3D geometry kit directly unless an external GLB pack is opted in.
+  // This avoids a guaranteed 404 network error in Chrome DevTools / CrazyGames QA when no .glb file is bundled.
+  const enableExternalGlb =
+    typeof import.meta !== 'undefined' &&
+    Boolean((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_GLB_PACK === 'true');
+  if (!enableExternalGlb) {
+    return buildProceduralAssets();
+  }
+
   const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   const url = `${normalizedBase}models/linh-tien-pack.glb`;
 

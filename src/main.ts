@@ -1,5 +1,6 @@
 import './ui/styles.css';
 import { AdService, GOOGLE_TEST_AD_UNITS, parseTestDeviceIds } from './core/ads/AdService';
+import { crazyGamesBridge } from './core/ads/CrazyGamesBridge';
 import { detectLocale } from './core/i18n/i18n';
 import { PROGRESS_STORAGE_KEY, loadProgress } from './core/storage/StorageService';
 import { createInitialProgress } from './game/cultivation';
@@ -17,7 +18,9 @@ function readEnvAdUnit(value: unknown, fallback: string): string {
 function resolveInitialProgress() {
   try {
     if (typeof localStorage !== 'undefined' && localStorage.getItem(PROGRESS_STORAGE_KEY) === null) {
-      return createInitialProgress(detectLocale());
+      const forceEnglishDefault =
+        import.meta.env.MODE === 'crazygames' || crazyGamesBridge.isAvailable();
+      return createInitialProgress(forceEnglishDefault ? 'en' : detectLocale());
     }
   } catch {
     // Restricted storage contexts fall back cleanly inside loadProgress.
