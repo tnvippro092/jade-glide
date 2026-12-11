@@ -6,6 +6,7 @@ import {
   BannerAdSize,
   MaxAdContentRating,
 } from '@capacitor-community/admob';
+import { crazyGamesBridge } from './CrazyGamesBridge';
 
 /** Official Google AdMob test ad unit IDs used safely in development and web builds. */
 export const GOOGLE_TEST_AD_UNITS = {
@@ -86,6 +87,7 @@ export class AdService {
   readonly forceTestMode: boolean;
   private readonly isNative: () => boolean;
   private webRewardedHandler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>;
+  private adAudioMuteHandler?: (muted: boolean) => void;
   private lastInterstitialMs: number | null = null;
   private lastRewardedMs: number | null = null;
   private interstitialsShown = 0;
@@ -136,6 +138,18 @@ export class AdService {
     handler?: (placement: RewardedPlacement) => Promise<{ rewarded: boolean }>,
   ): void {
     this.webRewardedHandler = handler;
+  }
+
+  /** Register an audio mute callback invoked while full-screen web portal ads play. */
+  setAdAudioMuteHandler(handler?: (muted: boolean) => void): void {
+    this.adAudioMuteHandler = handler;
+  }
+
+  /** Initialize optional web portal SDK (e.g., CrazyGames SDK v3) when running on web. */
+  async initWebPortalSdk(): Promise<void> {
+    if (!this.isNative() && crazyGamesBridge.isAvailable()) {
+      await crazyGamesBridge.init();
+    }
   }
 
   /** Return the timestamp (ms) of the last shown interstitial, or null if none. */
@@ -237,13 +251,22 @@ export class AdService {
     this.interstitialsShown += 1;
     if (this.isNative()) {
       void this.triggerNativeInterstitial();
+    } else if (crazyGamesBridge.isAvailable()) {
+      void crazyGamesBridge.requestAd('midgame', this.adAudioMuteHandler);
     }
     return true;
   }
 
-  /** Present a rewarded video placement via Capacitor AdMob on native or mock handler on web. */
+  /** Present a rewarded video placement via Capacitor AdMob on native, CrazyGames SDK, or web mock handler. */
   async showRewarded(placement: RewardedPlacement): Promise<{ rewarded: boolean }> {
     if (!this.isNative()) {
+      if (crazyGamesBridge.isAvailable()) {
+        const cgResult = await crazyGamesBridge.requestAd('rewarded', this.adAudioMuteHandler);
+        if (cgResult.rewarded) {
+          this.recordRewardedCompleted();
+        }
+        return cgResult;
+      }
       const result = this.webRewardedHandler
         ? await this.webRewardedHandler(placement)
         : { rewarded: true };

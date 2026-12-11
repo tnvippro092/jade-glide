@@ -1,4 +1,5 @@
 import type { RewardedPlacement } from '../core/ads/AdService';
+import { crazyGamesBridge } from '../core/ads/CrazyGamesBridge';
 import { LOCALE_OPTIONS, t } from '../core/i18n/i18n';
 import {
   ACHIEVEMENTS,
@@ -388,6 +389,10 @@ export class AppShell {
     this.applyThemeVariables(this.session.getProgress().equippedTheme);
 
     this.session.ads.setWebRewardedHandler((placement) => this.openMockAdModal(placement));
+    this.session.ads.setAdAudioMuteHandler((muted) => {
+      this.session.music.setPaused(muted || document.hidden);
+      this.session.audio.setEnabled(!muted && this.session.getProgress().soundEnabled);
+    });
     this.unsubSession = this.session.subscribe((event) => this.handleSessionEvent(event));
 
     window.addEventListener('pointerdown', this.handleFirstInteraction, { once: true, passive: true });
@@ -1169,6 +1174,8 @@ export class AppShell {
         break;
       }
       case 'level_won': {
+        crazyGamesBridge.setGameplayActive(false);
+        crazyGamesBridge.happytime();
         const state = this.session.getState();
         this.pendingWinModal = event.result;
         const isBossOrBreakthrough = state.isBossStage || event.result.breakthroughCompleted;
@@ -1458,6 +1465,7 @@ export class AppShell {
         this.updateRoamingBossFrame(0, performance.now(), this.session.getState().bossStunnedMoves > 0);
       }
     }
+    crazyGamesBridge.setGameplayActive(this.activeView === 'game' && this.activeModal === null);
   }
 
   private invalidateBossStageMetrics(): void {
@@ -2523,6 +2531,7 @@ export class AppShell {
   }
 
   private renderModal(): void {
+    crazyGamesBridge.setGameplayActive(this.activeView === 'game' && this.activeModal === null);
     if (this.activeModal === null) {
       this.modalBackdropEl.classList.add('is-hidden');
       this.modalBackdropEl.innerHTML = '';

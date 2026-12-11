@@ -72,6 +72,7 @@ async function bootstrap(): Promise<void> {
   const session = new GameSession({ initialProgress, ads });
   const shell = new AppShell(root, session);
 
+  await session.ads.initWebPortalSdk();
   await shell.mount();
   await waitForInitialPaint(root);
   const splashBridge = (window as Window & { AndroidSplash?: { onAppReady?: () => void } }).AndroidSplash;
