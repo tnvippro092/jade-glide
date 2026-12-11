@@ -10,10 +10,11 @@ const projectRoot = path.resolve(__dirname, '..');
 const androidDir = path.join(projectRoot, 'android');
 
 const mode = (process.argv[2] ?? 'debug').toLowerCase();
-if (mode !== 'debug' && mode !== 'release') {
-  console.error(`Usage: node scripts/build-android.mjs [debug|release]`);
+if (mode !== 'debug' && mode !== 'release' && mode !== 'apk-release') {
+  console.error(`Usage: node scripts/build-android.mjs [debug|release|apk-release]`);
   process.exit(1);
 }
+const isReleaseMode = mode === 'release' || mode === 'apk-release';
 
 function findJavaHome() {
   if (process.env.JAVA_HOME && fs.existsSync(path.join(process.env.JAVA_HOME, 'bin', 'java.exe'))) {
@@ -119,7 +120,7 @@ function parseEnvFile(filePath) {
   return out;
 }
 
-if (mode === 'release') {
+if (isReleaseMode) {
   const prodEnvPath = path.join(projectRoot, '.env.production.local');
   const prodEnv = parseEnvFile(prodEnvPath);
   const keystorePropsPath = path.join(androidDir, 'keystore.properties');
@@ -144,16 +145,19 @@ if (mode === 'release') {
 run('npm', ['run', 'build']);
 run('npx', ['cap', 'sync', 'android']);
 
-// 2. Run Gradle assembleDebug (APK) or bundleRelease (AAB)
+// 2. Run Gradle assembleDebug (Debug APK), assembleRelease (Signed Release APK), or bundleRelease (Signed Release AAB)
 const gradleWrapper =
   process.platform === 'win32' ? path.join(androidDir, 'gradlew.bat') : './gradlew';
-const gradleTask = mode === 'release' ? 'bundleRelease' : 'assembleDebug';
+const gradleTask =
+  mode === 'release' ? 'bundleRelease' : mode === 'apk-release' ? 'assembleRelease' : 'assembleDebug';
 run(`"${gradleWrapper}"`, [gradleTask], androidDir);
 
 const artifactPath =
   mode === 'release'
     ? path.join(androidDir, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab')
-    : path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+    : mode === 'apk-release'
+      ? path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+      : path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
 
 if (fs.existsSync(artifactPath)) {
   const sizeMb = (fs.statSync(artifactPath).size / (1024 * 1024)).toFixed(2);
