@@ -140,9 +140,10 @@ export class AdService {
     this.webRewardedHandler = handler;
   }
 
-  /** Register an audio mute callback invoked while full-screen web portal ads play. */
+  /** Register an audio mute callback invoked while full-screen web portal ads or site-wide mute is active. */
   setAdAudioMuteHandler(handler?: (muted: boolean) => void): void {
     this.adAudioMuteHandler = handler;
+    crazyGamesBridge.setMuteHandler(handler);
   }
 
   /** Initialize optional web portal SDK (e.g., CrazyGames SDK v3) when running on web. */

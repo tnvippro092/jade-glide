@@ -57,6 +57,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'Nhạc Nền',
     'hud.hardStage': 'Ải Khó',
     'hud.superHardStage': 'Siêu Khó',
+    'hud.onboardingCue': 'Chạm mũi tên phát sáng để phóng ra ngoài',
 
     // Tiên Đồ (Ascension Path)
     'path.title': 'Tiên Đồ',
@@ -321,6 +322,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'Music',
     'hud.hardStage': 'Hard',
     'hud.superHardStage': 'Super Hard',
+    'hud.onboardingCue': 'Tap or click the glowing arrow to glide it free',
 
     // Ascension Path
     'path.title': 'Ascension Path',
@@ -583,6 +585,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'Música',
     'hud.hardStage': 'Difícil',
     'hud.superHardStage': 'Muy Difícil',
+    'hud.onboardingCue': 'Toca o haz clic en la flecha brillante para liberarla',
 
     'path.title': 'Senda Celestial',
     'path.currentRealm': 'Reino Actual',
@@ -828,6 +831,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'Música',
     'hud.hardStage': 'Difícil',
     'hud.superHardStage': 'Super Difícil',
+    'hud.onboardingCue': 'Toque ou clique na seta brilhante para liberá-la',
 
     'path.title': 'Caminho Celestial',
     'path.currentRealm': 'Reino Atual',
@@ -1073,6 +1077,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'BGM',
     'hud.hardStage': '難関',
     'hud.superHardStage': '超難関',
+    'hud.onboardingCue': '光る矢印をタップまたはクリックして外へ飛ばそう',
 
     'path.title': '仙道',
     'path.currentRealm': '現在の境界',
@@ -1318,6 +1323,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': '배경음',
     'hud.hardStage': '어려움',
     'hud.superHardStage': '매우 어려움',
+    'hud.onboardingCue': '빛나는 화살을 탭하거나 클릭해 밖으로 날려 보내세요',
 
     'path.title': '선도',
     'path.currentRealm': '현재 경지',
@@ -1563,6 +1569,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': '音乐',
     'hud.hardStage': '困难',
     'hud.superHardStage': '极难',
+    'hud.onboardingCue': '点击发光的灵箭，让它滑出阵外',
 
     'path.title': '仙途',
     'path.currentRealm': '当前境界',
@@ -1808,6 +1815,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': '音樂',
     'hud.hardStage': '困難',
     'hud.superHardStage': '極難',
+    'hud.onboardingCue': '點擊發光的靈箭，讓它滑出陣外',
 
     'path.title': '仙途',
     'path.currentRealm': '當前境界',
@@ -2053,6 +2061,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'Musique',
     'hud.hardStage': 'Difficile',
     'hud.superHardStage': 'Très Difficile',
+    'hud.onboardingCue': 'Touchez ou cliquez sur la flèche brillante pour la libérer',
 
     'path.title': 'Voie Céleste',
     'path.currentRealm': 'Royaume Actuel',
@@ -2298,6 +2307,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'Musik',
     'hud.hardStage': 'Schwer',
     'hud.superHardStage': 'Sehr Schwer',
+    'hud.onboardingCue': 'Tippe oder klicke auf den leuchtenden Pfeil, um ihn zu lösen',
 
     'path.title': 'Aufstiegspfad',
     'path.currentRealm': 'Aktuelles Reich',
@@ -2543,6 +2553,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'ดนตรี',
     'hud.hardStage': 'ด่านยาก',
     'hud.superHardStage': 'สุดโหด',
+    'hud.onboardingCue': 'แตะหรือคลิกลูกศรเรืองแสงเพื่อปล่อยออกนอกกระดาน',
 
     'path.title': 'เส้นทางเซียน',
     'path.currentRealm': 'ขอบเขตปัจจุบัน',
@@ -2788,6 +2799,7 @@ export const STRINGS: Readonly<Record<Locale, Readonly<Dictionary>>> = {
     'hud.music': 'Musik',
     'hud.hardStage': 'Sulit',
     'hud.superHardStage': 'Super Sulit',
+    'hud.onboardingCue': 'Ketuk atau klik panah bercahaya untuk meluncurkannya keluar',
 
     'path.title': 'Jalur Abadi',
     'path.currentRealm': 'Ranah Saat Ini',

@@ -10,15 +10,25 @@ import {
   populateBiomeGroup,
   type SpiritGuardianRig,
 } from './biomes3d';
-import type {
-  BoardState,
-  Direction,
-  MirrorCell,
-  PortalPair,
-  ThemeId,
-  TileColor,
-  TileState,
-  TrailId,
+import { reflectDirection } from './boardRules';
+import {
+  createProceduralTextureLibrary,
+  createSkyDome,
+  getSkyPalette,
+  type ProceduralTextureLibrary,
+  type SkyDomeHandle,
+  updateSkyTheme,
+} from './textures3d';
+import {
+  type BoardState,
+  cloneBoard,
+  type Direction,
+  type MirrorCell,
+  type PortalPair,
+  type ThemeId,
+  type TileColor,
+  type TileState,
+  type TrailId,
 } from './types';
 import { VfxPool3D } from './vfx';
 
@@ -106,6 +116,8 @@ interface TileVisualEntry {
   bossLockSparkTimer: number;
   group: THREE.Group;
   bodyGroup: THREE.Group;
+  baseMesh: THREE.Mesh | null;
+  hoverLiftY: number;
   arrowMesh: THREE.Mesh | null;
   spinnerMesh: THREE.Mesh | null;
   iceMesh: THREE.Mesh | null;
@@ -278,6 +290,36 @@ interface ColSwordDanceEntry {
   slashStreakMat: THREE.MeshBasicMaterial;
 }
 
+interface PreviewBeamSegmentVisual {
+  outer: THREE.Mesh;
+  core: THREE.Mesh;
+}
+
+interface HoverPreviewRig {
+  group: THREE.Group;
+  segments: PreviewBeamSegmentVisual[];
+  chevronGroup: THREE.Group;
+  chevronMesh: THREE.Mesh;
+  lockRing: THREE.Mesh;
+  barGeo: THREE.BoxGeometry;
+  coreGeo: THREE.BoxGeometry;
+  chevronGeo: THREE.BufferGeometry;
+  lockRingGeo: THREE.RingGeometry;
+  outerClearMat: THREE.MeshBasicMaterial;
+  coreClearMat: THREE.MeshBasicMaterial;
+  outerBlockedMat: THREE.MeshBasicMaterial;
+  coreBlockedMat: THREE.MeshBasicMaterial;
+  chevronClearMat: THREE.MeshBasicMaterial;
+  chevronBlockedMat: THREE.MeshBasicMaterial;
+  lockRingMat: THREE.MeshBasicMaterial;
+  tipBaseX: number;
+  tipBaseZ: number;
+  tipDirX: number;
+  tipDirZ: number;
+  hasTip: boolean;
+  isClear: boolean;
+}
+
 export interface FramingMetrics {
   maxSpan: number;
   boardRadius: number;
@@ -313,14 +355,17 @@ export function computeFramingMetrics(
   const halfFovY = THREE.MathUtils.degToRad(fovDeg * 0.5);
   const tanY = Math.tan(halfFovY);
   const tanX = tanY * aspect;
-  const effectiveTan = Math.min(tanX * 0.95, tanY * 0.80);
+  // Preserve exact portrait framing (390x844), while giving desktop 16:9 generous vertical HUD clearance
+  // and full visibility of flanking left & right Xianxia floating sanctuary cliffs.
+  const verticalFill = aspect > 1.2 ? 0.76 : 0.80;
+  const effectiveTan = Math.min(tanX * 0.95, tanY * verticalFill);
   const cameraDist = (boardRadius * 1.03) / Math.max(0.08, effectiveTan);
 
-  const cameraFar = Math.max(120, cameraDist + 60);
-  const fogNear = cameraDist + boardRadius * 2.0;
-  const fogFar = fogNear + 36;
-  const shadowHalfExtent = Math.max(7.5, altarRadius + 1.8);
-  const shadowFar = Math.max(28, altarRadius * 3.5 + 10);
+  const cameraFar = Math.max(140, cameraDist + 100);
+  const fogNear = cameraDist + boardRadius * 2.5;
+  const fogFar = fogNear + 48;
+  const shadowHalfExtent = Math.max(8.5, altarRadius + 2.4);
+  const shadowFar = Math.max(30, altarRadius * 3.6 + 12);
   const exitDist = Math.max(6.4, maxSpan * 1.15);
 
   return {
@@ -615,6 +660,8 @@ export class ThreeGameRenderer {
   private skyCanvas: HTMLCanvasElement | null = null;
   private skyCtx: CanvasRenderingContext2D | null = null;
   private skyTexture: THREE.CanvasTexture | null = null;
+  private skyDome: SkyDomeHandle | null = null;
+  private proceduralTextures: ProceduralTextureLibrary | null = null;
 
   private porcelainVeinTex: THREE.CanvasTexture | null = null;
   private brushedGoldTex: THREE.CanvasTexture | null = null;
@@ -625,6 +672,7 @@ export class ThreeGameRenderer {
   private readonly countdownBadgeMaterials = new Map<number, THREE.SpriteMaterial>();
 
   private tileMaterials: Record<TileColor, THREE.MeshPhysicalMaterial> | null = null;
+  private hoverTileMaterials: Record<TileColor, THREE.MeshPhysicalMaterial> | null = null;
   private sealBandMaterials: Record<TileColor, THREE.MeshStandardMaterial> | null = null;
   private keyAccentMaterials: Record<TileColor, THREE.MeshStandardMaterial> | null = null;
   private goldMaterial: THREE.MeshStandardMaterial | null = null;
@@ -749,6 +797,10 @@ export class ThreeGameRenderer {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
 
+  private currentBoardState: BoardState | null = null;
+  private hoveredTileId: number | null = null;
+  private hoverPreview: HoverPreviewRig | null = null;
+
   private currentBoardRows = 4;
   private currentBoardCols = 4;
   private currentExitDist = 6.4;
@@ -787,6 +839,14 @@ export class ThreeGameRenderer {
     this.handlePointerDown(event);
   };
 
+  private readonly onPointerMoveBound = (event: PointerEvent): void => {
+    this.handlePointerMove(event);
+  };
+
+  private readonly onPointerLeaveBound = (): void => {
+    this.handlePointerLeave();
+  };
+
   private readonly onWindowResizeBound = (): void => {
     this.handleResize();
   };
@@ -820,7 +880,7 @@ export class ThreeGameRenderer {
     renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -835,30 +895,31 @@ export class ThreeGameRenderer {
     const scene = new THREE.Scene();
     this.scene = scene;
 
-    const sky = createSkyCanvasTexture(this.activeTheme.skyTopCss, this.activeTheme.skyBottomCss);
-    this.skyCanvas = sky.canvas;
-    this.skyCtx = sky.ctx;
-    this.skyTexture = sky.texture;
-    scene.background = sky.texture;
-    scene.fog = new THREE.Fog(this.activeTheme.fogHex, 40, 76);
+    // Sunlit Xianxia atmospheric Sky Dome + harmonious distant mist fog
+    const skyPal = getSkyPalette(this.activeTheme.id);
+    this.skyDome = createSkyDome(this.activeTheme);
+    scene.add(this.skyDome.mesh);
+    scene.background = new THREE.Color(skyPal.horizonHex);
+    scene.fog = new THREE.Fog(skyPal.fogHex, 42, 90);
 
-    // RoomEnvironment IBL for realistic brushed gold & glazed porcelain reflections
+    // RoomEnvironment IBL for gleaming metallic gold arrows & polished nephrite jade bevels
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new RoomEnvironment();
     this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
     scene.environment = this.envRenderTarget.texture;
-    scene.environmentIntensity = 0.68;
+    scene.environmentIntensity = 0.86;
     envScene.dispose();
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 120);
+    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 145);
     this.camera = camera;
 
-    this.setupLighting(scene);
+    this.setupLighting(scene, width, height);
     this.createSharedMaterials();
     this.buildSanctuaryEnvironment(scene);
     this.initPooledVfxMeshes(scene);
     this.buildHintHalo(scene);
+    this.buildHoverPreviewBeam(scene);
     this.buildBreakthroughEmblem(scene);
     this.buildSpiritGuardian(scene);
 
@@ -880,6 +941,8 @@ export class ThreeGameRenderer {
     this.updateCameraFraming();
 
     canvas.addEventListener('pointerdown', this.onPointerDownBound);
+    canvas.addEventListener('pointermove', this.onPointerMoveBound);
+    canvas.addEventListener('pointerleave', this.onPointerLeaveBound);
     window.addEventListener('resize', this.onWindowResizeBound);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChangeBound);
@@ -893,29 +956,32 @@ export class ThreeGameRenderer {
     this.startLoop();
   }
 
-  private setupLighting(scene: THREE.Scene): void {
-    const hemi = new THREE.HemisphereLight(0xf6fbf8, 0x8ca69c, 0.92);
+  private setupLighting(scene: THREE.Scene, width = 1280, height = 720): void {
+    // Rich sunlit sky zenith vs cool celadon-teal ground bounce for crisp bevel separation
+    const hemi = new THREE.HemisphereLight(0xf1faf8, 0x4e6c64, 0.86);
     scene.add(hemi);
     this.hemiLight = hemi;
 
-    const sun = new THREE.DirectionalLight(0xfff5e4, 1.75);
-    sun.position.set(6.5, 11.5, 6.2);
+    const shadowRes = width >= 800 && width > height ? 2048 : 1024;
+    const sun = new THREE.DirectionalLight(0xfff3dc, 1.98);
+    sun.position.set(6.8, 12.2, 6.4);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(shadowRes, shadowRes);
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 28;
-    sun.shadow.camera.left = -7;
-    sun.shadow.camera.right = 7;
-    sun.shadow.camera.top = 7;
-    sun.shadow.camera.bottom = -7;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.025;
-    sun.shadow.radius = 2.4;
+    sun.shadow.camera.far = 32;
+    sun.shadow.camera.left = -8.5;
+    sun.shadow.camera.right = 8.5;
+    sun.shadow.camera.top = 8.5;
+    sun.shadow.camera.bottom = -8.5;
+    sun.shadow.bias = -0.00045;
+    sun.shadow.normalBias = 0.022;
+    sun.shadow.radius = 2.6;
     scene.add(sun);
     this.sunLight = sun;
 
-    const rim = new THREE.DirectionalLight(0xffe9bf, 0.58);
-    rim.position.set(-6.5, 5.2, -7.2);
+    // Warm golden Xianxia rim backlight to catch jade bevels, gold arrows & pagoda roofs
+    const rim = new THREE.DirectionalLight(0xffe0a6, 0.78);
+    rim.position.set(-7.2, 5.8, -7.8);
     scene.add(rim);
     this.rimLight = rim;
 
@@ -926,28 +992,48 @@ export class ThreeGameRenderer {
   }
 
   private createSharedMaterials(): void {
+    this.proceduralTextures = createProceduralTextureLibrary();
     this.porcelainVeinTex = createPorcelainVeinTexture();
     this.brushedGoldTex = createBrushedGoldTexture();
     this.contactShadowTex = createContactShadowTexture();
     this.frostBadge1Tex = createFrostBadgeTexture(1);
     this.frostBadge2Tex = createFrostBadgeTexture(2);
 
-    const makeTileMat = (hex: number): THREE.MeshPhysicalMaterial =>
+    const tileBump = this.proceduralTextures.tileBump;
+    const tileRough = this.proceduralTextures.tileRoughness;
+
+    const makeTileMat = (
+      colorKey: TileColor,
+      hex: number,
+      isHover = false,
+    ): THREE.MeshPhysicalMaterial =>
       new THREE.MeshPhysicalMaterial({
         color: hex,
-        map: this.porcelainVeinTex,
-        roughness: 0.2,
+        map: this.proceduralTextures?.tileAlbedo[colorKey] ?? this.porcelainVeinTex,
+        bumpMap: tileBump,
+        bumpScale: 0.014,
+        roughnessMap: tileRough,
+        roughness: isHover ? 0.18 : 0.24,
         metalness: 0.05,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.14,
+        clearcoat: isHover ? 0.96 : 0.84,
+        clearcoatRoughness: 0.11,
+        envMapIntensity: isHover ? 1.25 : 1.05,
+        emissive: isHover ? hex : 0x000000,
+        emissiveIntensity: isHover ? 0.34 : 0,
       });
 
     const c = this.activeTheme.tileColors;
     this.tileMaterials = {
-      jade: makeTileMat(c.jade),
-      azure: makeTileMat(c.azure),
-      gold: makeTileMat(c.gold),
-      violet: makeTileMat(c.violet),
+      jade: makeTileMat('jade', c.jade),
+      azure: makeTileMat('azure', c.azure),
+      gold: makeTileMat('gold', c.gold),
+      violet: makeTileMat('violet', c.violet),
+    };
+    this.hoverTileMaterials = {
+      jade: makeTileMat('jade', c.jade, true),
+      azure: makeTileMat('azure', c.azure, true),
+      gold: makeTileMat('gold', c.gold, true),
+      violet: makeTileMat('violet', c.violet, true),
     };
 
     const makeSealBandMat = (hex: number): THREE.MeshStandardMaterial =>
@@ -983,19 +1069,21 @@ export class ThreeGameRenderer {
     };
 
     this.goldMaterial = new THREE.MeshStandardMaterial({
-      color: 0xe0be6f,
-      metalness: 0.86,
-      roughness: 0.24,
+      color: 0xebc674,
+      metalness: 0.9,
+      roughness: 0.2,
       roughnessMap: this.brushedGoldTex,
-      emissive: 0x3b2a0c,
-      emissiveIntensity: 0.08,
+      emissive: 0x45310d,
+      emissiveIntensity: 0.1,
+      envMapIntensity: 1.28,
     });
 
     this.bronzeMaterial = new THREE.MeshStandardMaterial({
-      color: 0x8e6d3f,
-      metalness: 0.78,
-      roughness: 0.34,
+      color: 0x997542,
+      metalness: 0.82,
+      roughness: 0.3,
       roughnessMap: this.brushedGoldTex,
+      envMapIntensity: 1.12,
     });
 
     this.iceMaterialLayer1 = new THREE.MeshPhysicalMaterial({
@@ -1042,34 +1130,41 @@ export class ThreeGameRenderer {
 
     this.altarStoneMaterial = new THREE.MeshStandardMaterial({
       color: this.activeTheme.altarStoneHex,
-      map: this.porcelainVeinTex,
-      roughness: 0.66,
-      metalness: 0.05,
+      map: this.proceduralTextures.gildedPlinthAlbedo ?? this.porcelainVeinTex,
+      bumpMap: this.proceduralTextures.gildedPlinthBump,
+      bumpScale: 0.016,
+      roughness: 0.56,
+      metalness: 0.08,
+      envMapIntensity: 0.95,
     });
 
     this.altarTrimGoldMaterial = new THREE.MeshStandardMaterial({
-      color: this.activeTheme.id === 'jade' ? 0xc89b4b : this.activeTheme.trimGoldHex,
-      metalness: 0.88,
-      roughness: 0.25,
+      color: this.activeTheme.id === 'jade' ? 0xd4a652 : this.activeTheme.trimGoldHex,
+      metalness: 0.9,
+      roughness: 0.22,
       roughnessMap: this.brushedGoldTex,
-      emissive: 0x3b280a,
-      emissiveIntensity: 0.08,
+      emissive: 0x402c0a,
+      emissiveIntensity: 0.1,
+      envMapIntensity: 1.25,
     });
 
     this.altarCeladonMaterial = new THREE.MeshStandardMaterial({
       color: 0x89aca0,
-      map: this.porcelainVeinTex,
-      roughness: 0.45,
+      map: this.proceduralTextures.gildedPlinthAlbedo ?? this.porcelainVeinTex,
+      roughness: 0.44,
       metalness: 0.06,
     });
 
+    const basinTex = this.proceduralTextures.lacquerBasinAlbedo;
     this.gridBasinMaterial = new THREE.MeshStandardMaterial({
-      color: 0x1e4439,
-      map: this.porcelainVeinTex,
-      roughness: 0.38,
-      metalness: 0.12,
-      emissive: 0x0b1f19,
-      emissiveIntensity: 0.18,
+      color: basinTex ? 0xf2faf6 : 0x1e4439,
+      map: basinTex ?? this.porcelainVeinTex,
+      roughnessMap: this.proceduralTextures.lacquerBasinRoughness,
+      roughness: 0.34,
+      metalness: 0.16,
+      emissive: 0x0a211a,
+      emissiveIntensity: 0.16,
+      envMapIntensity: 0.92,
     });
 
     this.gridInlayGoldMaterial = new THREE.MeshStandardMaterial({
@@ -1658,6 +1753,132 @@ export class ThreeGameRenderer {
     this.hintGroup = group;
   }
 
+  private buildHoverPreviewBeam(scene: THREE.Scene): void {
+    const group = new THREE.Group();
+    group.visible = false;
+
+    const barGeo = new THREE.BoxGeometry(1, 0.022, 0.13);
+    const coreGeo = new THREE.BoxGeometry(1, 0.028, 0.052);
+
+    // Sculpted 3D chevron arrowhead lying flat on XZ pointing along +X
+    const chevShape = new THREE.Shape();
+    chevShape.moveTo(0.24, 0);
+    chevShape.lineTo(-0.14, 0.20);
+    chevShape.lineTo(-0.04, 0);
+    chevShape.lineTo(-0.14, -0.20);
+    chevShape.closePath();
+    const chevronGeo = new THREE.ExtrudeGeometry(chevShape, {
+      depth: 0.024,
+      bevelEnabled: false,
+    });
+    chevronGeo.rotateX(-Math.PI / 2);
+    chevronGeo.translate(0, -0.012, 0);
+
+    const lockRingGeo = new THREE.RingGeometry(0.37, 0.48, 28);
+    lockRingGeo.rotateX(-Math.PI / 2);
+
+    const outerClearMat = new THREE.MeshBasicMaterial({
+      color: 0x38e8a8,
+      transparent: true,
+      opacity: 0.52,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreClearMat = new THREE.MeshBasicMaterial({
+      color: 0xffe07a,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const outerBlockedMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b6b,
+      transparent: true,
+      opacity: 0.56,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreBlockedMat = new THREE.MeshBasicMaterial({
+      color: 0xffb27a,
+      transparent: true,
+      opacity: 0.84,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const chevronClearMat = new THREE.MeshBasicMaterial({
+      color: 0xffe07a,
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const chevronBlockedMat = new THREE.MeshBasicMaterial({
+      color: 0xff7a6b,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const lockRingMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b6b,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    const segments: PreviewBeamSegmentVisual[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const outer = new THREE.Mesh(barGeo, outerClearMat);
+      outer.visible = false;
+      outer.renderOrder = 6;
+      const core = new THREE.Mesh(coreGeo, coreClearMat);
+      core.visible = false;
+      core.renderOrder = 7;
+      group.add(outer, core);
+      segments.push({ outer, core });
+    }
+
+    const chevronGroup = new THREE.Group();
+    chevronGroup.visible = false;
+    const chevronMesh = new THREE.Mesh(chevronGeo, chevronClearMat);
+    chevronMesh.renderOrder = 8;
+    chevronGroup.add(chevronMesh);
+    group.add(chevronGroup);
+
+    const lockRing = new THREE.Mesh(lockRingGeo, lockRingMat);
+    lockRing.visible = false;
+    lockRing.renderOrder = 8;
+    group.add(lockRing);
+
+    scene.add(group);
+    this.hoverPreview = {
+      group,
+      segments,
+      chevronGroup,
+      chevronMesh,
+      lockRing,
+      barGeo,
+      coreGeo,
+      chevronGeo,
+      lockRingGeo,
+      outerClearMat,
+      coreClearMat,
+      outerBlockedMat,
+      coreBlockedMat,
+      chevronClearMat,
+      chevronBlockedMat,
+      lockRingMat,
+      tipBaseX: 0,
+      tipBaseZ: 0,
+      tipDirX: 1,
+      tipDirZ: 0,
+      hasTip: false,
+      isClear: true,
+    };
+  }
+
   private buildBreakthroughEmblem(scene: THREE.Scene): void {
     if (!this.assets || !this.emblemJadeMaterial || !this.goldMaterial) return;
     const mesh = new THREE.Mesh(this.assets.realmEmblem, this.emblemJadeMaterial);
@@ -1711,6 +1932,7 @@ export class ThreeGameRenderer {
       {
         porcelainVeinTex: this.porcelainVeinTex,
         brushedGoldTex: this.brushedGoldTex,
+        cliffRockTex: this.proceduralTextures?.cliffRockTex ?? null,
       },
       this.biomeAnimators,
     );
@@ -1946,8 +2168,13 @@ export class ThreeGameRenderer {
       metrics.cameraDist * Math.sin(pitch),
       Math.cos(yaw) * horiz,
     );
-    const portraitTargetZ = this.currentViewportAspect < 0.75 ? 0.08 : 0.0;
-    this.cameraTarget.set(0, -0.06, portraitTargetZ);
+    const targetZ =
+      this.currentViewportAspect < 0.75
+        ? 0.08
+        : this.currentViewportAspect > 1.2
+          ? 0.06
+          : 0.0;
+    this.cameraTarget.set(0, -0.06, targetZ);
 
     if (immediate || !this.cameraInitialized) {
       this.cameraInitialized = true;
@@ -1992,6 +2219,18 @@ export class ThreeGameRenderer {
     const theme = getThemeById(themeId);
     this.activeTheme = theme;
 
+    const skyPal = getSkyPalette(theme.id);
+    updateSkyTheme(this.skyDome, theme);
+
+    if (this.scene) {
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.setHex(skyPal.horizonHex);
+      }
+      if (this.scene.fog instanceof THREE.Fog) {
+        this.scene.fog.color.setHex(skyPal.fogHex);
+      }
+    }
+
     if (this.skyCtx && this.skyCanvas && this.skyTexture) {
       paintSkyCanvas(
         this.skyCtx,
@@ -2001,10 +2240,6 @@ export class ThreeGameRenderer {
         theme.skyBottomCss,
       );
       this.skyTexture.needsUpdate = true;
-    }
-
-    if (this.scene?.fog instanceof THREE.Fog) {
-      this.scene.fog.color.setHex(theme.fogHex);
     }
 
     if (this.altarStoneMaterial) {
@@ -2031,6 +2266,10 @@ export class ThreeGameRenderer {
 
     for (const c of TILE_COLORS) {
       this.tileMaterials?.[c].color.setHex(theme.tileColors[c]);
+      if (this.hoverTileMaterials?.[c]) {
+        this.hoverTileMaterials[c].color.setHex(theme.tileColors[c]);
+        this.hoverTileMaterials[c].emissive.setHex(theme.tileColors[c]);
+      }
       if (this.sealBandMaterials?.[c]) {
         this.sealBandMaterials[c].color.setHex(theme.tileColors[c]);
         this.sealBandMaterials[c].emissive.setHex(theme.tileColors[c]);
@@ -2109,6 +2348,9 @@ export class ThreeGameRenderer {
     if (this.spiritGuardian) {
       this.spiritGuardian.root.visible = false;
     }
+
+    this.currentBoardState = cloneBoard(board);
+    this.setHoveredTile(null);
 
     if (!this.boardGroup || !this.assets) return;
 
@@ -2739,6 +2981,7 @@ export class ThreeGameRenderer {
     group.add(bodyGroup);
 
     const sealBands: THREE.Mesh[] = [];
+    let baseMesh: THREE.Mesh | null = null;
     let arrowMesh: THREE.Mesh | null = null;
     let spinnerMesh: THREE.Mesh | null = null;
     let iceMesh: THREE.Mesh | null = null;
@@ -2763,7 +3006,7 @@ export class ThreeGameRenderer {
       bodyGroup.add(lowerBand, upperBand);
       sealBands.push(lowerBand, upperBand);
     } else {
-      const baseMesh = new THREE.Mesh(assets.tileBase, this.tileMaterials![tile.color]);
+      baseMesh = new THREE.Mesh(assets.tileBase, this.tileMaterials![tile.color]);
       baseMesh.castShadow = true;
       baseMesh.receiveShadow = true;
       bodyGroup.add(baseMesh);
@@ -2864,6 +3107,8 @@ export class ThreeGameRenderer {
       bossLockSparkTimer: (tile.id * 0.13) % 0.35,
       group,
       bodyGroup,
+      baseMesh,
+      hoverLiftY: 0,
       arrowMesh,
       spinnerMesh,
       iceMesh,
@@ -2937,6 +3182,7 @@ export class ThreeGameRenderer {
 
   /** Sync remaining frost counters & 2-layer vs 1-layer glacier shells without rebuilding the board. */
   syncFrozenCounters(board: BoardState): void {
+    this.currentBoardState = cloneBoard(board);
     for (const tile of board.tiles) {
       const entry = this.tilesById.get(tile.id);
       if (!entry) continue;
@@ -2950,10 +3196,12 @@ export class ThreeGameRenderer {
         }
       }
     }
+    this.refreshHoverPreviewBeam();
   }
 
   /** Sync frozen, armor, countdown, bossLocked, and linkedId silk cords on all remaining live tiles cleanly. */
   syncBoardBadges(board: BoardState): void {
+    this.currentBoardState = cloneBoard(board);
     for (const tile of board.tiles) {
       const entry = this.tilesById.get(tile.id);
       if (!entry || entry.exiting) continue;
@@ -2988,10 +3236,12 @@ export class ThreeGameRenderer {
     }
 
     this.syncLinkCords(board);
+    this.refreshHoverPreviewBeam();
   }
 
   /** Play metallic gold/bronze shard burst + crisp shake on each cracked armored tile and update its 3D armor visual. */
   animateArmorCrack(tileIds: number[], board: BoardState): void {
+    this.currentBoardState = cloneBoard(board);
     if (tileIds.length === 0) return;
 
     this.vfx.triggerHitstop(2);
@@ -3183,6 +3433,15 @@ export class ThreeGameRenderer {
 
     if (this.hintTileId === tileId) {
       this.showHintHighlight(null);
+    }
+
+    if (this.currentBoardState) {
+      this.currentBoardState.tiles = this.currentBoardState.tiles.filter((t) => t.id !== tileId);
+    }
+    if (this.hoveredTileId === tileId) {
+      this.setHoveredTile(null);
+    } else {
+      this.refreshHoverPreviewBeam();
     }
 
     // Detach & dispose any Song Liên Tiễn silk cord connected to the launching tile
@@ -3459,11 +3718,19 @@ export class ThreeGameRenderer {
       this.removeLinkCordsForTile(id, false);
       this.boardGroup?.remove(entry.group);
       this.tilesById.delete(id);
+      if (this.currentBoardState) {
+        this.currentBoardState.tiles = this.currentBoardState.tiles.filter((t) => t.id !== id);
+      }
+      if (this.hoveredTileId === id) {
+        this.setHoveredTile(null);
+      }
     }
+    this.refreshHoverPreviewBeam();
   }
 
   /** Smooth 90-degree CW compass rotation for spinner tiles matching live board state. */
   animateSpinnerRotations(tileIds: number[], board: BoardState): void {
+    this.currentBoardState = cloneBoard(board);
     for (const id of tileIds) {
       const entry = this.tilesById.get(id);
       const updated = board.tiles.find((t) => t.id === id);
@@ -3482,6 +3749,7 @@ export class ThreeGameRenderer {
       entry.spinDuration = 0.20;
       entry.isSpinning = true;
     }
+    this.refreshHoverPreviewBeam();
   }
 
   /** Highlight a target tile with a pulsing golden halo ring (or null to clear). */
@@ -3539,19 +3807,19 @@ export class ThreeGameRenderer {
     if (this.rimLight) {
       if (this.feverModeActive) {
         this.rimLight.color.setHex(0xffdb78);
-        this.rimLight.intensity = 1.12;
+        this.rimLight.intensity = 1.24;
       } else {
-        this.rimLight.color.setHex(0xffe9bf);
-        this.rimLight.intensity = 0.58;
+        this.rimLight.color.setHex(0xffe0a6);
+        this.rimLight.intensity = 0.78;
       }
     }
     if (this.hemiLight) {
       if (this.feverModeActive) {
         this.hemiLight.color.setHex(0xfff7e2);
-        this.hemiLight.intensity = 1.04;
+        this.hemiLight.intensity = 1.0;
       } else {
-        this.hemiLight.color.setHex(0xf6fbf8);
-        this.hemiLight.intensity = 0.92;
+        this.hemiLight.color.setHex(0xf1faf8);
+        this.hemiLight.intensity = 0.86;
       }
     }
   }
@@ -3571,12 +3839,20 @@ export class ThreeGameRenderer {
         this.basaltMaterial.emissiveIntensity = 0;
       }
       if (this.goldMaterial) {
-        this.goldMaterial.emissiveIntensity = 0.08;
+        this.goldMaterial.emissiveIntensity = 0.1;
       }
       for (const entry of this.tilesById.values()) {
         if (!entry.exiting && !entry.isBouncing && !entry.isPopping && !entry.isTapDipping) {
-          entry.bodyGroup.position.y = 0;
+          entry.bodyGroup.position.y = entry.hoverLiftY;
         }
+      }
+    }
+    if (this.hoveredTileId !== null) {
+      const hovered = this.tilesById.get(this.hoveredTileId);
+      if (hovered?.baseMesh && this.tileMaterials && this.hoverTileMaterials) {
+        hovered.baseMesh.material = active
+          ? this.tileMaterials[hovered.color]
+          : this.hoverTileMaterials[hovered.color];
       }
     }
   }
@@ -3622,6 +3898,15 @@ export class ThreeGameRenderer {
 
     if (this.hintTileId === tileId) {
       this.showHintHighlight(null);
+    }
+
+    if (this.currentBoardState) {
+      this.currentBoardState.tiles = this.currentBoardState.tiles.filter((t) => t.id !== tileId);
+    }
+    if (this.hoveredTileId === tileId) {
+      this.setHoveredTile(null);
+    } else {
+      this.refreshHoverPreviewBeam();
     }
 
     // Detach & dispose any Song Liên Tiễn silk cord connected to the launching tile
@@ -3682,6 +3967,12 @@ export class ThreeGameRenderer {
     nextBoard: BoardState,
     skipYawSyncIds?: ReadonlySet<number>,
   ): void {
+    this.currentBoardState = cloneBoard(nextBoard);
+    if (this.hoveredTileId !== null && !nextBoard.tiles.some((t) => t.id === this.hoveredTileId)) {
+      this.setHoveredTile(null);
+    } else {
+      this.refreshHoverPreviewBeam();
+    }
     if (!this.boardGroup || !this.assets) return;
 
     const dimensionsChanged =
@@ -4593,12 +4884,11 @@ export class ThreeGameRenderer {
     };
   }
 
-  private handlePointerDown(event: PointerEvent): void {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (!this.renderer || !this.camera || this.tilesById.size === 0) return;
+  private pickTileIdAtPointer(event: PointerEvent): number | null {
+    if (!this.renderer || !this.camera || this.tilesById.size === 0) return null;
 
     const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    if (rect.width <= 0 || rect.height <= 0) return null;
 
     this.pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -4612,27 +4902,422 @@ export class ThreeGameRenderer {
         candidates.push(entry.group);
       }
     }
-    if (candidates.length === 0) return;
+    if (candidates.length === 0) return null;
 
     const hits = this.raycaster.intersectObjects(candidates, true);
     candidates.length = 0;
-    if (hits.length === 0) return;
+    if (hits.length === 0) return null;
 
     let obj: THREE.Object3D | null = hits[0].object;
     while (obj && obj.userData.tileId === undefined) {
       obj = obj.parent;
     }
+    return typeof obj?.userData.tileId === 'number' ? obj.userData.tileId : null;
+  }
 
-    const tileId = obj?.userData.tileId;
-    if (typeof tileId === 'number') {
-      const tappedEntry = this.tilesById.get(tileId);
-      if (tappedEntry && !tappedEntry.exiting) {
-        tappedEntry.isTapDipping = true;
-        tappedEntry.tapDipElapsed = 0;
+  private handlePointerDown(event: PointerEvent): void {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const tileId = this.pickTileIdAtPointer(event);
+    if (tileId === null) return;
+
+    const tappedEntry = this.tilesById.get(tileId);
+    if (tappedEntry && !tappedEntry.exiting) {
+      tappedEntry.isTapDipping = true;
+      tappedEntry.tapDipElapsed = 0;
+    }
+    for (const handler of this.tapHandlers) {
+      handler(tileId);
+    }
+  }
+
+  private handlePointerMove(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return;
+    const nextHoverId = this.pickTileIdAtPointer(event);
+    if (this.renderer?.domElement?.style) {
+      this.renderer.domElement.style.cursor = nextHoverId !== null ? 'pointer' : 'default';
+    }
+    if (nextHoverId !== this.hoveredTileId) {
+      this.setHoveredTile(nextHoverId);
+    }
+  }
+
+  private handlePointerLeave(): void {
+    if (this.renderer?.domElement?.style) {
+      this.renderer.domElement.style.cursor = 'default';
+    }
+    if (this.hoveredTileId !== null) {
+      this.setHoveredTile(null);
+    }
+  }
+
+  private setHoveredTile(nextId: number | null): void {
+    const prevId = this.hoveredTileId;
+    if (prevId !== null && prevId !== nextId) {
+      const prevEntry = this.tilesById.get(prevId);
+      if (prevEntry?.baseMesh && this.tileMaterials) {
+        prevEntry.baseMesh.material = this.tileMaterials[prevEntry.color];
       }
-      for (const handler of this.tapHandlers) {
-        handler(tileId);
+    }
+
+    this.hoveredTileId = nextId;
+
+    if (nextId !== null && !this.hammerModeActive) {
+      const nextEntry = this.tilesById.get(nextId);
+      if (nextEntry && !nextEntry.exiting && nextEntry.baseMesh && this.hoverTileMaterials) {
+        nextEntry.baseMesh.material = this.hoverTileMaterials[nextEntry.color];
       }
+    }
+
+    this.refreshHoverPreviewBeam();
+  }
+
+  private isTileIndividuallyClearable(
+    board: BoardState,
+    tile: TileState,
+    occupied: ReadonlySet<number>,
+  ): boolean {
+    if (
+      tile.kind !== 'arrow' ||
+      tile.frozen > 0 ||
+      (tile.armor ?? 0) > 0 ||
+      tile.bossLocked ||
+      tile.dir === null
+    ) {
+      return false;
+    }
+    const dirDelta: Record<Direction, readonly [number, number]> = {
+      up: [-1, 0],
+      down: [1, 0],
+      left: [0, -1],
+      right: [0, 1],
+    };
+    const dirIdx: Record<Direction, number> = { up: 0, right: 1, down: 2, left: 3 };
+    let dir: Direction = tile.dir;
+    let [dr, dc] = dirDelta[dir];
+    let r = tile.row + dr;
+    let c = tile.col + dc;
+    const portals = board.portals;
+    const mirrors = board.mirrors;
+    const visitedPortals = portals && portals.length > 0 ? new Set<number>() : null;
+    const visitedStates = mirrors && mirrors.length > 0 ? new Set<number>() : null;
+
+    while (r >= 0 && r < board.rows && c >= 0 && c < board.cols) {
+      const cellIdx = r * board.cols + c;
+      if (visitedStates) {
+        const key = (cellIdx << 2) | dirIdx[dir];
+        if (visitedStates.has(key)) return false;
+        visitedStates.add(key);
+      }
+      if (occupied.has(cellIdx)) return false;
+
+      if (mirrors) {
+        const mirror = mirrors.find((m) => m.row === r && m.col === c);
+        if (mirror) {
+          dir = reflectDirection(dir, mirror.kind);
+          [dr, dc] = dirDelta[dir];
+        }
+      }
+      if (visitedPortals && portals) {
+        for (const p of portals) {
+          if (visitedPortals.has(p.id)) continue;
+          if (p.a.row === r && p.a.col === c) {
+            visitedPortals.add(p.id);
+            r = p.b.row;
+            c = p.b.col;
+            visitedStates?.clear();
+            if (occupied.has(r * board.cols + c)) return false;
+            break;
+          }
+          if (p.b.row === r && p.b.col === c) {
+            visitedPortals.add(p.id);
+            r = p.a.row;
+            c = p.a.col;
+            visitedStates?.clear();
+            if (occupied.has(r * board.cols + c)) return false;
+            break;
+          }
+        }
+      }
+      r += dr;
+      c += dc;
+    }
+    return true;
+  }
+
+  private refreshHoverPreviewBeam(): void {
+    const rig = this.hoverPreview;
+    if (!rig) return;
+
+    if (this.hoveredTileId === null || !this.currentBoardState) {
+      rig.group.visible = false;
+      return;
+    }
+
+    const entry = this.tilesById.get(this.hoveredTileId);
+    const board = this.currentBoardState;
+    const tile = board.tiles.find((t) => t.id === this.hoveredTileId);
+    if (!entry || entry.exiting || !tile) {
+      rig.group.visible = false;
+      return;
+    }
+
+    // Reset all pooled segment meshes before positioning active ones
+    for (const seg of rig.segments) {
+      seg.outer.visible = false;
+      seg.core.visible = false;
+    }
+    rig.chevronGroup.visible = false;
+    rig.lockRing.visible = false;
+    rig.hasTip = false;
+
+    const beamY = TILE_TOP_Y + 0.045;
+    const isLocked =
+      tile.kind !== 'arrow' ||
+      tile.frozen > 0 ||
+      (tile.armor ?? 0) > 0 ||
+      Boolean(tile.bossLocked) ||
+      tile.dir === null;
+
+    if (isLocked) {
+      rig.isClear = false;
+      rig.lockRing.position.set(entry.baseX, beamY, entry.baseZ);
+      rig.lockRing.scale.setScalar(1.0);
+      rig.lockRing.visible = true;
+      rig.group.visible = true;
+      return;
+    }
+
+    // Build occupancy set excluding any tiles already mid-exit
+    const occupied = new Set<number>();
+    for (const t of board.tiles) {
+      const vis = this.tilesById.get(t.id);
+      if (vis && vis.exiting) continue;
+      if (t.row >= 0 && t.row < board.rows && t.col >= 0 && t.col < board.cols) {
+        occupied.add(t.row * board.cols + t.col);
+      }
+    }
+
+    const dirDelta: Record<Direction, readonly [number, number]> = {
+      up: [-1, 0],
+      down: [1, 0],
+      left: [0, -1],
+      right: [0, 1],
+    };
+    const dirIdx: Record<Direction, number> = { up: 0, right: 1, down: 2, left: 3 };
+
+    let dir: Direction = tile.dir!;
+    let [dr, dc] = dirDelta[dir];
+    let r = tile.row + dr;
+    let c = tile.col + dc;
+    const portals = board.portals;
+    const mirrors = board.mirrors;
+    const visitedPortals = portals && portals.length > 0 ? new Set<number>() : null;
+    const visitedStates = mirrors && mirrors.length > 0 ? new Set<number>() : null;
+
+    const segmentsData: Array<{ ax: number; az: number; bx: number; bz: number }> = [];
+    let segStartX = entry.baseX + dc * 0.34;
+    let segStartZ = entry.baseZ + dr * 0.34;
+    let blocked = false;
+    let blockImpactX = entry.baseX;
+    let blockImpactZ = entry.baseZ;
+
+    while (r >= 0 && r < board.rows && c >= 0 && c < board.cols) {
+      const cellIdx = r * board.cols + c;
+      if (visitedStates) {
+        const key = (cellIdx << 2) | dirIdx[dir];
+        if (visitedStates.has(key)) {
+          blocked = true;
+          const pt = boardToWorld(r, c, board.rows, board.cols);
+          segmentsData.push({ ax: segStartX, az: segStartZ, bx: pt.x, bz: pt.z });
+          blockImpactX = pt.x;
+          blockImpactZ = pt.z;
+          break;
+        }
+        visitedStates.add(key);
+      }
+
+      if (occupied.has(cellIdx)) {
+        blocked = true;
+        const blockerPt = boardToWorld(r, c, board.rows, board.cols);
+        const stopX = blockerPt.x - dc * 0.44;
+        const stopZ = blockerPt.z - dr * 0.44;
+        segmentsData.push({ ax: segStartX, az: segStartZ, bx: stopX, bz: stopZ });
+        blockImpactX = blockerPt.x;
+        blockImpactZ = blockerPt.z;
+        break;
+      }
+
+      if (mirrors) {
+        const mirror = mirrors.find((m) => m.row === r && m.col === c);
+        if (mirror) {
+          const mp = boardToWorld(r, c, board.rows, board.cols);
+          segmentsData.push({ ax: segStartX, az: segStartZ, bx: mp.x, bz: mp.z });
+          dir = reflectDirection(dir, mirror.kind);
+          [dr, dc] = dirDelta[dir];
+          segStartX = mp.x;
+          segStartZ = mp.z;
+        }
+      }
+
+      if (visitedPortals && portals) {
+        let warped = false;
+        for (const p of portals) {
+          if (visitedPortals.has(p.id)) continue;
+          let destRow = -1;
+          let destCol = -1;
+          if (p.a.row === r && p.a.col === c) {
+            destRow = p.b.row;
+            destCol = p.b.col;
+          } else if (p.b.row === r && p.b.col === c) {
+            destRow = p.a.row;
+            destCol = p.a.col;
+          }
+          if (destRow >= 0) {
+            visitedPortals.add(p.id);
+            const enterPt = boardToWorld(r, c, board.rows, board.cols);
+            segmentsData.push({ ax: segStartX, az: segStartZ, bx: enterPt.x, bz: enterPt.z });
+            r = destRow;
+            c = destCol;
+            visitedStates?.clear();
+            const exitPt = boardToWorld(r, c, board.rows, board.cols);
+            if (occupied.has(r * board.cols + c)) {
+              blocked = true;
+              blockImpactX = exitPt.x;
+              blockImpactZ = exitPt.z;
+            } else {
+              segStartX = exitPt.x;
+              segStartZ = exitPt.z;
+            }
+            warped = true;
+            break;
+          }
+        }
+        if (warped && blocked) break;
+      }
+
+      r += dr;
+      c += dc;
+    }
+
+    if (!blocked) {
+      // Extend cleanly off the board edge along final exit direction
+      const exitCellPt = boardToWorld(r, c, board.rows, board.cols);
+      const endX = exitCellPt.x + dc * 0.45;
+      const endZ = exitCellPt.z + dr * 0.45;
+      segmentsData.push({ ax: segStartX, az: segStartZ, bx: endX, bz: endZ });
+    }
+
+    // Check linked twin partner clearability so preview reflects true move legality
+    let isClear = !blocked;
+    if (isClear && tile.linkedId != null) {
+      const partner = board.tiles.find((t) => t.id === tile.linkedId);
+      if (partner && !this.isTileIndividuallyClearable(board, partner, occupied)) {
+        isClear = false;
+        blockImpactX = entry.baseX;
+        blockImpactZ = entry.baseZ;
+      }
+    }
+
+    rig.isClear = isClear;
+    const outerMat = isClear ? rig.outerClearMat : rig.outerBlockedMat;
+    const coreMat = isClear ? rig.coreClearMat : rig.coreBlockedMat;
+
+    const segCount = Math.min(rig.segments.length, segmentsData.length);
+    for (let i = 0; i < segCount; i += 1) {
+      const sd = segmentsData[i];
+      const dx = sd.bx - sd.ax;
+      const dz = sd.bz - sd.az;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.04) continue;
+
+      const angle = Math.atan2(-dz, dx);
+      const mx = (sd.ax + sd.bx) * 0.5;
+      const mz = (sd.az + sd.bz) * 0.5;
+
+      const segVis = rig.segments[i];
+      segVis.outer.material = outerMat;
+      segVis.outer.position.set(mx, beamY, mz);
+      segVis.outer.rotation.set(0, angle, 0);
+      segVis.outer.scale.set(len, 1, 1);
+      segVis.outer.visible = true;
+
+      segVis.core.material = coreMat;
+      segVis.core.position.set(mx, beamY + 0.008, mz);
+      segVis.core.rotation.set(0, angle, 0);
+      segVis.core.scale.set(len, 1, 1);
+      segVis.core.visible = true;
+    }
+
+    if (segCount > 0) {
+      const lastSeg = segmentsData[segCount - 1];
+      const dx = lastSeg.bx - lastSeg.ax;
+      const dz = lastSeg.bz - lastSeg.az;
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = dx / len;
+      const nz = dz / len;
+
+      rig.tipBaseX = lastSeg.bx;
+      rig.tipBaseZ = lastSeg.bz;
+      rig.tipDirX = nx;
+      rig.tipDirZ = nz;
+      rig.hasTip = true;
+
+      rig.chevronMesh.material = isClear ? rig.chevronClearMat : rig.chevronBlockedMat;
+      rig.chevronGroup.position.set(lastSeg.bx, beamY + 0.012, lastSeg.bz);
+      rig.chevronGroup.rotation.set(0, Math.atan2(-nz, nx), 0);
+      rig.chevronGroup.visible = true;
+    }
+
+    if (!isClear) {
+      rig.lockRing.position.set(blockImpactX, beamY + 0.006, blockImpactZ);
+      rig.lockRing.scale.setScalar(0.95);
+      rig.lockRing.visible = true;
+    }
+
+    rig.group.visible = true;
+  }
+
+  private updateHoverPreview(): void {
+    // Subtle breathing emissive pulse on hovered tile material
+    if (this.hoveredTileId !== null && this.hoverTileMaterials && !this.hammerModeActive) {
+      const entry = this.tilesById.get(this.hoveredTileId);
+      if (entry && !entry.exiting) {
+        const hoverMat = this.hoverTileMaterials[entry.color];
+        hoverMat.emissiveIntensity = 0.28 + 0.12 * Math.sin(this.elapsedSec * 5.2);
+      }
+    }
+
+    const rig = this.hoverPreview;
+    if (!rig || !rig.group.visible) return;
+
+    const flow = 0.5 + 0.5 * Math.sin(this.elapsedSec * 6.4);
+    const pulse = 0.5 + 0.5 * Math.sin(this.elapsedSec * 4.2);
+
+    if (rig.isClear) {
+      rig.outerClearMat.opacity = 0.42 + flow * 0.22;
+      rig.coreClearMat.opacity = 0.78 + pulse * 0.2;
+      rig.chevronClearMat.opacity = 0.85 + flow * 0.15;
+    } else {
+      rig.outerBlockedMat.opacity = 0.44 + flow * 0.24;
+      rig.coreBlockedMat.opacity = 0.72 + pulse * 0.22;
+      rig.chevronBlockedMat.opacity = 0.8 + flow * 0.18;
+      rig.lockRingMat.opacity = 0.58 + flow * 0.3;
+    }
+
+    if (rig.hasTip && rig.chevronGroup.visible) {
+      const glide = rig.isClear
+        ? ((this.elapsedSec * 1.4) % 1) * 0.22 - 0.06
+        : Math.sin(this.elapsedSec * 7.0) * 0.04;
+      rig.chevronGroup.position.x = rig.tipBaseX + rig.tipDirX * glide;
+      rig.chevronGroup.position.z = rig.tipBaseZ + rig.tipDirZ * glide;
+      const chevScale = rig.isClear ? 1.0 + pulse * 0.12 : 0.9 + pulse * 0.08;
+      rig.chevronGroup.scale.setScalar(chevScale);
+    }
+
+    if (rig.lockRing.visible) {
+      const ringScale = 0.94 + pulse * 0.1;
+      rig.lockRing.scale.setScalar(ringScale);
+      rig.lockRing.rotation.y = this.elapsedSec * 1.8;
     }
   }
 
@@ -4737,6 +5422,7 @@ export class ThreeGameRenderer {
       }
 
       this.updateHammerHighlight();
+      this.updateHoverPreview();
       this.updateHintPulse();
       this.syncPooledVfxToScene();
       this.applyCameraShake(dt);
@@ -4922,6 +5608,21 @@ export class ThreeGameRenderer {
           entry.isClinking = false;
           entry.bodyGroup.rotation.set(0, 0, 0);
         }
+      }
+
+      // 4b. Smooth desktop hover Y-lift (+0.13 with exponential damping)
+      if (!entry.exiting) {
+        const targetLift = entry.id === this.hoveredTileId ? 0.13 : 0;
+        const liftDamp = 1 - Math.exp(-dt * 16);
+        entry.hoverLiftY += (targetLift - entry.hoverLiftY) * liftDamp;
+        if (Math.abs(entry.hoverLiftY) < 0.0005 && targetLift === 0) {
+          entry.hoverLiftY = 0;
+        }
+        if (!entry.isPopping && !entry.isBouncing && !entry.isTapDipping) {
+          entry.bodyGroup.position.y = entry.hoverLiftY;
+        }
+        const shadowBoost = 1 + entry.hoverLiftY * 0.55;
+        entry.shadowMesh.scale.setScalar(shadowBoost);
       }
 
       // 5. Exit flight: 24ms snappy Anticipation squash -> Twin Portal warp, bent mirror polyline, or straight glide
@@ -5299,7 +6000,7 @@ export class ThreeGameRenderer {
     }
     for (const entry of this.tilesById.values()) {
       if (!entry.exiting && !entry.isBouncing && !entry.isPopping && !entry.isTapDipping) {
-        entry.bodyGroup.position.y = 0.014 + pulse * 0.02;
+        entry.bodyGroup.position.y = 0.014 + pulse * 0.02 + entry.hoverLiftY;
       }
     }
   }
@@ -5319,6 +6020,11 @@ export class ThreeGameRenderer {
   }
 
   private updateBackdropAndAmbient(dt: number): void {
+    if (this.skyDome) {
+      this.skyDome.uniforms.uTime.value = this.elapsedSec;
+      this.skyDome.mesh.position.copy(this.cameraCurrentPos);
+    }
+
     for (const c of this.clouds) {
       c.group.position.x += c.speed * dt;
       if (c.group.position.x > c.wrapSpan) {
@@ -5730,8 +6436,37 @@ export class ThreeGameRenderer {
 
     if (this.renderer) {
       this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
+      this.renderer.domElement.removeEventListener('pointermove', this.onPointerMoveBound);
+      this.renderer.domElement.removeEventListener('pointerleave', this.onPointerLeaveBound);
+      if (this.renderer.domElement.style) {
+        this.renderer.domElement.style.cursor = 'default';
+      }
       this.renderer.domElement.remove();
     }
+
+    this.currentBoardState = null;
+    this.hoveredTileId = null;
+
+    if (this.hoverPreview) {
+      this.hoverPreview.barGeo.dispose();
+      this.hoverPreview.coreGeo.dispose();
+      this.hoverPreview.chevronGeo.dispose();
+      this.hoverPreview.lockRingGeo.dispose();
+      this.hoverPreview.outerClearMat.dispose();
+      this.hoverPreview.coreClearMat.dispose();
+      this.hoverPreview.outerBlockedMat.dispose();
+      this.hoverPreview.coreBlockedMat.dispose();
+      this.hoverPreview.chevronClearMat.dispose();
+      this.hoverPreview.chevronBlockedMat.dispose();
+      this.hoverPreview.lockRingMat.dispose();
+      this.hoverPreview = null;
+    }
+
+    this.skyDome?.dispose();
+    this.skyDome = null;
+
+    this.proceduralTextures?.dispose();
+    this.proceduralTextures = null;
 
     this.tapHandlers.clear();
     this.tilesById.clear();
@@ -5878,11 +6613,13 @@ export class ThreeGameRenderer {
 
     for (const c of TILE_COLORS) {
       this.tileMaterials?.[c].dispose();
+      this.hoverTileMaterials?.[c].dispose();
       this.sealBandMaterials?.[c].dispose();
       this.keyAccentMaterials?.[c].dispose();
       this.portalDiscMaterials?.[c].dispose();
       this.portalVortexMaterials?.[c].dispose();
     }
+    this.hoverTileMaterials = null;
 
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;

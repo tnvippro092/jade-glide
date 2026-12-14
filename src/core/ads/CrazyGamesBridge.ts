@@ -1,5 +1,7 @@
 /**
  * Safe CrazyGames SDK v3 bridge for HTML5 web portal builds.
+ * Supports init, loadingStart/Stop, gameplayStart/Stop, happytime, midgame/rewarded ads,
+ * and site-wide settings muteAudio sync.
  * Completely dormant (zero-cost no-op) on Android/Capacitor, local tests, and non-CrazyGames hosts.
  */
 
@@ -9,15 +11,25 @@ export interface CrazyGamesAdCallbacks {
   adError?: (error: unknown) => void;
 }
 
+export interface CrazyGamesGameSettings {
+  muteAudio?: boolean;
+  disableChat?: boolean;
+}
+
 export interface CrazyGamesSdkV3 {
   init: () => Promise<void>;
   ad?: {
     requestAd: (type: 'midgame' | 'rewarded', callbacks?: CrazyGamesAdCallbacks) => void;
   };
   game?: {
+    loadingStart?: () => void;
+    loadingStop?: () => void;
     gameplayStart?: () => void;
     gameplayStop?: () => void;
     happytime?: () => void;
+    settings?: CrazyGamesGameSettings;
+    addSettingsChangeListener?: (listener: (settings: CrazyGamesGameSettings) => void) => void;
+    removeSettingsChangeListener?: (listener: (settings: CrazyGamesGameSettings) => void) => void;
   };
 }
 
@@ -39,13 +51,35 @@ class CrazyGamesBridgeImpl {
   private initialized = false;
   private initPromise: Promise<void> | null = null;
   private gameplayActive = false;
+  private loadingStarted = false;
+  private siteMuted = false;
+  private adMuted = false;
+  private muteHandler?: (muted: boolean) => void;
+  private settingsListenerBound = false;
 
   /** Returns true only when the CrazyGames SDK v3 script is loaded on window. */
   isAvailable(): boolean {
     return getSdk() !== null;
   }
 
-  /** Initialize CrazyGames SDK v3 safely (idempotent). */
+  /** Whether CrazyGames site-wide settings or an active ad currently requests muted audio. */
+  isAudioMutedByPortal(): boolean {
+    return this.siteMuted || this.adMuted;
+  }
+
+  /** Register audio mute callback synced with both ads and CrazyGames settings.muteAudio. */
+  setMuteHandler(handler?: (muted: boolean) => void): void {
+    this.muteHandler = handler;
+    if (handler && this.isAudioMutedByPortal()) {
+      handler(true);
+    }
+  }
+
+  private emitMuteState(): void {
+    this.muteHandler?.(this.siteMuted || this.adMuted);
+  }
+
+  /** Initialize CrazyGames SDK v3 safely (idempotent) and bind muteAudio settings listener. */
   async init(): Promise<void> {
     const sdk = getSdk();
     if (!sdk || this.initialized) {
@@ -55,12 +89,62 @@ class CrazyGamesBridgeImpl {
       this.initPromise = Promise.resolve(sdk.init())
         .then(() => {
           this.initialized = true;
+          this.bindSettingsListener(sdk);
         })
         .catch(() => {
           this.initPromise = null;
         });
     }
     await this.initPromise;
+  }
+
+  private bindSettingsListener(sdk: CrazyGamesSdkV3): void {
+    if (this.settingsListenerBound) {
+      return;
+    }
+    this.settingsListenerBound = true;
+    try {
+      if (typeof sdk.game?.settings?.muteAudio === 'boolean') {
+        this.siteMuted = sdk.game.settings.muteAudio;
+        this.emitMuteState();
+      }
+      sdk.game?.addSettingsChangeListener?.((newSettings) => {
+        if (typeof newSettings?.muteAudio === 'boolean') {
+          this.siteMuted = newSettings.muteAudio;
+          this.emitMuteState();
+        }
+      });
+    } catch {
+      // Non-fatal SDK settings query failure.
+    }
+  }
+
+  /** Signal CrazyGames that initial asset loading has started. */
+  loadingStart(): void {
+    const sdk = getSdk();
+    if (!sdk || !this.initialized || this.loadingStarted) {
+      return;
+    }
+    this.loadingStarted = true;
+    try {
+      sdk.game?.loadingStart?.();
+    } catch {
+      // Non-fatal.
+    }
+  }
+
+  /** Signal CrazyGames that initial loading is complete and the game is interactive. */
+  loadingStop(): void {
+    const sdk = getSdk();
+    if (!sdk || !this.initialized || !this.loadingStarted) {
+      return;
+    }
+    this.loadingStarted = false;
+    try {
+      sdk.game?.loadingStop?.();
+    } catch {
+      // Non-fatal.
+    }
   }
 
   /** Keep CrazyGames gameplayStart/gameplayStop events strictly paired without duplicates. */
@@ -116,7 +200,9 @@ class CrazyGamesBridgeImpl {
           return;
         }
         settled = true;
-        onMuteChange?.(false);
+        this.adMuted = false;
+        this.emitMuteState();
+        onMuteChange?.(this.siteMuted);
         if (wasPlaying) {
           this.setGameplayActive(true);
         }
@@ -126,6 +212,8 @@ class CrazyGamesBridgeImpl {
       try {
         sdk.ad!.requestAd(type, {
           adStarted: () => {
+            this.adMuted = true;
+            this.emitMuteState();
             onMuteChange?.(true);
           },
           adFinished: () => {

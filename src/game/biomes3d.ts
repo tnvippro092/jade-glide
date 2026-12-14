@@ -6,6 +6,7 @@ export type BiomeAnimator = (dt: number, elapsedSec: number) => void;
 export interface BiomeSharedTextures {
   porcelainVeinTex: THREE.Texture | null;
   brushedGoldTex: THREE.Texture | null;
+  cliffRockTex?: THREE.Texture | null;
 }
 
 export interface SpiritGuardianMaterialEntry {
@@ -45,25 +46,76 @@ function createRockyCrag(
   mossMat?: THREE.Material,
 ): THREE.Group {
   const g = new THREE.Group();
-  const topGeo = new THREE.CylinderGeometry(radius, radius * 0.72, height * 0.45, 7);
-  const top = new THREE.Mesh(topGeo, rockMat);
-  top.position.y = -height * 0.225;
-  top.castShadow = true;
-  top.receiveShadow = true;
-  g.add(top);
 
-  const taperGeo = new THREE.ConeGeometry(radius * 0.72, height * 0.75, 7);
+  // Sculpted upper terraced cliff plateau (multi-tier karst overhang)
+  const upperBandGeo = new THREE.CylinderGeometry(radius * 1.02, radius * 0.84, height * 0.24, 9);
+  const upperBand = new THREE.Mesh(upperBandGeo, rockMat);
+  upperBand.position.y = -height * 0.12;
+  upperBand.rotation.y = 0.28;
+  upperBand.castShadow = true;
+  upperBand.receiveShadow = true;
+  g.add(upperBand);
+
+  // Mid recessed stratified rock ledge
+  const midBandGeo = new THREE.CylinderGeometry(radius * 0.82, radius * 0.56, height * 0.34, 8);
+  const midBand = new THREE.Mesh(midBandGeo, rockMat);
+  midBand.position.set(radius * 0.04, -height * 0.4, -radius * 0.03);
+  midBand.rotation.y = 0.72;
+  midBand.castShadow = true;
+  midBand.receiveShadow = true;
+  g.add(midBand);
+
+  // Tapered fluted floating rock under-spire
+  const taperGeo = new THREE.ConeGeometry(radius * 0.58, height * 0.74, 7);
   taperGeo.rotateX(Math.PI);
   const taper = new THREE.Mesh(taperGeo, rockMat);
-  taper.position.y = -height * 0.8;
+  taper.position.y = -height * 0.86;
+  taper.rotation.y = 0.42;
   g.add(taper);
 
+  // Asymmetric sculpted cliff buttress spurs & hanging stalactite shards
+  const spurGeo = new THREE.ConeGeometry(radius * 0.34, height * 0.56, 6);
+  spurGeo.rotateX(Math.PI);
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i / 3) * Math.PI * 2 + 0.55;
+    const spur = new THREE.Mesh(spurGeo, rockMat);
+    spur.position.set(
+      Math.cos(a) * radius * 0.58,
+      -height * (0.44 + (i % 2) * 0.14),
+      Math.sin(a) * radius * 0.58,
+    );
+    spur.scale.set(0.85 + (i % 2) * 0.25, 0.78 + i * 0.16, 0.85);
+    spur.rotation.y = a;
+    g.add(spur);
+  }
+
+  // Secondary stepped rock shelf protruding slightly on one side
+  const shelfGeo = new THREE.CylinderGeometry(radius * 0.48, radius * 0.32, height * 0.26, 7);
+  const shelf = new THREE.Mesh(shelfGeo, rockMat);
+  shelf.position.set(radius * 0.56, -height * 0.24, radius * 0.24);
+  shelf.receiveShadow = true;
+  g.add(shelf);
+
   if (mossMat) {
-    const capGeo = new THREE.CylinderGeometry(radius * 0.96, radius * 1.01, 0.14, 7);
+    // Lush two-tier mossy jade top cap with soft terraced contour
+    const capGeo = new THREE.CylinderGeometry(radius * 0.98, radius * 1.06, 0.15, 9);
     const cap = new THREE.Mesh(capGeo, mossMat);
-    cap.position.y = 0.04;
+    cap.position.y = 0.05;
+    cap.rotation.y = 0.28;
     cap.receiveShadow = true;
     g.add(cap);
+
+    const innerMoundGeo = new THREE.CylinderGeometry(radius * 0.74, radius * 0.86, 0.12, 9);
+    const innerMound = new THREE.Mesh(innerMoundGeo, mossMat);
+    innerMound.position.set(-radius * 0.06, 0.15, -radius * 0.04);
+    innerMound.receiveShadow = true;
+    g.add(innerMound);
+
+    const shelfCapGeo = new THREE.CylinderGeometry(radius * 0.45, radius * 0.5, 0.09, 7);
+    const shelfCap = new THREE.Mesh(shelfCapGeo, mossMat);
+    shelfCap.position.set(radius * 0.56, -height * 0.1, radius * 0.24);
+    shelfCap.receiveShadow = true;
+    g.add(shelfCap);
   }
   return g;
 }
@@ -75,21 +127,52 @@ function createCurvedEavesRoof(
   goldMat: THREE.Material,
 ): THREE.Group {
   const g = new THREE.Group();
-  const lowerSkirt = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.54, radius, height * 0.58, 8), roofMat);
-  lowerSkirt.position.y = height * 0.29;
+
+  // Wide flared upturned lower eaves skirt
+  const flareRim = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.86, radius * 1.08, height * 0.24, 8),
+    roofMat,
+  );
+  flareRim.position.y = height * 0.12;
+  flareRim.rotation.y = Math.PI / 8;
+  flareRim.castShadow = true;
+  g.add(flareRim);
+
+  // Mid sweeping concave roof slope
+  const lowerSkirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.48, radius * 0.88, height * 0.42, 8),
+    roofMat,
+  );
+  lowerSkirt.position.y = height * 0.42;
   lowerSkirt.rotation.y = Math.PI / 8;
   lowerSkirt.castShadow = true;
   g.add(lowerSkirt);
 
-  const upperCone = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.62, height * 0.62, 8), roofMat);
-  upperCone.position.y = height * 0.74;
+  // Steep upper pagoda crown cone
+  const upperCone = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.52, height * 0.58, 8), roofMat);
+  upperCone.position.y = height * 0.82;
   upperCone.rotation.y = Math.PI / 8;
   upperCone.castShadow = true;
   g.add(upperCone);
 
+  // Gilded ridge trim collar & upturned corner accents
+  const goldTrim = new THREE.Mesh(
+    new THREE.TorusGeometry(radius * 0.96, radius * 0.025, 6, 8),
+    goldMat,
+  );
+  goldTrim.rotation.x = Math.PI / 2;
+  goldTrim.rotation.z = Math.PI / 8;
+  goldTrim.position.y = height * 0.04;
+  g.add(goldTrim);
+
+  // Sculpted golden lotus finial spire
+  const finialBase = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.09, radius * 0.14, height * 0.16, 8), goldMat);
+  finialBase.position.y = height * 1.1;
+  g.add(finialBase);
+
   const finial = new THREE.Mesh(new THREE.OctahedronGeometry(radius * 0.11, 0), goldMat);
-  finial.position.y = height * 1.1;
-  finial.scale.set(0.8, 1.5, 0.8);
+  finial.position.y = height * 1.24;
+  finial.scale.set(0.75, 1.65, 0.75);
   g.add(finial);
   return g;
 }
@@ -100,35 +183,71 @@ function createPagoda(
   roofMat: THREE.Material,
   goldMat: THREE.Material,
   scale = 1,
+  lanternGlowMat?: THREE.Material,
 ): THREE.Group {
   const pagoda = new THREE.Group();
   pagoda.scale.setScalar(scale);
 
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.04, 0.34, 8), stoneMat);
-  plinth.position.y = 0.17;
-  plinth.rotation.y = Math.PI / 8;
-  plinth.castShadow = true;
-  plinth.receiveShadow = true;
-  pagoda.add(plinth);
+  const glowMat =
+    lanternGlowMat ??
+    makeMat({
+      color: 0xffebb0,
+      emissive: 0xffb845,
+      emissiveIntensity: 1.45,
+      roughness: 0.2,
+    });
 
-  const firstBody = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.74, 8), wallMat);
-  firstBody.position.y = 0.71;
-  firstBody.rotation.y = Math.PI / 8;
-  firstBody.castShadow = true;
-  pagoda.add(firstBody);
+  // Stepped carved octagonal stone plinth + golden terrace trim
+  const lowerPlinth = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.16, 0.22, 8), stoneMat);
+  lowerPlinth.position.y = 0.11;
+  lowerPlinth.rotation.y = Math.PI / 8;
+  lowerPlinth.castShadow = true;
+  lowerPlinth.receiveShadow = true;
+  pagoda.add(lowerPlinth);
 
-  const firstRoof = createCurvedEavesRoof(1.16, 0.52, roofMat, goldMat);
-  firstRoof.position.y = 1.06;
+  const upperPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.96, 0.18, 8), stoneMat);
+  upperPlinth.position.y = 0.30;
+  upperPlinth.rotation.y = Math.PI / 8;
+  upperPlinth.castShadow = true;
+  upperPlinth.receiveShadow = true;
+  pagoda.add(upperPlinth);
+
+  // First floor: glowing golden inner lantern core surrounded by 8 slender pillars
+  const firstCore = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.72, 8), glowMat);
+  firstCore.position.y = 0.76;
+  firstCore.rotation.y = Math.PI / 8;
+  pagoda.add(firstCore);
+
+  const pillarGeo1 = new THREE.CylinderGeometry(0.048, 0.056, 0.76, 6);
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const pillar = new THREE.Mesh(pillarGeo1, wallMat);
+    pillar.position.set(Math.cos(a) * 0.68, 0.76, Math.sin(a) * 0.68);
+    pillar.castShadow = true;
+    pagoda.add(pillar);
+  }
+
+  const firstRoof = createCurvedEavesRoof(1.22, 0.54, roofMat, goldMat);
+  firstRoof.position.y = 1.12;
   pagoda.add(firstRoof);
 
-  const secondBody = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.54, 0.56, 8), wallMat);
-  secondBody.position.y = 1.62;
-  secondBody.rotation.y = Math.PI / 8;
-  secondBody.castShadow = true;
-  pagoda.add(secondBody);
+  // Second floor: elevated warm glowing sanctuary chamber + 6 pillars
+  const secondCore = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.54, 8), glowMat);
+  secondCore.position.y = 1.72;
+  secondCore.rotation.y = Math.PI / 8;
+  pagoda.add(secondCore);
 
-  const secondRoof = createCurvedEavesRoof(0.92, 0.56, roofMat, goldMat);
-  secondRoof.position.y = 1.88;
+  const pillarGeo2 = new THREE.CylinderGeometry(0.038, 0.044, 0.56, 6);
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2;
+    const pillar = new THREE.Mesh(pillarGeo2, wallMat);
+    pillar.position.set(Math.cos(a) * 0.50, 1.72, Math.sin(a) * 0.50);
+    pillar.castShadow = true;
+    pagoda.add(pillar);
+  }
+
+  const secondRoof = createCurvedEavesRoof(0.94, 0.56, roofMat, goldMat);
+  secondRoof.position.y = 1.98;
   pagoda.add(secondRoof);
 
   return pagoda;
@@ -201,45 +320,161 @@ function createLotusPetalGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+function createCurvedBambooStalk(
+  culmGeo: THREE.BufferGeometry,
+  ringGeo: THREE.BufferGeometry,
+  leafGeo: THREE.BufferGeometry,
+  bambooMat: THREE.Material,
+  nodeMat: THREE.Material,
+  leafMat: THREE.Material,
+  leafMatLight: THREE.Material,
+  segCount: number,
+  leanAngle: number,
+  leanStep: number,
+): THREE.Group {
+  const stalkPivot = new THREE.Group();
+  let curX = 0;
+  let curY = 0;
+  let curZ = 0;
+  const dirX = Math.cos(leanAngle);
+  const dirZ = Math.sin(leanAngle);
+
+  for (let seg = 0; seg < segCount; seg += 1) {
+    const segScale = Math.pow(0.87, seg);
+    const segH = 0.66 * Math.pow(0.95, seg);
+    const tilt = leanStep * (seg + 0.5);
+
+    const segGroup = new THREE.Group();
+    segGroup.position.set(curX, curY, curZ);
+    segGroup.rotation.set(dirZ * tilt, 0, -dirX * tilt);
+
+    const culm = new THREE.Mesh(culmGeo, bambooMat);
+    culm.scale.set(segScale, segH / 0.72, segScale);
+    culm.position.y = segH * 0.5;
+    culm.castShadow = true;
+    segGroup.add(culm);
+
+    const node = new THREE.Mesh(ringGeo, nodeMat);
+    node.scale.setScalar(segScale * 1.05);
+    node.position.y = segH;
+    segGroup.add(node);
+
+    // Lush layered foliage fan clusters on upper culm nodes
+    if (seg >= 1) {
+      const clusterCount = seg >= segCount - 2 ? 5 : 3;
+      const matChoice = seg % 2 === 0 ? leafMat : leafMatLight;
+      for (let lf = 0; lf < clusterCount; lf += 1) {
+        const fanAngle = (lf / clusterCount) * Math.PI * 2 + seg * 1.1;
+        const leaf = new THREE.Mesh(leafGeo, matChoice);
+        const reach = (0.14 + (lf % 2) * 0.08) * segScale;
+        leaf.position.set(
+          Math.cos(fanAngle) * reach,
+          segH * (0.72 + (lf % 2) * 0.24),
+          Math.sin(fanAngle) * reach,
+        );
+        leaf.rotation.set(0.62 + (lf % 3) * 0.14, fanAngle + 0.4, 0.85 - (lf % 2) * 0.25);
+        const ls = (1.35 + (seg >= segCount - 1 ? 0.35 : 0)) * segScale;
+        leaf.scale.set(ls * 1.05, ls * 1.35, ls);
+        segGroup.add(leaf);
+      }
+    }
+
+    stalkPivot.add(segGroup);
+
+    // Advance tip along curved arc
+    curX += dirX * Math.sin(tilt) * segH;
+    curY += Math.cos(tilt) * segH;
+    curZ += dirZ * Math.sin(tilt) * segH;
+  }
+
+  return stalkPivot;
+}
+
+function createWaterfallRibbon(
+  width: number,
+  height: number,
+  waterMat: THREE.Material,
+  foamMat: THREE.Material,
+  mistMat: THREE.Material,
+): { group: THREE.Group; foam: THREE.Mesh; coreStreak: THREE.Mesh } {
+  const group = new THREE.Group();
+
+  const ribbonGeo = new THREE.PlaneGeometry(width, height, 3, 12);
+  const pos = ribbonGeo.attributes.position as THREE.BufferAttribute;
+  for (let v = 0; v < pos.count; v += 1) {
+    const py = pos.getY(v);
+    const norm = (height * 0.5 - py) / height;
+    // Graceful outward parabolic waterfall arc from cliff lip
+    pos.setZ(v, Math.sin(norm * Math.PI * 0.55) * 0.52);
+  }
+  ribbonGeo.computeVertexNormals();
+
+  const mainSheet = new THREE.Mesh(ribbonGeo, waterMat);
+  mainSheet.position.y = -height * 0.48;
+  group.add(mainSheet);
+
+  // Bright aqua inner foam streak for luminous liquid contrast
+  const coreStreak = new THREE.Mesh(ribbonGeo, foamMat);
+  coreStreak.position.set(0, -height * 0.48, 0.03);
+  coreStreak.scale.set(0.46, 0.98, 1);
+  group.add(coreStreak);
+
+  // Swirling turquoise-white mist pool ring at the base of the cascade
+  const foam = new THREE.Mesh(
+    new THREE.CylinderGeometry(width * 0.72, width * 1.22, 0.2, 12),
+    mistMat,
+  );
+  foam.position.set(0, -height + 0.08, 0.48);
+  group.add(foam);
+
+  return { group, foam, coreStreak };
+}
+
 function buildJadeBiome(
   group: THREE.Group,
   textures: BiomeSharedTextures,
   animators: BiomeAnimator[],
 ): void {
+  const rockTex = textures.cliffRockTex ?? textures.porcelainVeinTex;
   const rockMat = makeMat({
-    color: 0xa8bdb3,
-    map: textures.porcelainVeinTex,
-    roughness: 0.86,
-    metalness: 0.02,
+    color: 0x8ea69c,
+    map: rockTex,
+    roughness: 0.84,
+    metalness: 0.03,
     flatShading: true,
   });
-  const mossMat = makeMat({ color: 0x7ca994, roughness: 0.78, metalness: 0.02 });
-  const bambooMat = makeMat({ color: 0x5c9a7e, roughness: 0.36, metalness: 0.04 });
-  const nodeMat = makeMat({ color: 0x99bea9, roughness: 0.42, metalness: 0.08 });
+  const mossMat = makeMat({ color: 0x5c9a7c, roughness: 0.74, metalness: 0.02 });
+  const bambooMat = makeMat({ color: 0x458c6d, roughness: 0.34, metalness: 0.05 });
+  const nodeMat = makeMat({ color: 0x9ec9b0, roughness: 0.4, metalness: 0.08 });
   const leafMat = makeMat({
-    color: 0x78b898,
-    roughness: 0.45,
+    color: 0x5ba882,
+    roughness: 0.42,
+    side: THREE.DoubleSide,
+  });
+  const leafMatLight = makeMat({
+    color: 0x88cba5,
+    roughness: 0.38,
     side: THREE.DoubleSide,
   });
   const flakeMat = makeMat({
-    color: 0xbfe2cd,
+    color: 0xc2ead2,
     roughness: 0.35,
     transparent: true,
     opacity: 0.85,
     side: THREE.DoubleSide,
   });
 
-  // Flanking floating bamboo ledges tucked cleanly inside 390x844 camera frustum
+  // Sculpted inner flanking bamboo ledges framing mobile & desktop
   const ledges = [
-    { x: -4.85, y: -0.35, z: -1.65, r: 1.18, h: 2.6, stalks: 5 },
-    { x: -3.0, y: -0.1, z: -4.45, r: 1.22, h: 2.3, stalks: 4 },
-    { x: 1.65, y: -0.45, z: -4.75, r: 1.12, h: 2.5, stalks: 4 },
+    { x: -4.85, y: -0.35, z: -1.65, r: 1.22, h: 2.8, stalks: 4 },
+    { x: -3.0, y: -0.1, z: -4.65, r: 1.28, h: 2.6, stalks: 4 },
+    { x: 2.35, y: -0.35, z: -4.85, r: 1.2, h: 2.7, stalks: 4 },
   ];
 
   const leafShape = createLeafShape();
   const leafGeo = new THREE.ShapeGeometry(leafShape, 4);
-  const culmGeo = new THREE.CylinderGeometry(0.062, 0.075, 0.72, 8);
-  const ringGeo = new THREE.TorusGeometry(0.072, 0.014, 6, 12);
+  const culmGeo = new THREE.CylinderGeometry(0.058, 0.072, 0.72, 7);
+  const ringGeo = new THREE.TorusGeometry(0.068, 0.013, 5, 10);
   ringGeo.rotateX(Math.PI / 2);
 
   const swayingStalks: Array<{ pivot: THREE.Group; phase: number; amp: number }> = [];
@@ -251,47 +486,31 @@ function buildJadeBiome(
     group.add(crag);
 
     for (let s = 0; s < cfg.stalks; s += 1) {
-      const stalkPivot = new THREE.Group();
-      const angle = (s / cfg.stalks) * Math.PI * 2 + l;
-      const offsetR = 0.25 + (s % 2) * 0.42;
+      const angle = (s / cfg.stalks) * Math.PI * 2 + l * 1.1;
+      const offsetR = 0.24 + (s % 2) * 0.42;
+      const stalkPivot = createCurvedBambooStalk(
+        culmGeo,
+        ringGeo,
+        leafGeo,
+        bambooMat,
+        nodeMat,
+        leafMat,
+        leafMatLight,
+        4 + (s % 3),
+        angle + 0.3,
+        0.065 + (s % 2) * 0.025,
+      );
       stalkPivot.position.set(
         cfg.x + Math.cos(angle) * offsetR,
-        cfg.y + 0.08,
+        cfg.y + 0.14,
         cfg.z + Math.sin(angle) * offsetR,
       );
-
-      const segCount = 4 + (s % 3);
-      for (let seg = 0; seg < segCount; seg += 1) {
-        const segScale = Math.pow(0.91, seg);
-        const culm = new THREE.Mesh(culmGeo, bambooMat);
-        culm.scale.set(segScale, 1, segScale);
-        culm.position.y = seg * 0.7 + 0.36;
-        culm.castShadow = true;
-        stalkPivot.add(culm);
-
-        const node = new THREE.Mesh(ringGeo, nodeMat);
-        node.scale.setScalar(segScale);
-        node.position.y = (seg + 1) * 0.7;
-        stalkPivot.add(node);
-
-        if (seg >= 1) {
-          for (let lf = 0; lf < 2; lf += 1) {
-            const leaf = new THREE.Mesh(leafGeo, leafMat);
-            const sideSign = lf === 0 ? 1 : -1;
-            leaf.position.set(sideSign * 0.14 * segScale, (seg + 0.75) * 0.7, 0);
-            leaf.rotation.set(0.55, sideSign * 0.7 + seg, sideSign * 0.95);
-            leaf.scale.setScalar(1.35 * segScale);
-            stalkPivot.add(leaf);
-          }
-        }
-      }
-
       group.add(stalkPivot);
-      swayingStalks.push({ pivot: stalkPivot, phase: l * 1.4 + s * 0.85, amp: 0.045 + (s % 2) * 0.02 });
+      swayingStalks.push({ pivot: stalkPivot, phase: l * 1.4 + s * 0.85, amp: 0.042 + (s % 2) * 0.02 });
     }
   }
 
-  // Drifting pale-jade leaf flakes along outer sanctuary rim & back breeze
+  // Drifting pale-jade leaf flakes sweeping gently across the widescreen breeze
   const flakeData: Array<{
     mesh: THREE.Mesh;
     baseX: number;
@@ -300,14 +519,14 @@ function buildJadeBiome(
     phase: number;
     speed: number;
   }> = [];
-  for (let i = 0; i < 18; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     const m = new THREE.Mesh(leafGeo, flakeMat);
-    m.scale.setScalar(0.85 + (i % 3) * 0.25);
-    const arcAngle = -2.85 + (i / 17) * 1.55;
-    const rad = 4.95 + (i % 4) * 0.35;
+    m.scale.setScalar(0.85 + (i % 3) * 0.28);
+    const arcAngle = -3.05 + (i / 19) * 2.95;
+    const rad = 5.2 + (i % 4) * 0.65;
     const fx = Math.cos(arcAngle) * rad;
     const fy = 0.6 + (i % 5) * 0.72;
-    const fz = Math.sin(arcAngle) * rad;
+    const fz = Math.sin(arcAngle) * rad * 0.72;
     m.position.set(fx, fy, fz);
     group.add(m);
     flakeData.push({ mesh: m, baseX: fx, y: fy, baseZ: fz, phase: i * 0.73, speed: 0.28 + (i % 3) * 0.1 });
@@ -1082,6 +1301,510 @@ function buildPrismaticBiome(
   });
 }
 
+interface VistaPalette {
+  rockHex: number;
+  mossHex: number;
+  roofHex: number;
+  pillarHex: number;
+  stoneHex: number;
+  lanternGlowHex: number;
+  bambooHex: number;
+  leafHex: number;
+  leafLightHex: number;
+  waterHex: number;
+  waterEmissiveHex: number;
+  mountainNearHex: number;
+  mountainMidHex: number;
+  mountainFarHex: number;
+  mistRibbonHex: number;
+}
+
+const VISTA_PALETTES: Record<ThemeId, VistaPalette> = {
+  jade: {
+    rockHex: 0x7d968d,
+    mossHex: 0x4e8f72,
+    roofHex: 0x245e52,
+    pillarHex: 0x9b4034,
+    stoneHex: 0xd8e2dc,
+    lanternGlowHex: 0xffc65c,
+    bambooHex: 0x3f8465,
+    leafHex: 0x529e78,
+    leafLightHex: 0x82c79f,
+    waterHex: 0x62e5db,
+    waterEmissiveHex: 0x26b5ad,
+    mountainNearHex: 0x4c7c77,
+    mountainMidHex: 0x6c9d96,
+    mountainFarHex: 0x92bfb8,
+    mistRibbonHex: 0xdff2ec,
+  },
+  azure: {
+    rockHex: 0x6d8aa0,
+    mossHex: 0x4c8a88,
+    roofHex: 0x2e5b82,
+    pillarHex: 0xdce6ee,
+    stoneHex: 0xd2dfe8,
+    lanternGlowHex: 0xffd070,
+    bambooHex: 0x458080,
+    leafHex: 0x5b9ca3,
+    leafLightHex: 0x8ac4cc,
+    waterHex: 0x7ae3ff,
+    waterEmissiveHex: 0x35a8d4,
+    mountainNearHex: 0x3e6b8f,
+    mountainMidHex: 0x5f8fb5,
+    mountainFarHex: 0x89b4d4,
+    mistRibbonHex: 0xe3f3fc,
+  },
+  gold: {
+    rockHex: 0xa89678,
+    mossHex: 0x6c9462,
+    roofHex: 0xc29238,
+    pillarHex: 0x9e3a2c,
+    stoneHex: 0xeee4d2,
+    lanternGlowHex: 0xffd86b,
+    bambooHex: 0x5d8d58,
+    leafHex: 0x7aa865,
+    leafLightHex: 0xb2cc7c,
+    waterHex: 0x7ce3d4,
+    waterEmissiveHex: 0x38b5a6,
+    mountainNearHex: 0x756c72,
+    mountainMidHex: 0x9c8b7f,
+    mountainFarHex: 0xc9b095,
+    mistRibbonHex: 0xf7e8ce,
+  },
+  violet: {
+    rockHex: 0x716385,
+    mossHex: 0x5f8084,
+    roofHex: 0x5a3e78,
+    pillarHex: 0xebe2f4,
+    stoneHex: 0xdcd2e8,
+    lanternGlowHex: 0xffcf88,
+    bambooHex: 0x51787e,
+    leafHex: 0x6f969e,
+    leafLightHex: 0xa5b9cf,
+    waterHex: 0x8ad8f0,
+    waterEmissiveHex: 0x589ec9,
+    mountainNearHex: 0x514070,
+    mountainMidHex: 0x755f96,
+    mountainFarHex: 0x9e89ba,
+    mistRibbonHex: 0xebdff7,
+  },
+  crimson: {
+    rockHex: 0x594848,
+    mossHex: 0x6e7858,
+    roofHex: 0x8c2e2b,
+    pillarHex: 0x452626,
+    stoneHex: 0xd8cac4,
+    lanternGlowHex: 0xffb347,
+    bambooHex: 0x587250,
+    leafHex: 0x995a46,
+    leafLightHex: 0xc97b55,
+    waterHex: 0x7cd8d0,
+    waterEmissiveHex: 0x3ca39c,
+    mountainNearHex: 0x663e45,
+    mountainMidHex: 0x8f5b5a,
+    mountainFarHex: 0xbd887b,
+    mistRibbonHex: 0xf5ddd2,
+  },
+  indigo: {
+    rockHex: 0x5a658c,
+    mossHex: 0x44787a,
+    roofHex: 0x2c3c6e,
+    pillarHex: 0xd8dff0,
+    stoneHex: 0xcdd6e8,
+    lanternGlowHex: 0xffd778,
+    bambooHex: 0x3f6e78,
+    leafHex: 0x558c98,
+    leafLightHex: 0x85b6c4,
+    waterHex: 0x70d8f0,
+    waterEmissiveHex: 0x339bc4,
+    mountainNearHex: 0x2e3c6b,
+    mountainMidHex: 0x4b5d91,
+    mountainFarHex: 0x7588b8,
+    mistRibbonHex: 0xd8e2f5,
+  },
+  celestial: {
+    rockHex: 0x92a8a4,
+    mossHex: 0x62a08c,
+    roofHex: 0x3e7e78,
+    pillarHex: 0xf4f7f5,
+    stoneHex: 0xedf2ef,
+    lanternGlowHex: 0xffe08a,
+    bambooHex: 0x529480,
+    leafHex: 0x6cb09a,
+    leafLightHex: 0x9ed4c0,
+    waterHex: 0x7eeae0,
+    waterEmissiveHex: 0x3cc4b8,
+    mountainNearHex: 0x598585,
+    mountainMidHex: 0x7ea8a6,
+    mountainFarHex: 0xa8ccc8,
+    mistRibbonHex: 0xeef7f4,
+  },
+  prismatic: {
+    rockHex: 0x889b96,
+    mossHex: 0x57987e,
+    roofHex: 0x2d6d68,
+    pillarHex: 0xf5efe2,
+    stoneHex: 0xeee9dc,
+    lanternGlowHex: 0xffda70,
+    bambooHex: 0x4a8e72,
+    leafHex: 0x62aa8a,
+    leafLightHex: 0x9cd4b2,
+    waterHex: 0x75e8de,
+    waterEmissiveHex: 0x35bfb5,
+    mountainNearHex: 0x4a7682,
+    mountainMidHex: 0x74989a,
+    mountainFarHex: 0xa7bfb8,
+    mistRibbonHex: 0xf2eee0,
+  },
+};
+
+/**
+ * Add full 16:9 widescreen Xianxia vistas to every Realm biome:
+ * - 3 atmospheric distant karst mountain ranges sweeping across x = -26..+26, z = -24..-12
+ * - Sculpted left & right floating sanctuary cliffs (x ~ ±6.6..±8.8) with terraced undersides,
+ *   mossy jade caps, authored multi-tier Pagoda Pavilions with warm golden lantern cores,
+ *   curved bamboo groves with layered foliage clusters, and glowing turquoise waterfall ribbons.
+ */
+function buildWidescreenSanctuaryVista(
+  themeId: ThemeId,
+  group: THREE.Group,
+  textures: BiomeSharedTextures,
+  animators: BiomeAnimator[],
+): void {
+  const pal = VISTA_PALETTES[themeId] ?? VISTA_PALETTES.jade;
+  const rockTex = textures.cliffRockTex ?? textures.porcelainVeinTex;
+
+  const rockMat = makeMat({
+    color: pal.rockHex,
+    map: rockTex,
+    roughness: 0.85,
+    metalness: 0.03,
+    flatShading: true,
+  });
+  const mossMat = makeMat({
+    color: pal.mossHex,
+    roughness: 0.74,
+    metalness: 0.02,
+  });
+  const stoneMat = makeMat({
+    color: pal.stoneHex,
+    map: textures.porcelainVeinTex,
+    roughness: 0.56,
+    metalness: 0.05,
+  });
+  const pillarMat = makeMat({
+    color: pal.pillarHex,
+    roughness: 0.36,
+    metalness: 0.14,
+  });
+  const roofMat = makeMat({
+    color: pal.roofHex,
+    roughness: 0.34,
+    metalness: 0.22,
+  });
+  const goldMat = makeMat({
+    color: 0xe0b960,
+    metalness: 0.88,
+    roughness: 0.22,
+    roughnessMap: textures.brushedGoldTex,
+    emissive: 0x3a2808,
+    emissiveIntensity: 0.12,
+  });
+  const lanternGlowMat = makeMat({
+    color: 0xfff0c4,
+    emissive: pal.lanternGlowHex,
+    emissiveIntensity: 1.45,
+    roughness: 0.18,
+  });
+  const bambooMat = makeMat({ color: pal.bambooHex, roughness: 0.34, metalness: 0.04 });
+  const nodeMat = makeMat({ color: 0xaad1ba, roughness: 0.4, metalness: 0.06 });
+  const leafMat = makeMat({ color: pal.leafHex, roughness: 0.42, side: THREE.DoubleSide });
+  const leafMatLight = makeMat({ color: pal.leafLightHex, roughness: 0.38, side: THREE.DoubleSide });
+
+  const waterMat = makeMat({
+    color: pal.waterHex,
+    emissive: pal.waterEmissiveHex,
+    emissiveIntensity: 0.52,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.74,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const foamMat = new THREE.MeshBasicMaterial({
+    color: 0xdffef9,
+    transparent: true,
+    opacity: 0.58,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mistMat = makeMat({
+    color: pal.mistRibbonHex,
+    roughness: 0.92,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+
+  // 1. Distant 3-tier Karst Mountain Silhouettes (x = -26..+26, z = -24..-12)
+  // Wrapped at origin (0,0,0) so scene hierarchy stays compact and fog transitions smoothly.
+  const distantMountains = new THREE.Group();
+  const peakGeo = new THREE.ConeGeometry(1, 1, 6);
+  const shoulderGeo = new THREE.CylinderGeometry(0.45, 1.0, 1, 6);
+
+  const rangeConfigs = [
+    {
+      z: -13.2,
+      yBase: -5.4,
+      mat: makeMat({ color: pal.mountainNearHex, roughness: 0.92, flatShading: true }),
+      peaks: [
+        { x: -21.5, h: 7.4, r: 4.0 },
+        { x: -14.8, h: 8.8, r: 4.4 },
+        { x: -8.6, h: 6.2, r: 3.5 },
+        { x: 9.2, h: 6.8, r: 3.6 },
+        { x: 15.6, h: 9.1, r: 4.5 },
+        { x: 22.0, h: 7.6, r: 4.1 },
+      ],
+    },
+    {
+      z: -18.4,
+      yBase: -5.8,
+      mat: makeMat({ color: pal.mountainMidHex, roughness: 0.94, flatShading: true }),
+      peaks: [
+        { x: -24.5, h: 10.6, r: 5.2 },
+        { x: -17.2, h: 11.8, r: 5.4 },
+        { x: -9.8, h: 9.2, r: 4.8 },
+        { x: -2.6, h: 8.6, r: 4.9 },
+        { x: 4.4, h: 9.4, r: 4.8 },
+        { x: 11.8, h: 11.5, r: 5.2 },
+        { x: 19.2, h: 10.8, r: 5.3 },
+        { x: 25.2, h: 9.6, r: 4.8 },
+      ],
+    },
+    {
+      z: -23.6,
+      yBase: -6.2,
+      mat: makeMat({ color: pal.mountainFarHex, roughness: 0.96, flatShading: true }),
+      peaks: [
+        { x: -26.0, h: 13.5, r: 6.4 },
+        { x: -16.0, h: 14.8, r: 6.6 },
+        { x: -6.2, h: 12.6, r: 6.2 },
+        { x: 2.8, h: 13.4, r: 6.4 },
+        { x: 13.5, h: 14.5, r: 6.6 },
+        { x: 24.5, h: 13.0, r: 6.2 },
+      ],
+    },
+  ];
+
+  for (let rIdx = 0; rIdx < rangeConfigs.length; rIdx += 1) {
+    const range = rangeConfigs[rIdx];
+    for (let pIdx = 0; pIdx < range.peaks.length; pIdx += 1) {
+      const pk = range.peaks[pIdx];
+      const mainPeak = new THREE.Mesh(peakGeo, range.mat);
+      mainPeak.scale.set(pk.r, pk.h, pk.r * 0.72);
+      mainPeak.position.set(pk.x, range.yBase + pk.h * 0.5, range.z + ((pIdx % 3) - 1) * 0.65);
+      mainPeak.rotation.y = (rIdx * 1.1 + pIdx * 0.7) % Math.PI;
+      distantMountains.add(mainPeak);
+
+      // Secondary karst ridge shoulder for organic mountain silhouette
+      const shoulder = new THREE.Mesh(shoulderGeo, range.mat);
+      const side = pIdx % 2 === 0 ? 1 : -1;
+      shoulder.scale.set(pk.r * 0.68, pk.h * 0.62, pk.r * 0.55);
+      shoulder.position.set(
+        pk.x + side * pk.r * 0.52,
+        range.yBase + pk.h * 0.31,
+        range.z + 0.55,
+      );
+      shoulder.rotation.y = pIdx * 0.5;
+      distantMountains.add(shoulder);
+    }
+  }
+
+  // Soft drifting mist veil strips nestled between the distant mountain ridges
+  const mistVeils: Array<{ mesh: THREE.Mesh; baseX: number; phase: number }> = [];
+  const mistVeilGeo = new THREE.PlaneGeometry(14, 1.8, 1, 1);
+  for (let i = 0; i < 4; i += 1) {
+    const veil = new THREE.Mesh(mistVeilGeo, mistMat);
+    const bx = -16 + i * 10.8;
+    veil.position.set(bx, -1.6 + (i % 2) * 0.9, -15.4 - (i % 2) * 4.2);
+    veil.rotation.x = -0.35;
+    distantMountains.add(veil);
+    mistVeils.push({ mesh: veil, baseX: bx, phase: i * 1.55 });
+  }
+  group.add(distantMountains);
+
+  // Shared bamboo geometries for left & right sanctuary groves
+  const leafGeo = new THREE.ShapeGeometry(createLeafShape(), 4);
+  const culmGeo = new THREE.CylinderGeometry(0.056, 0.072, 0.72, 7);
+  const ringGeo = new THREE.TorusGeometry(0.066, 0.012, 5, 10);
+  ringGeo.rotateX(Math.PI / 2);
+
+  const swayingBamboo: Array<{ pivot: THREE.Group; phase: number; amp: number }> = [];
+  const waterfalls: Array<{ foam: THREE.Mesh; coreStreak: THREE.Mesh; phase: number }> = [];
+
+  // 2. Left Widescreen Floating Sanctuary Cliff (x = -7.0, z = -1.8): Pagoda + Bamboo + Waterfall
+  const leftSanctuary = new THREE.Group();
+  leftSanctuary.position.set(-7.0, -0.22, -1.85);
+  leftSanctuary.add(createRockyCrag(1.72, 4.1, rockMat, mossMat));
+
+  const leftPagoda = createPagoda(stoneMat, pillarMat, roofMat, goldMat, 0.96, lanternGlowMat);
+  leftPagoda.position.set(-0.18, 0.18, -0.15);
+  leftPagoda.rotation.y = 0.48;
+  leftSanctuary.add(leftPagoda);
+
+  for (let s = 0; s < 4; s += 1) {
+    const a = 2.0 + s * 0.58;
+    const stalk = createCurvedBambooStalk(
+      culmGeo,
+      ringGeo,
+      leafGeo,
+      bambooMat,
+      nodeMat,
+      leafMat,
+      leafMatLight,
+      5 + (s % 2),
+      a + 0.35,
+      0.075,
+    );
+    stalk.position.set(Math.cos(a) * 1.05, 0.14, Math.sin(a) * 0.98);
+    leftSanctuary.add(stalk);
+    swayingBamboo.push({ pivot: stalk, phase: s * 0.95, amp: 0.045 });
+  }
+
+  const leftWf = createWaterfallRibbon(0.72, 3.85, waterMat, foamMat, mistMat);
+  leftWf.group.position.set(1.12, 0.02, 0.58);
+  leftWf.group.rotation.y = 0.72;
+  leftSanctuary.add(leftWf.group);
+  waterfalls.push({ foam: leftWf.foam, coreStreak: leftWf.coreStreak, phase: 0.4 });
+  group.add(leftSanctuary);
+
+  // 3. Left Foreground-Flank Floating Islet (x = -8.7, z = 1.15): Lantern Tower + Curved Bamboo
+  const leftFore = new THREE.Group();
+  leftFore.position.set(-8.65, -0.82, 1.15);
+  leftFore.add(createRockyCrag(1.18, 2.7, rockMat, mossMat));
+
+  const leftLantern = createLanternTower(stoneMat, lanternGlowMat, roofMat, goldMat, 1.75);
+  leftLantern.position.set(0.18, 0.16, -0.12);
+  leftFore.add(leftLantern);
+
+  for (let s = 0; s < 3; s += 1) {
+    const a = 2.4 + s * 0.75;
+    const stalk = createCurvedBambooStalk(
+      culmGeo,
+      ringGeo,
+      leafGeo,
+      bambooMat,
+      nodeMat,
+      leafMat,
+      leafMatLight,
+      4 + (s % 2),
+      a + 0.25,
+      0.08,
+    );
+    stalk.position.set(Math.cos(a) * 0.62, 0.14, Math.sin(a) * 0.62);
+    leftFore.add(stalk);
+    swayingBamboo.push({ pivot: stalk, phase: 2.1 + s * 0.8, amp: 0.05 });
+  }
+  group.add(leftFore);
+
+  // 4. Right Widescreen Floating Sanctuary Cliff (x = +6.85, z = -2.0): Grand Pagoda + Bamboo + Waterfall
+  const rightSanctuary = new THREE.Group();
+  rightSanctuary.position.set(6.85, -0.16, -2.0);
+  rightSanctuary.add(createRockyCrag(1.78, 4.3, rockMat, mossMat));
+
+  const rightPagoda = createPagoda(stoneMat, pillarMat, roofMat, goldMat, 1.04, lanternGlowMat);
+  rightPagoda.position.set(0.16, 0.18, -0.12);
+  rightPagoda.rotation.y = -0.45;
+  rightSanctuary.add(rightPagoda);
+
+  for (let s = 0; s < 5; s += 1) {
+    const a = -0.65 + s * 0.56;
+    const stalk = createCurvedBambooStalk(
+      culmGeo,
+      ringGeo,
+      leafGeo,
+      bambooMat,
+      nodeMat,
+      leafMat,
+      leafMatLight,
+      5 + (s % 2),
+      a - 0.2,
+      0.072,
+    );
+    stalk.position.set(Math.cos(a) * 1.08, 0.14, Math.sin(a) * 1.02);
+    rightSanctuary.add(stalk);
+    swayingBamboo.push({ pivot: stalk, phase: 3.4 + s * 0.82, amp: 0.044 });
+  }
+
+  const rightWf = createWaterfallRibbon(0.76, 4.05, waterMat, foamMat, mistMat);
+  rightWf.group.position.set(-1.14, 0.02, 0.56);
+  rightWf.group.rotation.y = -0.78;
+  rightSanctuary.add(rightWf.group);
+  waterfalls.push({ foam: rightWf.foam, coreStreak: rightWf.coreStreak, phase: 2.2 });
+  group.add(rightSanctuary);
+
+  // 5. Right Foreground-Flank Floating Islet (x = +8.55, z = 1.1): Lantern Shrine + Curved Bamboo
+  const rightFore = new THREE.Group();
+  rightFore.position.set(8.55, -0.78, 1.1);
+  rightFore.add(createRockyCrag(1.22, 2.75, rockMat, mossMat));
+
+  const rightLantern = createLanternTower(stoneMat, lanternGlowMat, roofMat, goldMat, 1.85);
+  rightLantern.position.set(-0.2, 0.16, -0.1);
+  rightFore.add(rightLantern);
+
+  for (let s = 0; s < 3; s += 1) {
+    const a = -0.5 + s * 0.72;
+    const stalk = createCurvedBambooStalk(
+      culmGeo,
+      ringGeo,
+      leafGeo,
+      bambooMat,
+      nodeMat,
+      leafMat,
+      leafMatLight,
+      4 + (s % 2),
+      a + 0.15,
+      0.078,
+    );
+    stalk.position.set(Math.cos(a) * 0.64, 0.14, Math.sin(a) * 0.64);
+    rightFore.add(stalk);
+    swayingBamboo.push({ pivot: stalk, phase: 5.0 + s * 0.9, amp: 0.048 });
+  }
+  group.add(rightFore);
+
+  animators.push((_dt, elapsed) => {
+    // Gentle lantern core breathing glow
+    lanternGlowMat.emissiveIntensity = 1.32 + Math.sin(elapsed * 2.5) * 0.22;
+
+    // Flowing turquoise waterfall shimmer & foam pool breathing
+    waterMat.opacity = 0.68 + Math.sin(elapsed * 4.2) * 0.08;
+    foamMat.opacity = 0.46 + Math.sin(elapsed * 6.4) * 0.14;
+    for (const wf of waterfalls) {
+      const s = 1 + Math.sin(elapsed * 3.6 + wf.phase) * 0.1;
+      wf.foam.scale.set(s, 1, s);
+      wf.coreStreak.scale.x = 0.42 + Math.sin(elapsed * 7.2 + wf.phase) * 0.08;
+    }
+
+    // Organic wind sway on bamboo groves
+    for (const st of swayingBamboo) {
+      st.pivot.rotation.z = Math.sin(elapsed * 1.3 + st.phase) * st.amp;
+      st.pivot.rotation.x = Math.cos(elapsed * 1.0 + st.phase) * st.amp * 0.55;
+    }
+
+    // Subtle floating island levitation breath
+    leftSanctuary.position.y = -0.22 + Math.sin(elapsed * 0.65) * 0.08;
+    rightSanctuary.position.y = -0.16 + Math.sin(elapsed * 0.65 + 1.8) * 0.08;
+    leftFore.position.y = -0.82 + Math.sin(elapsed * 0.8 + 0.9) * 0.07;
+    rightFore.position.y = -0.78 + Math.sin(elapsed * 0.8 + 2.7) * 0.07;
+
+    // Slow mist veil drift between distant mountains
+    for (const mv of mistVeils) {
+      mv.mesh.position.x = mv.baseX + Math.sin(elapsed * 0.18 + mv.phase) * 1.8;
+    }
+  });
+}
+
 /**
  * Populate `biomeGroup` with one of the 8 progressively grander Xianxia floating-island biomes.
  * All geometries and materials created here belong exclusively to `biomeGroup` and are disposed
@@ -1093,6 +1816,8 @@ export function populateBiomeGroup(
   textures: BiomeSharedTextures,
   animators: BiomeAnimator[],
 ): void {
+  buildWidescreenSanctuaryVista(themeId, biomeGroup, textures, animators);
+
   switch (themeId) {
     case 'jade':
       buildJadeBiome(biomeGroup, textures, animators);

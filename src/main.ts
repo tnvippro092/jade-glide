@@ -76,8 +76,10 @@ async function bootstrap(): Promise<void> {
   const shell = new AppShell(root, session);
 
   await session.ads.initWebPortalSdk();
+  crazyGamesBridge.loadingStart();
   await shell.mount();
   await waitForInitialPaint(root);
+  crazyGamesBridge.loadingStop();
   const splashBridge = (window as Window & { AndroidSplash?: { onAppReady?: () => void } }).AndroidSplash;
   splashBridge?.onAppReady?.();
   await session.ads.requestConsentIfNeeded();
